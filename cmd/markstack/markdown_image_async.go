@@ -6,15 +6,15 @@ import (
 	"image"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/vivaui/viva/gfx"
-	"golang.org/x/net/html"
 	"markstack/internal/imagecodec"
+	"markstack/internal/markdownmedia"
+	"markstack/internal/markdownsyntax"
 	"markstack/internal/mediadecode"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
@@ -131,8 +131,8 @@ func (view *previewView) settledImage(state *model, current *session.Document, d
 }
 
 // beginImageProbes validates every local reference of the next projection
-// concurrently, before any decode is queued. Unsafe or missing assets are
-// recorded as failures and never reach the pool.
+// before any decode is queued. Unsafe or missing assets are recorded as
+// failures and never reach the pool.
 func (view *previewView) beginImageProbes(state *model, current *session.Document, destinations []string) {
 	view.asyncImage.probes = nil
 	if current == nil || len(destinations) == 0 {
@@ -158,9 +158,29 @@ func (view *previewView) beginImageProbes(state *model, current *session.Documen
 	}
 	access := assetAccess{root: state.session.Root, path: current.Path, saved: current.SavedLocation(), roots: append([]string(nil), state.imageHost.cfg.Local.AuthorizedRoots...)}
 	results := make([]imageProbe, len(unique))
+	// One verified asset root serves every document-relative probe of this
+	// frame, so a cold frame pays one root walk instead of one per image.
+	keys := make([]string, len(unique))
+	for i, destination := range unique {
+		if !workspace.IsFileURI(destination) {
+			keys[i] = markdownmedia.LocalImageKey(destination)
+		}
+	}
+	for i, probe := range workspace.ProbeAssetsWithPath(access.root, access.path, access.saved, keys) {
+		if probe.Err != nil || probe.Resolved == "" || probe.Info == nil || probe.Info.Size() > imagecodec.MaxBytes {
+			continue
+		}
+		results[i] = imageProbe{ok: true, resolved: probe.Resolved, info: probe.Info, job: mediadecode.JobKey{CleanPath: filepath.Clean(probe.Resolved), ModTimeNano: probe.Info.ModTime().UnixNano(), Size: probe.Info.Size()}}
+	}
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, maxImageProbeConcurrency)
 	for i, destination := range unique {
+		// References the batch could not settle (file:// URIs, authorized
+		// roots, encoded or wiki-link spellings) keep the per-reference
+		// resolver so the authority semantics stay exactly the same.
+		if results[i].ok {
+			continue
+		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -377,35 +397,6 @@ func bitmapFromImageResult(res mediadecode.Result) gfx.Bitmap {
 	p := res.Pixels
 	return gfx.Bitmap{Pix: p.Pix, Width: p.Width, Height: p.Height, Stride: p.Stride, ID: id}
 }
-func htmlImageDimensions(raw string) image.Point {
-	tokenizer := html.NewTokenizer(strings.NewReader(raw))
-	for {
-		kind := tokenizer.Next()
-		if kind == html.ErrorToken {
-			return image.Point{}
-		}
-		if kind != html.StartTagToken && kind != html.SelfClosingTagToken {
-			continue
-		}
-		token := tokenizer.Token()
-		if token.Data != "img" {
-			continue
-		}
-		var size image.Point
-		for _, a := range token.Attr {
-			switch a.Key {
-			case "width":
-				size.X, _ = strconv.Atoi(a.Val)
-			case "height":
-				size.Y, _ = strconv.Atoi(a.Val)
-			}
-		}
-		if imagecodec.ValidDimensions(size.X, size.Y) {
-			return size
-		}
-		return image.Point{}
-	}
-}
 func (view *previewView) prepareAsyncImages(images map[int]markdownPreviewImage, mixed map[int][]inlinePreviewPart, source, path string, failed map[string]bool) {
 	if !view.asyncImages() {
 		return
@@ -417,7 +408,7 @@ func (view *previewView) prepareAsyncImages(images map[int]markdownPreviewImage,
 		img.async = true
 		img.dimensions = view.asyncImage.dims[imageDimensionKey(path, img.ref.Destination)]
 		if img.dimensions.X == 0 && img.ref.Start >= 0 && img.ref.End <= len(source) {
-			img.dimensions = htmlImageDimensions(source[img.ref.Start:img.ref.End])
+			img.dimensions = markdownsyntax.HTMLImageDimensions(source[img.ref.Start:img.ref.End])
 		}
 		if img.bitmap.Width > 0 {
 			img.remoteLabel = ""

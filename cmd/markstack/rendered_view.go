@@ -1,10 +1,10 @@
 package main
 
 import (
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/markdownedit"
 	"markstack/internal/session"
 	"strings"
@@ -24,11 +24,11 @@ type renderedEmptyTarget struct {
 	insert                   string
 }
 
-func renderedInputState(input *text.Editor) app.TextState {
+func renderedInputState(input *text.Editor) vivaapp.TextState {
 	if input == nil {
-		return app.TextState{}
+		return vivaapp.TextState{}
 	}
-	return app.TextStateOf(input)
+	return vivaapp.TextStateOf(input)
 }
 func restoreRenderedInputSelection(input *text.Editor, selection text.Range, reversed bool) {
 	if reversed {

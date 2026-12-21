@@ -15,6 +15,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 
+	"markstack/cmd/markstack/editoradapter"
 	"markstack/internal/imagecodec"
 	"markstack/internal/markdownmedia"
 	"markstack/internal/session"
@@ -59,7 +60,7 @@ func openDocumentAssets(state *model) {
 	p.confirming, p.rechecking = false, false
 	p.open = true
 	p.root = state.session.Root
-	a := &documentAssets{document: d, editor: d.Editor, revision: d.SavedRevision(), path: d.Path, source: d.Editor.CommittedString()}
+	a := &documentAssets{document: d, editor: editoradapter.Native(d.Editor), revision: d.SavedRevision(), path: d.Path, source: d.Editor.CommittedString()}
 	p.documentAssets = a
 	a.refs = markdownmedia.ImageReferences([]byte(a.source))
 	a.inspect(state)
@@ -67,7 +68,7 @@ func openDocumentAssets(state *model) {
 
 func (a *documentAssets) check(state *model) error {
 	d := state.session.Current()
-	if d != a.document || d.Editor != a.editor || !a.revision.Same(d.SavedRevision()) || d.Path != a.path || state.documentComposing(d) || d.Editor.CommittedString() != a.source {
+	if d != a.document || editoradapter.Native(d.Editor) != a.editor || !a.revision.Same(d.SavedRevision()) || d.Path != a.path || state.documentComposing(d) || d.Editor.CommittedString() != a.source {
 		return workspace.ErrConflict
 	}
 	return d.VerifyDisk()
@@ -183,14 +184,14 @@ func (a *documentAssets) patches(links map[string]string) ([]workspace.TextPatch
 	var result []workspace.TextPatch
 	for _, r := range a.refs {
 		if target, ok := links[r.Destination]; ok && target != r.Destination {
-			p, err := assetReferencePatch(r, target)
+			p, err := markdownmedia.AssetReferencePatch(r, target)
 			if err != nil {
 				return nil, err
 			}
 			result = append(result, p)
 		}
 	}
-	if err := orderAssetPatches(result, len(a.source)); err != nil {
+	if err := markdownmedia.OrderAssetPatches(result, len(a.source)); err != nil {
 		return nil, err
 	}
 	return result, nil
@@ -258,8 +259,8 @@ func (a *documentAssets) writeChanges(state *model, changes []assetChange, verif
 		before.Start, before.End = before.End, before.Start
 	}
 	after := before
-	after.Start = assetCaretAfter(a.source, edits, before.Start)
-	after.End = assetCaretAfter(a.source, edits, before.End)
+	after.Start = markdownmedia.AssetCaretAfter(a.source, edits, before.Start)
+	after.End = markdownmedia.AssetCaretAfter(a.source, edits, before.End)
 	if len(patches) > 0 {
 		if err := a.document.ApplyPatches(patches, before, after); err != nil {
 			return err
@@ -396,7 +397,7 @@ func offerMovedArticleAssets(state *model, document *session.Document, priorPath
 		return
 	}
 	source := document.Editor.CommittedString()
-	if !strings.Contains(source, "![") && !containsASCIIFold(source, "<img") {
+	if !markdownmedia.ContainsImageSyntax(source) {
 		return
 	}
 	refs := markdownmedia.ImageReferences([]byte(source))

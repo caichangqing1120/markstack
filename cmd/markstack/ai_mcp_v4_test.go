@@ -48,8 +48,8 @@ func TestAIMCPPortPersistenceAndSecretFreeClipboard(t *testing.T) {
 	state.mcpCoord().loadAIConfig()
 	state.mcpCoord().startConfiguredServer()
 	stored, err := store.Load()
-	if err != nil || stored.ServerPort == preferred || stored.ServerPort != state.ai.config.ServerPort || state.mcp.server == nil || state.mcp.portNotice == "" {
-		t.Fatalf("did not persist port avoidance: port=%d err=%v status=%s", stored.ServerPort, err, state.mcp.serverErr)
+	if err != nil || stored.ServerPort == preferred || stored.ServerPort != state.ai.config.ServerPort || state.mcp.runtime.Server == nil || state.mcp.runtime.PortNotice == "" {
+		t.Fatalf("did not persist port avoidance: port=%d err=%v status=%s", stored.ServerPort, err, state.mcp.runtime.ServerErr)
 	}
 	var record struct{ Token string }
 	data, err := os.ReadFile(runtimePath)
@@ -78,19 +78,19 @@ func TestAIMCPPortPersistenceAndSecretFreeClipboard(t *testing.T) {
 	}
 	clickID(t, driver, mcpCopyHTTPID)
 	check()
-	if driver.Clipboard() != state.mcp.server.URL() {
+	if driver.Clipboard() != state.mcp.runtime.Server.URL() {
 		t.Fatal("HTTP clipboard content was not the exact loopback URL")
 	}
 	state.ai.form.setField(mcpServerPortID, strconv.Itoa(preferred))
 	state.aiCtrl().saveLocalMCP()
 	stored, err = store.Load()
-	if err != nil || stored.ServerPort != preferred || stored.MCPClientTarget != "antigravity" || state.mcp.serverErr != mcpserver.ErrListen.Error() || state.mcp.server != nil {
-		t.Fatalf("manual conflict silently changed the port: %v, %s", err, state.mcp.serverErr)
+	if err != nil || stored.ServerPort != preferred || stored.MCPClientTarget != "antigravity" || state.mcp.runtime.ServerErr != mcpserver.ErrListen.Error() || state.mcp.runtime.Server != nil {
+		t.Fatalf("manual conflict silently changed the port: %v, %s", err, state.mcp.runtime.ServerErr)
 	}
 	state.aiCtrl().saveLocalMCP()
 	stored, err = store.Load()
-	if err != nil || stored.ServerPort != preferred || state.mcp.serverErr != mcpserver.ErrListen.Error() || state.mcp.server != nil {
-		t.Fatalf("retry of a manually selected port silently avoided a conflict: %v, %s", err, state.mcp.serverErr)
+	if err != nil || stored.ServerPort != preferred || state.mcp.runtime.ServerErr != mcpserver.ErrListen.Error() || state.mcp.runtime.Server != nil {
+		t.Fatalf("retry of a manually selected port silently avoided a conflict: %v, %s", err, state.mcp.runtime.ServerErr)
 	}
 }
 

@@ -7,9 +7,20 @@ import (
 	"strings"
 	"testing"
 
+	"markstack/internal/assetledger"
 	"markstack/internal/imagehost"
 	"markstack/internal/markdownmedia"
 )
+
+func collectAuthorizedImageAssets(state *model, files map[string][]byte) error {
+	root, roots := state.session.Root, state.imageHost.cfg.Local.AuthorizedRoots
+	return assetledger.CollectAuthorizedAssets(files, assetledger.AuthorizedBackupOptions{
+		Root: root, AuthorizedRoots: roots, IsRemote: isRemoteImage,
+		ReadImage: func(documentPath, savedLocation, destination string, authorized []string) ([]byte, string, error) {
+			return readDocumentImageAt(root, documentPath, savedLocation, destination, authorized)
+		},
+	})
+}
 
 func TestAuthorizedImageExportAndBackupUsePortableProjection(t *testing.T) {
 	root, outside := t.TempDir(), t.TempDir()

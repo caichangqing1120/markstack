@@ -10,6 +10,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 
+	"markstack/cmd/markstack/editoradapter"
 	"markstack/internal/session"
 )
 
@@ -40,7 +41,7 @@ var sourceKindCompositionCases = []compositionCancelCase{
 				t.Fatalf("code source did not take focus: %v", driver.Snapshot().Focused)
 			}
 		},
-		editor: func(state *model) *text.Editor { return state.session.Current().Editor },
+		editor: func(state *model) *text.Editor { return editoradapter.Native(state.session.Current().Editor) },
 	},
 	{
 		name:       "plain source",
@@ -53,7 +54,7 @@ var sourceKindCompositionCases = []compositionCancelCase{
 				t.Fatalf("plain source did not take focus: %v", driver.Snapshot().Focused)
 			}
 		},
-		editor: func(state *model) *text.Editor { return state.session.Current().Editor },
+		editor: func(state *model) *text.Editor { return editoradapter.Native(state.session.Current().Editor) },
 	},
 }
 

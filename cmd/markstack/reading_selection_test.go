@@ -30,7 +30,7 @@ func TestReadingModeSelectsAndCopiesVisibleText(t *testing.T) {
 	if err := driver.Release(end.X, end.Y+3, gfx.PointerButtonPrimary); err != nil {
 		t.Fatal(err)
 	}
-	if state.readingSelection.Empty() {
+	if state.reading.Selection.Empty() {
 		t.Fatal("reading drag did not select text")
 	}
 	if _, err := driver.ShortcutChord(primaryModifier(), 'c'); err != nil {
@@ -45,7 +45,7 @@ func TestReadingModeSelectsAndCopiesVisibleText(t *testing.T) {
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
 		t.Fatal(err)
 	}
-	if !state.readingSelection.Empty() {
+	if !state.reading.Selection.Empty() {
 		t.Fatal("Escape retained the reading selection")
 	}
 	if _, err := driver.ShortcutChord(primaryModifier(), 'a'); err != nil {
@@ -58,7 +58,7 @@ func TestReadingModeSelectsAndCopiesVisibleText(t *testing.T) {
 		t.Fatalf("reading select all = %q", got)
 	}
 	clickID(t, driver, renderedModeID)
-	if !state.readingSelection.Empty() || !strings.Contains(state.session.Current().Text(), "**bold**") {
+	if !state.reading.Selection.Empty() || !strings.Contains(state.session.Current().Text(), "**bold**") {
 		t.Fatal("mode switch retained reading selection or changed Markdown")
 	}
 }
@@ -78,7 +78,7 @@ func TestReadingDragWithoutNativeCaptureKeepsSelection(t *testing.T) {
 			t.Fatalf("reading pointer event %v was ignored", event.Kind)
 		}
 	}
-	if got := state.readingSelectedText(); got != "First\nSecond" {
+	if got := state.preview.readingSelectedText(&state.reading, &state.parsed); got != "First\nSecond" {
 		t.Fatalf("uncaptured drag copied %q", got)
 	}
 	if !contains(state.previewRect, ui.Point{X: end.X, Y: end.Y + 3}) {
@@ -158,7 +158,7 @@ func TestReadingCanSelectVisibleTextWithFindOpen(t *testing.T) {
 	if err := driver.Release(end.X, end.Y+3, gfx.PointerButtonPrimary); err != nil {
 		t.Fatal(err)
 	}
-	if got := state.readingSelectedText(); got != "First" || !state.find.open {
+	if got := state.preview.readingSelectedText(&state.reading, &state.parsed); got != "First" || !state.find.open {
 		t.Fatalf("reading selection with Find open = %q, find=%v", got, state.find.open)
 	}
 }
@@ -199,7 +199,7 @@ func TestReadingModeCopiesCardText(t *testing.T) {
 	if err := driver.Release(end.X, end.Y+3, gfx.PointerButtonPrimary); err != nil {
 		t.Fatal(err)
 	}
-	if got := state.readingSelectedText(); got != "First bold" {
+	if got := state.preview.readingSelectedText(&state.reading, &state.parsed); got != "First bold" {
 		t.Fatalf("dragged callout text = %q", got)
 	}
 	column, _ := state.markdownColumn(state.previewRect)
@@ -218,7 +218,7 @@ func TestReadingModeCopiesCardText(t *testing.T) {
 	if err := driver.Release(to, y, gfx.PointerButtonPrimary); err != nil {
 		t.Fatal(err)
 	}
-	if got := state.readingSelectedText(); got != "原文" {
+	if got := state.preview.readingSelectedText(&state.reading, &state.parsed); got != "原文" {
 		t.Fatalf("dragged metadata text = %q", got)
 	}
 }
@@ -271,7 +271,7 @@ func TestReadingModeCopiesTableInsideCallout(t *testing.T) {
 	if err := driver.Release(end.X, end.Y+3, gfx.PointerButtonPrimary); err != nil {
 		t.Fatal(err)
 	}
-	if got := state.readingSelectedText(); got != "A\tB\n左\t右" {
+	if got := state.preview.readingSelectedText(&state.reading, &state.parsed); got != "A\tB\n左\t右" {
 		t.Fatalf("nested table drag copy = %q", got)
 	}
 }
@@ -313,7 +313,7 @@ func TestReadingMetadataSoftWrapCopiesLogicalLine(t *testing.T) {
 	if err := driver.Release(end, baseY+float32(last)*block.lineHeight+3, gfx.PointerButtonPrimary); err != nil {
 		t.Fatal(err)
 	}
-	if got := state.readingSelectedText(); got != strings.TrimRight(value, " ") {
+	if got := state.preview.readingSelectedText(&state.reading, &state.parsed); got != strings.TrimRight(value, " ") {
 		t.Fatalf("drag over visual wrap inserted or removed text: %q", got)
 	}
 }
@@ -349,7 +349,7 @@ func TestReadingTechnicalTextCanBeDragged(t *testing.T) {
 		if err := driver.Release(end.X, end.Y+3, gfx.PointerButtonPrimary); err != nil {
 			t.Fatal(err)
 		}
-		if got := state.readingSelectedText(); got != scenario.want {
+		if got := state.preview.readingSelectedText(&state.reading, &state.parsed); got != scenario.want {
 			t.Fatalf("technical block %d copy = %q", scenario.block, got)
 		}
 	}
@@ -374,7 +374,7 @@ func TestReadingCodeSelectionHasVisibleHighlight(t *testing.T) {
 	if err := driver.Release(end.X, end.Y+3, gfx.PointerButtonPrimary); err != nil {
 		t.Fatal(err)
 	}
-	if got := state.readingSelectedText(); got != "alpha" {
+	if got := state.preview.readingSelectedText(&state.reading, &state.parsed); got != "alpha" {
 		t.Fatalf("code selection copied %q", got)
 	}
 	_, palette := state.look()
@@ -413,7 +413,7 @@ func TestReadingTechnicalTableCellUsesPaintedTextPositions(t *testing.T) {
 	if err := driver.Release(endX, y, gfx.PointerButtonPrimary); err != nil {
 		t.Fatal(err)
 	}
-	if got := state.readingSelectedText(); got != "Before" {
+	if got := state.preview.readingSelectedText(&state.reading, &state.parsed); got != "Before" {
 		t.Fatalf("technical table drag copied %q", got)
 	}
 }
@@ -451,7 +451,7 @@ func TestReadingFormulaIsOneSelectableObject(t *testing.T) {
 	if err := driver.Release(right, y, gfx.PointerButtonPrimary); err != nil {
 		t.Fatal(err)
 	}
-	if got := state.readingSelectedText(); got == "" {
+	if got := state.preview.readingSelectedText(&state.reading, &state.parsed); got == "" {
 		t.Fatal("formula drag copied nothing")
 	}
 	_, palette := state.look()
@@ -499,7 +499,7 @@ func TestReadingMixedImageParagraphCopiesVisibleText(t *testing.T) {
 	if err := driver.Release(end, y, gfx.PointerButtonPrimary); err != nil {
 		t.Fatal(err)
 	}
-	if got := state.readingSelectedText(); got != "前文" || state.session.Current().Text() != source {
+	if got := state.preview.readingSelectedText(&state.reading, &state.parsed); got != "前文" || state.session.Current().Text() != source {
 		t.Fatalf("mixed visible selection = %q source=%q", got, state.session.Current().Text())
 	}
 }
@@ -568,7 +568,7 @@ func TestReadingDisplayFormulaIsSelectableAndCopied(t *testing.T) {
 	if err := driver.Release(endX, y, gfx.PointerButtonPrimary); err != nil {
 		t.Fatal(err)
 	}
-	if got := state.readingSelectedText(); got != block.sourceText || state.mode != readMode {
+	if got := state.preview.readingSelectedText(&state.reading, &state.parsed); got != block.sourceText || state.mode != readMode {
 		t.Fatalf("drag over display equation = %q mode=%v", got, state.mode)
 	}
 	clickID(t, driver, technicalPreviewRows.At(1))

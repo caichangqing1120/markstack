@@ -356,8 +356,8 @@ func (state *model) openBacklink(link workspace.Backlink) {
 		return
 	}
 	state.resetDocumentView()
-	state.pendingSourceAnchor = utf8.RuneCountInString(document.Text()[:link.ByteOffset])
-	document.Editor.MoveTo(state.pendingSourceAnchor, false)
+	state.viewport.PendingSourceAnchor = utf8.RuneCountInString(document.Text()[:link.ByteOffset])
+	document.Editor.MoveTo(state.viewport.PendingSourceAnchor, false)
 	if state.mode == renderedMode || state.mode == readMode || state.mode == splitMode {
 		state.focusMarkdownSource(link.ByteOffset, link.ByteOffset, state.mode == renderedMode)
 

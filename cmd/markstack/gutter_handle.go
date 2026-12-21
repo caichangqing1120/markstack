@@ -235,7 +235,7 @@ func (state *model) paintGutterBlockHandle(canvas *gfx.Canvas, palette colors, c
 		return
 	}
 
-	alpha := state.motion.pulseAlpha(canvas, "gutter-handle", true, 0.35, 110*time.Millisecond)
+	alpha := state.viewport.Motion.PulseAlpha(time.Now(), canvas.ReduceMotion(), canvas.RequestFrame, "gutter-handle", true, 0.35, 110*time.Millisecond)
 
 	if marginAvail >= 52 && !state.gutter.dragging {
 		plusRect := ui.Rect{

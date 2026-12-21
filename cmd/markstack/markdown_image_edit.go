@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"runtime"
 	"sort"
@@ -13,17 +12,13 @@ import (
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/text"
+	"markstack/internal/assetledger"
 	"markstack/internal/markdownmedia"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
 
-type imageRenameEdit struct {
-	before, after [32]byte
-	documentPath  string
-	from, to      string
-	file          os.FileInfo
-}
+type imageRenameEdit = assetledger.RenameEdit
 
 func sameImageDestination(a, b string) bool {
 	if a == b {
@@ -111,7 +106,7 @@ func (state *model) renameMarkdownImage(name string) error {
 	if len(patches) == 0 {
 		return errors.New("未找到可更新的图片引用")
 	}
-	edit := imageRenameEdit{documentPath: current.Path, from: from, to: to}
+	edit := imageRenameEdit{DocumentPath: current.Path, From: from, To: to}
 	return changeImageSource(state, current, state.media.imageInspector.ref, patches, to, &edit)
 }
 
@@ -155,27 +150,24 @@ func changeImageSource(state *model, current *session.Document, target markdownm
 		selection.Start, selection.End = selection.End, selection.Start
 	}
 	if rename != nil {
-		file, err := workspace.RenameImageAsset(state.session.Root, current.Path, current.SavedLocation(), rename.from, rename.to, nil)
+		file, err := workspace.RenameImageAsset(state.session.Root, current.Path, current.SavedLocation(), rename.From, rename.To, nil)
 		if err != nil {
 			return err
 		}
-		rename.file = file
+		rename.File = file
 	}
 	caret := min(selection.End, utf8.RuneCountInString(after))
 	err := current.EditRange(start, end, replacement.String(), session.RangeEditSelection{Before: selection, After: text.Range{Start: caret, End: caret}})
 	if err != nil {
 		if rename != nil {
-			_, rollback := workspace.RenameImageAsset(state.session.Root, current.Path, current.SavedLocation(), rename.to, rename.from, rename.file)
+			_, rollback := workspace.RenameImageAsset(state.session.Root, current.Path, current.SavedLocation(), rename.To, rename.From, rename.File)
 			return errors.Join(err, rollback)
 		}
 		return err
 	}
 	if rename != nil {
-		rename.before, rename.after = sha256.Sum256([]byte(before)), sha256.Sum256([]byte(after))
-		if state.media.imageRenames == nil {
-			state.media.imageRenames = make(map[int][]imageRenameEdit)
-		}
-		state.media.imageRenames[current.ID] = appendImageRenameHistory(state.media.imageRenames[current.ID], *rename)
+		rename.Before, rename.After = sha256.Sum256([]byte(before)), sha256.Sum256([]byte(after))
+		state.media.renames.AppendHistory(current.ID, *rename)
 		state.media.recordPendingImageRename(current.ID, *rename)
 	}
 	state.rich.syncInactiveViewSource(current, before)
@@ -194,7 +186,7 @@ func (state *model) stepMarkdownEdit(current *session.Document, undo bool) bool 
 	if undo {
 		move, restore = current.Editor.Undo, current.Editor.Redo
 	}
-	edits := state.media.imageRenames[current.ID]
+	edits := state.media.renames.Renames[current.ID]
 	if len(edits) == 0 {
 		return move()
 	}
@@ -205,24 +197,24 @@ func (state *model) stepMarkdownEdit(current *session.Document, undo bool) bool 
 	after := sha256.Sum256([]byte(current.Text()))
 	for index := len(edits) - 1; index >= 0; index-- {
 		edit := edits[index]
-		have, want, from, to := edit.before, edit.after, edit.from, edit.to
+		have, want, from, to := edit.Before, edit.After, edit.From, edit.To
 		if undo {
 			have, want, from, to = want, have, to, from
 		}
-		if before != have || after != want || current.Path != edit.documentPath {
+		if before != have || after != want || current.Path != edit.DocumentPath {
 			continue
 		}
-		file, err := workspace.RenameImageAsset(state.session.Root, current.Path, current.SavedLocation(), from, to, edit.file)
+		file, err := workspace.RenameImageAsset(state.session.Root, current.Path, current.SavedLocation(), from, to, edit.File)
 		if err != nil {
 			restore()
 			state.message = err.Error()
 			return false
 		}
 		state.media.recordPendingImageRename(current.ID, imageRenameEdit{
-			documentPath: current.Path,
-			from:         from,
-			to:           to,
-			file:         file,
+			DocumentPath: current.Path,
+			From:         from,
+			To:           to,
+			File:         file,
 		})
 		break
 	}
@@ -230,51 +222,16 @@ func (state *model) stepMarkdownEdit(current *session.Document, undo bool) bool 
 }
 
 func (state *mediaCacheState) recordPendingImageRename(documentID int, edit imageRenameEdit) {
-	if state.pendingImageRenames == nil {
-		state.pendingImageRenames = make(map[int][]imageRenameEdit)
-	}
-	pending := state.pendingImageRenames[documentID]
-	if n := len(pending); n > 0 {
-		last := pending[n-1]
-		if last.documentPath == edit.documentPath && last.from == edit.to && last.to == edit.from {
-			pending = pending[:n-1]
-			if len(pending) == 0 {
-				delete(state.pendingImageRenames, documentID)
-			} else {
-				state.pendingImageRenames[documentID] = pending
-			}
-			return
-		}
-	}
-	state.pendingImageRenames[documentID] = append(pending, edit)
+	state.renames.RecordPending(documentID, edit)
 }
 
 func (state *mediaCacheState) commitPendingImageRenames(documentID int) {
-	delete(state.pendingImageRenames, documentID)
+	state.renames.CommitPending(documentID)
 }
 
 func (state *mediaCacheState) rollbackPendingImageRenames(root string, document *session.Document) {
 	if document == nil {
 		return
 	}
-	pending := state.pendingImageRenames[document.ID]
-	delete(state.pendingImageRenames, document.ID)
-	delete(state.imageRenames, document.ID)
-	for index := len(pending) - 1; index >= 0; index-- {
-		edit := pending[index]
-		if edit.documentPath == "" || document.Path != edit.documentPath {
-			continue
-		}
-		_, _ = workspace.RenameImageAsset(root, document.Path, document.SavedLocation(), edit.to, edit.from, edit.file)
-	}
-}
-
-func appendImageRenameHistory[T any](items []T, item T) []T {
-	const limit = 256
-	if len(items) >= limit {
-		copy(items, items[len(items)-limit+1:])
-		clear(items[limit-1:])
-		items = items[:limit-1]
-	}
-	return append(items, item)
+	_ = state.renames.RollbackPending(root, assetledger.RollbackDocument{ID: document.ID, Path: document.Path, SavedLocation: document.SavedLocation()})
 }

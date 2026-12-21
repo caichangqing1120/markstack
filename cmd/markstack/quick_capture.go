@@ -9,11 +9,12 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
+	"markstack/internal/editorcore"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -27,7 +28,7 @@ var (
 	quickCaptureCancelID    = controlTree.ID(page, "quick-capture-cancel")
 )
 
-var quickCaptureGlobalShortcut = app.GlobalShortcut{
+var quickCaptureGlobalShortcut = vivaapp.GlobalShortcut{
 	Modifiers: gfx.ModifierAlt | gfx.ModifierShift,
 	Key:       "SPACE",
 }
@@ -35,7 +36,7 @@ var quickCaptureGlobalShortcut = app.GlobalShortcut{
 type quickCaptureState struct {
 	open              bool
 	editor            *text.Editor
-	input             app.TextInput
+	input             vivaapp.TextInput
 	returnFocus       gfx.ID
 	rect              ui.Rect
 	shortcutInstalled bool
@@ -45,7 +46,7 @@ func (state *model) installGlobalQuickCapture() {
 	if state.runtime.isDetachedWindow || state.quickCapture.shortcutInstalled {
 		return
 	}
-	stop, err := app.RegisterGlobalShortcut(quickCaptureGlobalShortcut, func() {
+	stop, err := vivaapp.RegisterGlobalShortcut(quickCaptureGlobalShortcut, func() {
 		_ = state.dispatchUIAsync(context.Background(), func() {
 			state.toggleQuickCapture()
 		})
@@ -159,7 +160,7 @@ func (state *model) commitQuickCapture(openAfter bool) bool {
 					initial += "\n"
 				}
 				initial += entryLine + "\n"
-				initial = normalizeMarkdownNewlines(initial, state.preferences.NewlineForNewFiles())
+				initial = editorcore.NormalizeMarkdownNewlines(initial, state.preferences.NewlineForNewFiles())
 				if _, createErr := workspace.CreateMarkdown(state.session.Root, rel, []byte(initial)); createErr != nil {
 					showFeedback(state, feedbackError, createErr.Error(), createErr.Error())
 					return false

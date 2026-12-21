@@ -6,9 +6,9 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/workspace"
 )
 
@@ -68,7 +68,7 @@ func (state *model) insertMediaImage(relative string) error {
 	rendered := false
 	prefix, suffix := "", ""
 	if state.mode == renderedMode {
-		if sel, ok := state.markdownCommandSelection(app.TextEvent{}); ok && !state.rich.block.IsCard() {
+		if sel, ok := state.markdownCommandSelection(vivaapp.TextEvent{}); ok && !state.rich.block.IsCard() {
 			start, end = sel.Range()
 			rendered = true
 		} else {

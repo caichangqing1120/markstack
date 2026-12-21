@@ -5,9 +5,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/icons"
 	"markstack/internal/updater"
 )
@@ -109,7 +109,7 @@ func paintReleaseHistory(view settingsView, bounds ui.Rect) {
 		}
 		link := ui.Rect{X: row.Right() - 90, Y: row.Y + 10, Width: 90, Height: view.btnH()}
 		if item.URL != "" {
-			view.buttonVariant(updateHistoryLinks.At(index), local("完整说明", "Full notes"), icons.ExternalLink, link, btnGhost, true, func() { _ = app.OpenURL(item.URL) })
+			view.buttonVariant(updateHistoryLinks.At(index), local("完整说明", "Full notes"), icons.ExternalLink, link, btnGhost, true, func() { _ = vivaapp.OpenURL(item.URL) })
 		}
 		view.label(ellipsize(view.canvas, heading, max(0, row.Width-104), state.uiSize(12)), ui.Rect{X: row.X, Y: row.Y + 8, Width: max(0, row.Width-104), Height: view.palette.scaled(24)}, 12, gfx.WeightSemibold, view.palette.ink)
 		notes := strings.Join(updater.ExtractReleaseHighlights(item.Notes, !state.chineseUI(), 2), " · ")

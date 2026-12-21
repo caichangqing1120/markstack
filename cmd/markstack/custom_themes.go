@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/session"
 	"markstack/internal/themepack"
@@ -89,7 +89,7 @@ func openUserThemeDirectory(settingsStore *session.PreferencesStore, settings *s
 		var themesDir string
 		themesDir, err = themepack.EnsureUserThemeDir(directory)
 		if err == nil {
-			err = app.RevealPath(themesDir)
+			err = vivaapp.RevealPath(themesDir)
 		}
 	}
 	settings.feedback = ""

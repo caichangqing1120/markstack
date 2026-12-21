@@ -10,6 +10,7 @@ import (
 	"github.com/vivaui/viva/headless"
 	"github.com/vivaui/viva/text"
 
+	"markstack/internal/onboarding"
 	"markstack/internal/session"
 	"markstack/internal/syncbackup"
 )
@@ -73,7 +74,7 @@ func TestGenerateReadmeHeroMedia(t *testing.T) {
 	if err := state.enablePreferences(session.PreferencesStore{Path: filepath.Join(privDir, "settings.json")}); err != nil {
 		t.Fatal(err)
 	}
-	applyFirstLaunchDefaults(&state.preferences)
+	onboarding.ApplyFirstLaunchDefaults(&state.preferences)
 	state.preferences.Language = "zh-CN"
 	state.preferences.ReadingTheme = "paper"
 	state.preferences.AppearanceMode = "light"

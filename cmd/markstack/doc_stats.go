@@ -14,6 +14,7 @@ import (
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/cmd/markstack/editoradapter"
 	"markstack/internal/workspace"
 )
 
@@ -61,21 +62,21 @@ func (stats *documentStats) updateSummary(source string) {
 			stats.lines++
 			stats.lineStarts = append(stats.lineStarts, offset+1)
 		}
-		if cjkLetter(character) {
+		if editorcore.CJKLetter(character) {
 			if start >= 0 {
 				stats.wordCount++
 				start = -1
 			}
 			stats.cjk++
 			stats.wordCount++
-		} else if wordLetter(character) || start >= 0 && unicode.IsMark(character) {
+		} else if editorcore.WordLetter(character) || start >= 0 && unicode.IsMark(character) {
 			if start < 0 {
 				start = offset
 			}
 		} else if start >= 0 {
 			if character == '\'' || character == '’' {
 				next, _ := utf8.DecodeRuneInString(source[offset+utf8.RuneLen(character):])
-				if wordLetter(next) && !cjkLetter(next) {
+				if editorcore.WordLetter(next) && !editorcore.CJKLetter(next) {
 					continue
 				}
 			}
@@ -155,61 +156,12 @@ func (stats *documentStats) applyLocalLineEdit(before, nextSource string, editSt
 	return true
 }
 
-func countLineWords(segment string) (words, cjk int) {
-	return editorcore.CountLineWords(segment)
-}
-
-func computeDocInfo(source string) (nonSpace, paragraphs int) {
-	blockHasNonSpace := false
-	prevWasLF := false
-	for i := 0; i < len(source); {
-		b := source[i]
-		if b == '\r' && i+1 < len(source) && source[i+1] == '\n' {
-			i += 2
-			if prevWasLF {
-				if blockHasNonSpace {
-					paragraphs++
-				}
-				blockHasNonSpace = false
-				prevWasLF = false
-			} else {
-				prevWasLF = true
-			}
-			continue
-		}
-		if b == '\n' {
-			i++
-			if prevWasLF {
-				if blockHasNonSpace {
-					paragraphs++
-				}
-				blockHasNonSpace = false
-				prevWasLF = false
-			} else {
-				prevWasLF = true
-			}
-			continue
-		}
-		r, size := utf8.DecodeRuneInString(source[i:])
-		i += size
-		prevWasLF = false
-		if !unicode.IsSpace(r) {
-			nonSpace++
-			blockHasNonSpace = true
-		}
-	}
-	if blockHasNonSpace {
-		paragraphs++
-	}
-	return nonSpace, paragraphs
-}
-
 func (stats *documentStats) ensureDocInfo(source string) (nonSpace, paragraphs int) {
 	stats.updateSummary(source)
 	if stats.docInfoValid && stats.source == source {
 		return stats.docInfoNonSpace, stats.docInfoParagraphs
 	}
-	nonSpace, paragraphs = computeDocInfo(source)
+	nonSpace, paragraphs = editorcore.ComputeDocInfo(source)
 	stats.docInfoNonSpace = nonSpace
 	stats.docInfoParagraphs = paragraphs
 	stats.docInfoProseWords = editorcore.CountProseWords(source).Words
@@ -250,7 +202,7 @@ func (state *model) statusCaret(target gfx.ID) (line, column int) {
 	source := current.CommittedText()
 	state.stats.updateSummary(source)
 	offset := 0
-	if editor != nil && editor != current.Editor {
+	if editor != nil && editor != editoradapter.Native(current.Editor) {
 		visibleOffset := byteOffsetOfRune(editor.CommittedString(), committedCaret(editor))
 		switch target {
 		case richInputID:
@@ -272,7 +224,7 @@ func (state *model) statusCaret(target gfx.ID) (line, column int) {
 			}
 		}
 	} else {
-		offset = min(len(source), current.Editor.ByteOffset(committedCaret(current.Editor)))
+		offset = min(len(source), current.Editor.ByteOffset(committedCaret(editoradapter.Native(current.Editor))))
 	}
 	return state.stats.caretLocation(offset)
 }
@@ -309,17 +261,6 @@ func (state *model) statusDocumentStats(showSelection bool) string {
 	return fmt.Sprintf(state.local("%d 字", "%d words"), stats.wordCount)
 }
 
-func wordLetter(character rune) bool {
-	if character < utf8.RuneSelf {
-		return character >= 'a' && character <= 'z' || character >= 'A' && character <= 'Z' || character >= '0' && character <= '9'
-	}
-	return unicode.IsLetter(character) || unicode.IsNumber(character)
-}
-
-func cjkLetter(character rune) bool {
-	return character >= 0x2e80 && unicode.IsLetter(character) && unicode.In(character, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul, unicode.Bopomofo)
-}
-
 func (stats *documentStats) byteAt(index int) int {
 	index = max(0, index)
 	if index >= stats.characters {
@@ -345,7 +286,7 @@ func (stats *documentStats) selected(start, end int) int {
 	}
 	for scanFrom > 0 {
 		r, size := utf8.DecodeLastRuneInString(source[:scanFrom])
-		if cjkLetter(r) || (!wordLetter(r) && !unicode.IsMark(r) && r != '\'' && r != '’') {
+		if editorcore.CJKLetter(r) || (!editorcore.WordLetter(r) && !unicode.IsMark(r) && r != '\'' && r != '’') {
 			break
 		}
 		scanFrom -= size
@@ -358,7 +299,7 @@ func (stats *documentStats) selected(start, end int) int {
 			break
 		}
 		character, size := utf8.DecodeRuneInString(source[offset:])
-		if cjkLetter(character) {
+		if editorcore.CJKLetter(character) {
 			if wordStart >= 0 {
 				if lastEnd > start && wordStart < end {
 					count++
@@ -368,7 +309,7 @@ func (stats *documentStats) selected(start, end int) int {
 			if offset+size > start && offset < end {
 				count++
 			}
-		} else if wordLetter(character) || wordStart >= 0 && unicode.IsMark(character) {
+		} else if editorcore.WordLetter(character) || wordStart >= 0 && unicode.IsMark(character) {
 			if wordStart < 0 {
 				wordStart = offset
 			}
@@ -376,7 +317,7 @@ func (stats *documentStats) selected(start, end int) int {
 		} else if wordStart >= 0 {
 			if character == '\'' || character == '’' {
 				next, _ := utf8.DecodeRuneInString(source[offset+size:])
-				if wordLetter(next) && !cjkLetter(next) {
+				if editorcore.WordLetter(next) && !editorcore.CJKLetter(next) {
 					offset += size
 					continue
 				}

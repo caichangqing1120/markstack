@@ -1,10 +1,10 @@
 package main
 
 import (
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/icons"
 	"time"
 )
@@ -22,7 +22,7 @@ func copyWithFeedback(state *model, control gfx.ID, position int, value string) 
 	if doc == nil || !state.pendingFormatCompositionFocus().IsZero() {
 		return false
 	}
-	if err := app.SetClipboardText(value); err != nil {
+	if err := vivaapp.SetClipboardText(value); err != nil {
 		state.message = err.Error()
 		return false
 	}

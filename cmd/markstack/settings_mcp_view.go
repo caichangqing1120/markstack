@@ -437,14 +437,14 @@ func (view settingsView) paintMCPLocalCard(bounds ui.Rect) {
 	// Row 1: Enable local server (live status in subtitle)
 	status := local("服务已关闭", "Server is off")
 	switch {
-	case state.mcp.serverErr == mcpserver.ErrServerAlreadyRunning.Error():
+	case state.mcp.runtime.ServerErr == mcpserver.ErrServerAlreadyRunning.Error():
 		status = local("另一个 MarkStack 实例正在运行 MCP 服务", "Another MarkStack instance is running the MCP server")
-	case state.mcp.serverErr == mcpserver.ErrListen.Error():
+	case state.mcp.runtime.ServerErr == mcpserver.ErrListen.Error():
 		status = local("端口 ", "Port ") + strconv.Itoa(state.ai.config.ServerPort) + local(" 被占用，无法启动", " is already in use")
-	case state.mcp.serverErr != "":
-		status = state.mcp.serverErr
-	case state.mcp.server != nil:
-		status = local("运行中 · ", "Running · ") + state.mcp.server.URL()
+	case state.mcp.runtime.ServerErr != "":
+		status = state.mcp.runtime.ServerErr
+	case state.mcp.runtime.Server != nil:
+		status = local("运行中 · ", "Running · ") + state.mcp.runtime.Server.URL()
 	case state.ai.config.ServerEnabled:
 		status = local("服务尚未启动", "Server has not started")
 	}
@@ -465,7 +465,7 @@ func (view settingsView) paintMCPLocalCard(bounds ui.Rect) {
 	y += subRowH
 
 	// Row 3: Loopback port + Apply
-	portSub := state.mcp.portNotice
+	portSub := state.mcp.runtime.PortNotice
 	if portSub == "" {
 		portSub = local("默认固定 27182；若被占用会自动顺延并记住", "Fixed default 27182; auto-avoids conflicts and remembers")
 	}
@@ -499,7 +499,7 @@ func (view settingsView) paintMCPLocalCard(bounds ui.Rect) {
 
 	// Row 5: Temporary token reset
 	tokenSub := local("关闭 MarkStack 后立即失效，不写入任何配置文件", "Expires when MarkStack closes; never written to configs")
-	view.button(mcpResetTokenID, local("重置 Token", "Reset token"), view.rowAt(card, y, subRowH, true, local("临时会话 Token", "Session token"), tokenSub, 102), false, state.mcp.server != nil, state.aiCtrl().resetMCPToken)
+	view.button(mcpResetTokenID, local("重置 Token", "Reset token"), view.rowAt(card, y, subRowH, true, local("临时会话 Token", "Session token"), tokenSub, 102), false, state.mcp.runtime.Server != nil, state.aiCtrl().resetMCPToken)
 	y += subRowH
 
 	// Masked client config preview card (code-sheet style)

@@ -1,10 +1,10 @@
 package main
 
 import (
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"html"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
 	"markstack/internal/richedit"
 	htmlcommand "markstack/internal/richedit/command"
@@ -100,19 +100,19 @@ func (state *model) insertHTMLAtomicParagraph() gfx.EventResult {
 	}
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: htmlInputID}
 }
-func (state *model) onHTMLAtomicText(event app.TextEvent) (app.TextState, error) {
+func (state *model) onHTMLAtomicText(event vivaapp.TextEvent) (vivaapp.TextState, error) {
 	v := &state.html
 	switch event.Kind {
-	case app.TextSetMarked:
+	case vivaapp.TextSetMarked:
 		state.message = state.local("请先按 Enter 插入段落再使用输入法；行内图片旁可先直接输入文字", "Press Enter to insert a paragraph before using IME; next to an inline image, you can type text directly")
 
-	case app.TextInsert, app.TextPaste:
+	case vivaapp.TextInsert, vivaapp.TextPaste:
 		if e := state.insertHTMLAtomic(event.Text); e != nil {
 			state.message = e.Error()
 		}
-	case app.TextCommandEvent:
+	case vivaapp.TextCommandEvent:
 		switch event.Command {
-		case app.TextDeleteBackward, app.TextDeleteForward:
+		case vivaapp.TextDeleteBackward, vivaapp.TextDeleteForward:
 			if v.selection.Card >= 0 {
 				a, b := v.selection.Range()
 				s := htmlSourceCaret(a)
@@ -136,11 +136,11 @@ func (state *model) onHTMLAtomicText(event app.TextEvent) (app.TextState, error)
 					state.message = e.Error()
 				}
 			}
-		case app.TextMoveLeft, app.TextMoveDocumentStart:
+		case vivaapp.TextMoveLeft, vivaapp.TextMoveDocumentStart:
 			state.html.htmlAtomicGap(editing.GapBeforeBlock)
-		case app.TextMoveRight, app.TextMoveDocumentEnd:
+		case vivaapp.TextMoveRight, vivaapp.TextMoveDocumentEnd:
 			state.html.htmlAtomicGap(editing.GapAfterBlock)
-		case app.TextInsertNewline, app.TextInsertLineBreak:
+		case vivaapp.TextInsertNewline, vivaapp.TextInsertLineBreak:
 			state.insertHTMLAtomicParagraph()
 		}
 	}

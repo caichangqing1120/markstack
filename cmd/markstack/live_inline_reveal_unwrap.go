@@ -1,7 +1,7 @@
 package main
 
 import (
-	"github.com/vivaui/viva/app"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
@@ -9,9 +9,9 @@ import (
 	"markstack/internal/workspace"
 )
 
-func (c activeSurfaceController) unwrapRenderedInline(event app.TextEvent) (app.TextState, bool) {
-	if event.Kind != app.TextCommandEvent || event.Command != app.TextDeleteBackward && event.Command != app.TextDeleteForward {
-		return app.TextState{}, false
+func (c activeSurfaceController) unwrapRenderedInline(event vivaapp.TextEvent) (vivaapp.TextState, bool) {
+	if event.Kind != vivaapp.TextCommandEvent || event.Command != vivaapp.TextDeleteBackward && event.Command != vivaapp.TextDeleteForward {
+		return vivaapp.TextState{}, false
 	}
 	s := c.state
 	current := s.session.Current()
@@ -20,15 +20,15 @@ func (c activeSurfaceController) unwrapRenderedInline(event app.TextEvent) (app.
 		!rich.active || rich.virtual || rich.input == nil || rich.block.IsCard() || !rich.block.Editable ||
 		rich.documentID != current.ID || rich.source != current.Text() || rich.revealState.active != nil || rich.revealState.live != nil ||
 		rich.richComposing() || rich.input.String() != rich.block.Visible {
-		return app.TextState{}, false
+		return vivaapp.TextState{}, false
 	}
 	selection := rich.input.Selection()
 	if selection.Start != selection.End {
-		return app.TextState{}, false
+		return vivaapp.TextState{}, false
 	}
 	locator, blockIndex, inlines, ok := c.inlineContext()
 	if !ok {
-		return app.TextState{}, false
+		return vivaapp.TextState{}, false
 	}
 	caretByte := byteOffsetOfRune(rich.block.Visible, selection.Start)
 	var (
@@ -36,7 +36,7 @@ func (c activeSurfaceController) unwrapRenderedInline(event app.TextEvent) (app.
 		found  bool
 	)
 	closeOuter := false
-	if event.Command == app.TextDeleteBackward {
+	if event.Command == vivaapp.TextDeleteBackward {
 		if rich.atInlineExit() {
 			closeOuter = true
 			result, found = markdownedit.PlanInlineUnwrap(rich.source, rich.block, inlines, locator, blockIndex, markdownedit.UnwrapCloseOuterBackspace, rich.caretState.inlineExit, caretByte)
@@ -45,7 +45,7 @@ func (c activeSurfaceController) unwrapRenderedInline(event app.TextEvent) (app.
 		}
 	} else {
 		if rich.atInlineExit() {
-			return app.TextState{}, false
+			return vivaapp.TextState{}, false
 		}
 		result, found = markdownedit.PlanInlineUnwrap(rich.source, rich.block, inlines, locator, blockIndex, markdownedit.UnwrapCloseInnerDelete, 0, caretByte)
 		if !found {
@@ -53,7 +53,7 @@ func (c activeSurfaceController) unwrapRenderedInline(event app.TextEvent) (app.
 		}
 	}
 	if !found {
-		return app.TextState{}, false
+		return vivaapp.TextState{}, false
 	}
 	beforeSource := current.Text()
 	nextBytes := make([]byte, 0, len(beforeSource))
@@ -89,7 +89,7 @@ func (c activeSurfaceController) unwrapRenderedInline(event app.TextEvent) (app.
 	if err := current.ApplyPatches(patches, runeSelection([]byte(beforeSource), beforeSel), runeSelection(nextBytes, afterSel)); err != nil {
 		s.message = err.Error()
 		s.invalidator.Invalidate()
-		return app.TextStateOf(rich.input), true
+		return vivaapp.TextStateOf(rich.input), true
 	}
 	current.RememberViewSelection(afterSel)
 	rich.source = current.Text()

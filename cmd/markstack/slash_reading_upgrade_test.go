@@ -5,9 +5,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/vivaui/viva/base"
 	"github.com/vivaui/viva/gfx"
 	"markstack/internal/markdownedit"
+
+	"markstack/internal/chromestate"
 )
 
 func TestSlashPreviewResponsiveGeometryAndTableGridSharesDimensions(t *testing.T) {
@@ -120,8 +121,8 @@ func TestReadingBubbleOnlyCopyAndEditPreserveSourceAndSelection(t *testing.T) {
 	const source = "# 中文标题\r\n\r\n正文 **加粗**\n"
 	state.session.Current().Replace(source)
 	clickID(t, driver, readModeID)
-	state.readingSource, state.readingDocumentID = source, state.session.Current().ID
-	state.readingSelection.Select(base.TextPoint{Surface: 1, Offset: len("正文 加粗")}, base.TextPoint{Surface: 0, Offset: 0})
+	state.reading.Source, state.reading.DocumentID = source, state.session.Current().ID
+	state.reading.Selection.Select(chromestate.TextPoint{Surface: 1, Offset: len("正文 加粗")}, chromestate.TextPoint{Surface: 0, Offset: 0})
 	state.invalidator.Invalidate()
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
@@ -145,8 +146,8 @@ func TestReadingBubbleRawCardEditUsesSourceInspector(t *testing.T) {
 	const source = "$$\nx^2\n$$\n"
 	state.session.Current().Replace(source)
 	clickID(t, driver, readModeID)
-	state.readingSource, state.readingDocumentID = source, state.session.Current().ID
-	state.readingSelection.Select(base.TextPoint{Surface: 0, Offset: 0}, base.TextPoint{Surface: 0, Offset: len("x^2")})
+	state.reading.Source, state.reading.DocumentID = source, state.session.Current().ID
+	state.reading.Selection.Select(chromestate.TextPoint{Surface: 0, Offset: 0}, chromestate.TextPoint{Surface: 0, Offset: len("x^2")})
 	state.invalidator.Invalidate()
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)

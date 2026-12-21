@@ -4,7 +4,6 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/keymap"
 )
 
@@ -18,14 +17,9 @@ const (
 	PlatformDarwin
 )
 
-// symPrimary marks a stored chord's primary modifier. It sits above the four
-// real modifier bits, so a stored chord keeps "primary" apart from a literal
-// Control or Command until it is resolved on a platform.
-const symPrimary gfx.Modifiers = 1 << 4
-
 // native is the platform the program runs on.
 var native = func() Platform {
-	if keymap.Primary == gfx.ModifierMeta {
+	if keymap.Primary == modMeta {
 		return PlatformDarwin
 	}
 	return PlatformOther
@@ -61,11 +55,11 @@ func UsePlatform(platform Platform) (restore func()) {
 	return func() { testPlatform.Store(previous) }
 }
 
-func primaryFor(platform Platform) gfx.Modifiers {
+func primaryFor(platform Platform) uint8 {
 	if platform == PlatformDarwin {
-		return gfx.ModifierMeta
+		return modMeta
 	}
-	return gfx.ModifierControl
+	return modControl
 }
 
 func (platform Platform) other() Platform {
@@ -79,28 +73,28 @@ func (platform Platform) other() Platform {
 // that names the primary modifier and also the modifier it stands for here
 // (primary+ctrl on Windows) cannot be pressed, and ok is false.
 func resolve(platform Platform, chord keymap.Chord) (keymap.Chord, bool) {
-	if chord.Modifiers&symPrimary == 0 {
+	if modifiersOf(chord)&symPrimary == 0 {
 		return chord, true
 	}
 	primary := primaryFor(platform)
-	if chord.Modifiers&primary != 0 {
+	if modifiersOf(chord)&primary != 0 {
 		return keymap.Chord{}, false
 	}
-	chord.Modifiers = chord.Modifiers&^symPrimary | primary
+	chord.Modifiers = typedU8(chord.Modifiers, modifiersOf(chord)&^symPrimary|primary)
 	return chord, true
 }
 
 // symbolic is the stored form of a chord pressed on this platform: its
 // primary modifier is written as primary.
 func symbolic(platform Platform, chord keymap.Chord) keymap.Chord {
-	if primary := primaryFor(platform); chord.Modifiers&primary != 0 {
-		chord.Modifiers = chord.Modifiers&^primary | symPrimary
+	if primary := primaryFor(platform); modifiersOf(chord)&primary != 0 {
+		chord.Modifiers = typedU8(chord.Modifiers, modifiersOf(chord)&^primary|symPrimary)
 	}
 	return chord
 }
 
 func bare(chord keymap.Chord) keymap.Chord {
-	chord.Modifiers &^= symPrimary
+	chord.Modifiers = typedU8(chord.Modifiers, modifiersOf(chord)&^symPrimary)
 	return chord
 }
 
@@ -140,18 +134,18 @@ func allowedFor(platform Platform, chord keymap.Chord) error {
 	if !chord.Valid() || chord == (keymap.Chord{}) {
 		return ErrInvalidChord
 	}
-	modifiers := chord.Modifiers
+	modifiers := modifiersOf(chord)
 	primary := primaryFor(platform)
 	darwin := platform == PlatformDarwin
-	if chord.Key == gfx.KeyEscape || chord.Key == gfx.KeyTab || chord.Key == gfx.KeyEnter {
-		if chord.Key == gfx.KeyEscape || modifiers&(gfx.ModifierControl|gfx.ModifierMeta|gfx.ModifierAlt) == 0 {
+	if chord.Key == keyEscape || chord.Key == keyTab || chord.Key == keyEnter {
+		if chord.Key == keyEscape || modifiers&(modControl|modMeta|modAlt) == 0 {
 			return ErrReservedChord
 		}
 	}
-	if chord.Char != 0 && modifiers&(gfx.ModifierControl|gfx.ModifierMeta|gfx.ModifierAlt) == 0 {
+	if chord.Char != 0 && modifiers&(modControl|modMeta|modAlt) == 0 {
 		return ErrReservedChord
 	}
-	if modifiers == primary || modifiers == primary|gfx.ModifierShift {
+	if modifiers == primary || modifiers == primary|modShift {
 		switch chord.Char {
 		case 'a', 'c', 'v', 'x', 'z', 'y':
 			return ErrReservedChord
@@ -163,27 +157,27 @@ func allowedFor(platform Platform, chord keymap.Chord) error {
 			return ErrReservedChord
 		}
 	}
-	if chord.Char == ' ' && (modifiers == gfx.ModifierAlt || modifiers == gfx.ModifierControl ||
-		modifiers == gfx.ModifierControl|gfx.ModifierShift) {
+	if chord.Char == ' ' && (modifiers == modAlt || modifiers == modControl ||
+		modifiers == modControl|modShift) {
 		return ErrReservedChord
 	}
-	if chord.Key == gfx.KeyTab && modifiers&(gfx.ModifierAlt|gfx.ModifierMeta) != 0 || chord.Key == gfx.KeyF4 && modifiers == gfx.ModifierAlt {
+	if chord.Key == keyTab && modifiers&(modAlt|modMeta) != 0 || chord.Key == keyF4 && modifiers == modAlt {
 		return ErrReservedChord
 	}
-	if chord.Key == gfx.KeyDelete && modifiers == gfx.ModifierControl|gfx.ModifierAlt {
+	if chord.Key == keyDelete && modifiers == modControl|modAlt {
 		return ErrReservedChord
 	}
-	if !darwin && modifiers&gfx.ModifierMeta != 0 {
+	if !darwin && modifiers&modMeta != 0 {
 		return ErrReservedChord
 	}
-	if darwin && modifiers == primary|gfx.ModifierShift {
+	if darwin && modifiers == primary|modShift {
 		switch chord.Char {
 		case '3', '4', '5', 'q':
 			return ErrReservedChord
 		}
 	}
 	if darwin {
-		if modifiers == primary|gfx.ModifierControl && (chord.Char == 'q' || chord.Char == 'f' || chord.Char == ' ') || modifiers == primary|gfx.ModifierAlt && chord.Char == ' ' {
+		if modifiers == primary|modControl && (chord.Char == 'q' || chord.Char == 'f' || chord.Char == ' ') || modifiers == primary|modAlt && chord.Char == ' ' {
 			return ErrReservedChord
 		}
 	}

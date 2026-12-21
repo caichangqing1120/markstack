@@ -1,10 +1,10 @@
 package main
 
 import (
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
 	"markstack/internal/icons"
 	"markstack/internal/markdownedit"
@@ -13,7 +13,7 @@ import (
 var readingBubbleButtons = controlTree.Sub(page, controlTree.Name("reading-selection-bubble"))
 
 func readingBubbleVisible(state *model) bool {
-	return state.readingSelectionValid() && !state.readingSelection.Empty() && !state.readingDragging &&
+	return readingSelectionValid(&state.reading, state.mode, state.session.Current()) && !state.reading.Selection.Empty() && !state.reading.Dragging &&
 		!hasBlockingOverlay(state) && !state.find.open && !state.chrome.linkOpen && state.pendingCompositionFocus().IsZero()
 }
 
@@ -22,7 +22,7 @@ func runReadingBubbleAction(state *model, action int) gfx.EventResult {
 		return gfx.EventResult{}
 	}
 	if action == 0 {
-		return gfx.EventResult{Handled: true, Repaint: true, Focus: readModeID, ClipboardText: state.readingSelectedText()}
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: readModeID, ClipboardText: state.preview.readingSelectedText(&state.reading, &state.parsed)}
 	}
 	current := state.session.Current()
 	if current.ReadOnly() {
@@ -48,7 +48,7 @@ func runReadingBubbleAction(state *model, action int) gfx.EventResult {
 		b = locator.VisibleToSourceUpstream(last, highlight.lastOffset)
 	}
 	sel := editing.TextSelection(a, b)
-	anchor, focus := state.readingSelection.Anchor, state.readingSelection.Focus
+	anchor, focus := state.reading.Selection.Anchor, state.reading.Selection.Focus
 	if anchor.Surface > focus.Surface || anchor.Surface == focus.Surface && anchor.Offset > focus.Offset {
 		sel.Anchor, sel.Head = sel.Head, sel.Anchor
 	}
@@ -72,7 +72,7 @@ func onReadingBubbleKey(state *model, event gfx.KeyEvent) (gfx.EventResult, bool
 }
 
 func paintReadingSelectionBubble(state *model, canvas *gfx.Canvas, palette colors) {
-	if !readingBubbleVisible(state) || state.readingSelectedText() == "" {
+	if !readingBubbleVisible(state) || state.preview.readingSelectedText(&state.reading, &state.parsed) == "" {
 		return
 	}
 	highlight := state.readingHighlight()
@@ -108,7 +108,7 @@ func paintReadingSelectionBubble(state *model, canvas *gfx.Canvas, palette color
 	paintStyledButton(canvas, readingBubbleButtons.At(0), state.local("复制", "Copy"), "", icons.Copy, ui.Rect{X: x + 5, Y: y + 5, Width: 74, Height: 28}, btnGhost, false, false, palette, func() {
 		result := runReadingBubbleAction(state, 0)
 		if result.Handled {
-			if err := app.SetClipboardText(result.ClipboardText); err != nil {
+			if err := vivaapp.SetClipboardText(result.ClipboardText); err != nil {
 				state.message = err.Error()
 			}
 		}

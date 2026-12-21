@@ -39,7 +39,7 @@ func TestNamedShortcutCapturedInSettingsSavesAndReleasesOldKey(t *testing.T) {
 	if err := driver.Key(gfx.KeyF2, 0); err != nil {
 		t.Fatal(err)
 	}
-	if !state.preferences.Shortcuts.Matches(keybindings.FileSave, gfx.KeyEvent{Key: gfx.KeyF2}) {
+	if !state.preferences.Shortcuts.Matches(keybindings.FileSave, keybindingsEvent(gfx.KeyEvent{Key: gfx.KeyF2})) {
 		t.Fatal("F2 was not captured by settings")
 	}
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil || state.settingsOpen {

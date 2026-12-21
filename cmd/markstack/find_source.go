@@ -1,65 +1,33 @@
 package main
 
 import (
-	"regexp"
+	"errors"
 	"sort"
 	"strings"
 
 	"github.com/vivaui/viva/markdown"
+	"markstack/internal/docfind"
 	"markstack/internal/markdownedit"
 )
 
 // Rendered and hidden matches share the same source positions. A visible
 // phrase crossing markers is retained even when it is not a source substring.
 func documentFindRanges(state *model, query string) (func(string) ([][2]int, bool), bool) {
-	var matcher *regexp.Regexp
-	if state.find.regex || !state.find.caseSensitive {
-		pattern := query
-		if !state.find.regex {
-			pattern = regexp.QuoteMeta(pattern)
-		}
-		if !state.find.caseSensitive {
-			pattern = "(?i)" + pattern
-		}
-		compiled, err := regexp.Compile(pattern)
-		if err != nil {
-			state.find.err = state.local("正则表达式无效: ", "Invalid regular expression: ") + err.Error()
-			state.message = state.find.err
-			state.find.mode = state.mode
-			return nil, false
-		}
-		matcher = compiled
+	matcher, err := docfind.Compile(query, state.find.regex, state.find.caseSensitive, state.find.engine.WholeWord)
+	if err != nil {
+		state.find.err = state.local("正则表达式无效: ", "Invalid regular expression: ") + err.Error()
+		state.message = state.find.err
+		state.find.mode = state.mode
+		return nil, false
 	}
 	return func(haystack string) ([][2]int, bool) {
-		if matcher != nil {
-			indices := matcher.FindAllStringIndex(haystack, maxDocumentMatches+1)
-			if len(indices) > maxDocumentMatches {
-				rejectExcessiveFindMatches(state)
-				return nil, false
-			}
-			ranges := make([][2]int, 0, len(indices))
-			for _, pair := range indices {
-				if pair[0] < pair[1] && (!state.find.wholeWord || wholeWordFindRange(haystack, pair[0], pair[1])) {
-					ranges = append(ranges, [2]int{pair[0], pair[1]})
-				}
-			}
-			return ranges, true
+		ranges, err := matcher.Ranges(haystack)
+		if errors.Is(err, docfind.ErrTooManyMatches) {
+			state.message = state.find.rejectExcessiveMatches(state.local, state.mode)
+			return nil, false
 		}
-		var ranges [][2]int
-		for offset := 0; offset <= len(haystack)-len(query); {
-			n := strings.Index(haystack[offset:], query)
-			if n < 0 {
-				break
-			}
-			offset += n
-			if !state.find.wholeWord || wholeWordFindRange(haystack, offset, offset+len(query)) {
-				if len(ranges) >= maxDocumentMatches {
-					rejectExcessiveFindMatches(state)
-					return nil, false
-				}
-				ranges = append(ranges, [2]int{offset, offset + len(query)})
-			}
-			offset += len(query)
+		if err != nil {
+			return nil, false
 		}
 		return ranges, true
 	}, true
@@ -82,7 +50,7 @@ func syncMarkdownSourceFind(state *model, source string, findRanges func(string)
 			return true
 		}
 		if len(hits) >= maxDocumentMatches {
-			rejectExcessiveFindMatches(state)
+			state.message = state.find.rejectExcessiveMatches(state.local, state.mode)
 			return false
 		}
 		covered[start] = true
@@ -161,7 +129,7 @@ func syncMarkdownSourceFind(state *model, source string, findRanges func(string)
 	sort.SliceStable(hits, func(i, j int) bool { return hits[i].start < hits[j].start })
 	for _, h := range hits {
 		state.find.matches = append(state.find.matches, h.start)
-		state.find.ends = append(state.find.ends, h.end)
+		state.find.engine.Ends = append(state.find.engine.Ends, h.end)
 		state.find.visual = append(state.find.visual, h.visual)
 	}
 }

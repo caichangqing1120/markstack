@@ -8,13 +8,12 @@ import (
 	"fmt"
 	"net/url"
 	"os"
-	"path"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"markstack/internal/assetledger"
 	"markstack/internal/imagecodec"
-	"markstack/internal/markdownmedia"
 	"markstack/internal/workspace"
 )
 
@@ -64,23 +63,6 @@ func (a *documentAssets) startImageRepair(s *model, confirm bool) error {
 	return nil
 }
 
-func missingImageName(dest string) string {
-	if workspace.IsFileURI(dest) {
-		if p, err := workspace.FileImagePath(dest); err == nil {
-			return filepath.Base(p)
-		}
-		return ""
-	}
-	name := path.Base(markdownmedia.NormalizeImageSeparators(dest))
-	if decoded, err := url.PathUnescape(name); err == nil {
-		name = decoded
-	}
-	if workspace.ValidateName(name) != nil || !workspace.IsImageExtension(name) {
-		return ""
-	}
-	return name
-}
-
 // Search once per batch. At confirmation repeat the lookup, including the
 // original broken link, to catch restored files, new duplicates and revocations.
 func (access assetAccess) imageRepairs(ctx context.Context, links []assetChange, confirm bool) (imageRepairPlan, error) {
@@ -102,7 +84,7 @@ func (access assetAccess) imageRepairs(ctx context.Context, links []assetChange,
 			}
 			continue
 		}
-		name := missingImageName(link.from)
+		name := assetledger.MissingImageName(link.from)
 		if !errors.Is(err, os.ErrNotExist) || name == "" {
 			plan.skipped++
 			continue
@@ -197,9 +179,9 @@ func (p *imageRepairPlan) offer(link assetChange, resolved string, data []byte) 
 				return nil
 			}
 			asset.thumbnail = downsampleMediaThumb(imageBitmap(data, pixels), 148)
-			asset.target = localImageAssetPath(data, "."+format)
+			asset.target = assetledger.LocalAssetPath(data, "."+format)
 		} else {
-			asset.target = localImageAssetPath(data, filepath.Ext(link.target))
+			asset.target = assetledger.LocalAssetPath(data, filepath.Ext(link.target))
 		}
 		p.unique[digest] = asset
 		p.totalBytes += len(data)

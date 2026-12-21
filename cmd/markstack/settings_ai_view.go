@@ -1,10 +1,10 @@
 package main
 
 import (
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/aiclient"
 	"markstack/internal/icons"
 )
@@ -130,7 +130,7 @@ func (view settingsView) paintInputAt(area ui.Rect, id gfx.ID, label, placeholde
 	view.paintTextField(area, id, view.state.ai.form.fields[id], label, placeholder, secure, multiline)
 }
 
-func (view settingsView) paintTextField(area ui.Rect, id gfx.ID, input *app.TextInput, label, placeholder string, secure bool, multiline bool) {
+func (view settingsView) paintTextField(area ui.Rect, id gfx.ID, input *vivaapp.TextInput, label, placeholder string, secure bool, multiline bool) {
 	if input == nil {
 		return
 	}

@@ -94,7 +94,7 @@ func RenderClipboardHTMLWithTheme(source []byte, theme ClipboardTheme, loadImage
 	clean.Attr = appendOrReplaceAttr(clean.Attr, "style", clipboardRootStyle(theme))
 
 	var out bytes.Buffer
-	if err := htmlnode.Render(&out, clean); err != nil {
+	if err := renderHTMLNode(&out, clean); err != nil {
 		return "", "", err
 	}
 	if out.Len() > maxClipboardTotalBytes {

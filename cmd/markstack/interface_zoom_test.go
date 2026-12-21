@@ -63,7 +63,7 @@ func TestInterfaceZoomSeparatesTrackpadDeltasAndProtectsIME(t *testing.T) {
 	clickID(t, d, renderedModeID)
 	clickID(t, d, renderedRows.At(0))
 	now := time.Now()
-	s.chrome.fontWheelClock = func() time.Time { return now }
+	s.chrome.view.FontWheelClock = func() time.Time { return now }
 	ev := gfx.ScrollEvent{X: s.previewRect.X + 20, Y: s.previewRect.Y + 55, Modifiers: primaryModifier(), Precise: true, DeltaY: -20}
 	s.onScroll(ev)
 	ev.Modifiers |= gfx.ModifierAlt

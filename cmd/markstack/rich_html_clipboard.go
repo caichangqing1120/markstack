@@ -5,19 +5,19 @@ import (
 	htmlcommand "markstack/internal/richedit/command"
 	"strings"
 
-	"github.com/vivaui/viva/app"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/richedit"
 	"markstack/internal/workspace"
 )
 
-func (state *model) pasteHTMLClipboardImage() (app.TextState, error) {
+func (state *model) pasteHTMLClipboardImage() (vivaapp.TextState, error) {
 	view := &state.html
 	current := state.session.Current()
 	if current == nil || view.input == nil {
-		return app.TextState{}, nil
+		return vivaapp.TextState{}, nil
 	}
-	result := func() (app.TextState, error) { return app.TextStateOf(view.input), nil }
+	result := func() (vivaapp.TextState, error) { return vivaapp.TextStateOf(view.input), nil }
 	if !view.active || current.ID != view.documentID || current.Text() != view.source || view.crossSelection != nil || view.blockedSelection {
 		state.message = state.local("当前 HTML 选区无法安全插入图片；原文未改", "An image cannot be inserted safely in this HTML selection; the source is unchanged")
 		return result()
@@ -38,7 +38,7 @@ func (state *model) pasteHTMLClipboardImage() (app.TextState, error) {
 		state.message = err.Error()
 		return result()
 	}
-	image, err := app.ClipboardImagePNG()
+	image, err := vivaapp.ClipboardImagePNG()
 	if err != nil {
 		state.message = err.Error()
 		return result()

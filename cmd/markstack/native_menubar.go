@@ -4,8 +4,8 @@ import (
 	"fmt"
 	"runtime"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/keymap"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/keybindings"
 	"markstack/internal/session"
@@ -108,7 +108,7 @@ func (m menuBarController) currentNativeMenuKey() nativeMenuKey {
 	}
 }
 
-func (m menuBarController) installNativeMenuBar(application *app.Application) {
+func (m menuBarController) installNativeMenuBar(application *vivaapp.Application) {
 	if runtime.GOOS != "darwin" || application == nil {
 		return
 	}
@@ -148,15 +148,15 @@ func (m menuBarController) syncNativeMenuBar() {
 	_ = nativeApp.SetMenuBar(targetCtrl.buildNativeMenus())
 }
 
-func (m menuBarController) buildNativeMenus() []app.Menu {
+func (m menuBarController) buildNativeMenus() []vivaapp.Menu {
 	state := m.state
 	reg := m.registry()
 	local := state.local
 	key := m.currentNativeMenuKey()
-	sep := app.MenuBarItem{Separator: true}
+	sep := vivaapp.MenuBarItem{Separator: true}
 
 	// 1. 文件 (File)
-	templateItems := []app.MenuBarItem{
+	templateItems := []vivaapp.MenuBarItem{
 		reg.nativeItem(cmdIDFileTemplateNote),
 		reg.nativeItem(cmdIDFileTemplateProposal),
 		reg.nativeItem(cmdIDFileOpenWelcome),
@@ -165,7 +165,7 @@ func (m menuBarController) buildNativeMenus() []app.Menu {
 		templateItems = append(templateItems, sep)
 		for _, tpl := range customTemplates {
 			tCopy := tpl
-			templateItems = append(templateItems, app.MenuBarItem{
+			templateItems = append(templateItems, vivaapp.MenuBarItem{
 				Title:    fmt.Sprintf(local("工作区模板：%s", "Workspace Template: %s"), tCopy.Name),
 				OnSelect: reg.runNativeAction(func(ar commandRegistry) { ar.state.newFromWorkspaceTemplate(tCopy) }),
 			})
@@ -173,11 +173,11 @@ func (m menuBarController) buildNativeMenus() []app.Menu {
 	}
 	templateItems = append(templateItems, sep, reg.nativeItem(cmdIDFileDailyTemplate))
 
-	richStyleSub := make([]app.MenuBarItem, 0, len(richCopyStyleSpecs))
+	richStyleSub := make([]vivaapp.MenuBarItem, 0, len(richCopyStyleSpecs))
 	for _, s := range richCopyStyleSpecs {
 		richStyleSub = append(richStyleSub, reg.nativeItem(s.id))
 	}
-	exportSub := []app.MenuBarItem{
+	exportSub := []vivaapp.MenuBarItem{
 		reg.nativeItemDisabled(cmdIDPublication, !key.canExport),
 		reg.nativeItemDisabled(cmdIDFilePrintPreview, !key.canExport),
 		reg.nativeItemDisabled(cmdIDFileExportPDF, !key.canExport),
@@ -195,14 +195,14 @@ func (m menuBarController) buildNativeMenus() []app.Menu {
 		reg.nativeItemDisabled(cmdIDFileCopyZhihu, !key.canExport),
 		reg.nativeItemDisabled(cmdIDFileCopyRichGeneric, !key.canExport),
 		reg.nativeItemDisabled(cmdIDFileCopyRichHTML, !key.canExport),
-		app.MenuBarItem{Title: local("富文本复制风格", "Rich Copy Style"), Submenu: richStyleSub},
+		vivaapp.MenuBarItem{Title: local("富文本复制风格", "Rich Copy Style"), Submenu: richStyleSub},
 		sep,
 		reg.nativeItem(cmdIDFileTogglePDFTOC),
 	)
 
-	fileMenu := app.Menu{
+	fileMenu := vivaapp.Menu{
 		Title: local(topMenuSpecs[0].zh, topMenuSpecs[0].en),
-		Items: []app.MenuBarItem{
+		Items: []vivaapp.MenuBarItem{
 			reg.nativeItem(cmdIDFileNew),
 			reg.nativeItem(cmdIDFileNewWindow),
 			reg.nativeItem(cmdIDFileDailyNote),
@@ -234,17 +234,17 @@ func (m menuBarController) buildNativeMenus() []app.Menu {
 	}
 
 	// 2. 段落 (Paragraph)
-	fmtItem := func(id commandID) app.MenuBarItem {
+	fmtItem := func(id commandID) vivaapp.MenuBarItem {
 		return reg.nativeItemDisabled(id, !key.canFormat)
 	}
-	headings := make([]app.MenuBarItem, 0, len(headingCommandIDs)+4)
+	headings := make([]vivaapp.MenuBarItem, 0, len(headingCommandIDs)+4)
 	for _, id := range headingCommandIDs {
 		headings = append(headings, fmtItem(id))
 	}
 	headings = append(headings, sep, fmtItem(cmdIDFormatPromote), fmtItem(cmdIDFormatDemote), fmtItem(cmdIDFormatHeadingCenter))
 
 	highlightChord := reg.menuChord(keybindings.FormatHighlight)
-	tableSub := make([]app.MenuBarItem, 0, len(nativeTableMenuCommandIDs)+2)
+	tableSub := make([]vivaapp.MenuBarItem, 0, len(nativeTableMenuCommandIDs)+2)
 	tableSub = append(tableSub, fmtItem(cmdIDFormatTable), sep)
 	for _, id := range nativeTableMenuCommandIDs {
 		item := reg.nativeItemDisabled(id, !key.canEditTable)
@@ -254,14 +254,14 @@ func (m menuBarController) buildNativeMenus() []app.Menu {
 		tableSub = append(tableSub, item)
 	}
 
-	calloutSub := make([]app.MenuBarItem, 0, len(calloutCommandIDs))
+	calloutSub := make([]vivaapp.MenuBarItem, 0, len(calloutCommandIDs))
 	for _, id := range calloutCommandIDs {
 		calloutSub = append(calloutSub, fmtItem(id))
 	}
 
-	paragraphMenu := app.Menu{
+	paragraphMenu := vivaapp.Menu{
 		Title: local(topMenuSpecs[1].zh, topMenuSpecs[1].en),
-		Items: []app.MenuBarItem{
+		Items: []vivaapp.MenuBarItem{
 			{Title: local("标题级别", "Headings"), Submenu: headings},
 			{Title: local("表格", "Table"), Submenu: tableSub},
 			{Title: local("警告框", "Callout"), Submenu: calloutSub},
@@ -289,9 +289,9 @@ func (m menuBarController) buildNativeMenus() []app.Menu {
 	}
 
 	// 3. 格式 (Format)
-	formatMenu := app.Menu{
+	formatMenu := vivaapp.Menu{
 		Title: local(topMenuSpecs[2].zh, topMenuSpecs[2].en),
-		Items: []app.MenuBarItem{
+		Items: []vivaapp.MenuBarItem{
 			fmtItem(cmdIDFormatBold),
 			fmtItem(cmdIDFormatItalic),
 			fmtItem(cmdIDFormatUnderline),
@@ -317,7 +317,7 @@ func (m menuBarController) buildNativeMenus() []app.Menu {
 	}
 
 	// 4. 显示 (View)
-	viewItems := []app.MenuBarItem{
+	viewItems := []vivaapp.MenuBarItem{
 		reg.nativeItemDisabled(cmdIDViewRendered, !key.canRendered),
 		reg.nativeItemDisabled(cmdIDViewSplit, !key.canSplit),
 		reg.nativeItem(cmdIDViewSource),
@@ -359,13 +359,13 @@ func (m menuBarController) buildNativeMenus() []app.Menu {
 		reg.nativeItem(cmdIDFontDecrease),
 		reg.nativeItem(cmdIDFontReset),
 	)
-	viewMenu := app.Menu{
+	viewMenu := vivaapp.Menu{
 		Title: local(topMenuSpecs[3].zh, topMenuSpecs[3].en),
 		Items: viewItems,
 	}
 
 	// 5. 主题 (Themes)
-	themeItems := []app.MenuBarItem{
+	themeItems := []vivaapp.MenuBarItem{
 		reg.nativeItem(cmdIDThemeLight),
 		reg.nativeItem(cmdIDThemeDark),
 		reg.nativeItem(cmdIDThemeSystem),
@@ -376,18 +376,18 @@ func (m menuBarController) buildNativeMenus() []app.Menu {
 	}
 	for _, ct := range state.workspaceCustomThemes() {
 		ctCopy := ct
-		themeItems = append(themeItems, app.MenuBarItem{
+		themeItems = append(themeItems, vivaapp.MenuBarItem{
 			Title:    ctCopy.Name,
 			Checked:  key.readingTheme == ctCopy.Key,
 			OnSelect: reg.runNativeAction(func(ar commandRegistry) { ar.setReadingTheme(ctCopy.Key) }),
 		})
 	}
-	themeMenu := app.Menu{Title: local(topMenuSpecs[4].zh, topMenuSpecs[4].en), Items: themeItems}
+	themeMenu := vivaapp.Menu{Title: local(topMenuSpecs[4].zh, topMenuSpecs[4].en), Items: themeItems}
 
 	// 6. 帮助 (Help)
-	helpMenu := app.Menu{
+	helpMenu := vivaapp.Menu{
 		Title: local(topMenuSpecs[5].zh, topMenuSpecs[5].en),
-		Items: []app.MenuBarItem{
+		Items: []vivaapp.MenuBarItem{
 			reg.nativeItem(cmdIDFileOpenWelcome),
 			sep,
 			reg.nativeItem(cmdIDHelpFeedback),
@@ -395,5 +395,5 @@ func (m menuBarController) buildNativeMenus() []app.Menu {
 		},
 	}
 
-	return []app.Menu{fileMenu, paragraphMenu, formatMenu, viewMenu, themeMenu, helpMenu}
+	return []vivaapp.Menu{fileMenu, paragraphMenu, formatMenu, viewMenu, themeMenu, helpMenu}
 }

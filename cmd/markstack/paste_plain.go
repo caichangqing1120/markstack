@@ -4,9 +4,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+	"markstack/cmd/markstack/editoradapter"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/markdownedit/command"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
@@ -31,7 +32,7 @@ func pasteClipboardPlain(state *model) (result gfx.EventResult) {
 		result.Focus = state.pendingCompositionFocus()
 		return result
 	}
-	value, err := app.ClipboardText()
+	value, err := vivaapp.ClipboardText()
 	if err != nil {
 		state.message = err.Error()
 		return result
@@ -60,7 +61,7 @@ func pastePlainText(state *model, value string) (result gfx.EventResult) {
 	}
 	current := state.session.Current()
 	if state.mode == editMode || state.mode == splitMode {
-		before := directedCodeSelection(current.Editor)
+		before := directedCodeSelection(editoradapter.Native(current.Editor))
 		a, b := current.Editor.ByteOffset(min(before.Start, before.End)), current.Editor.ByteOffset(max(before.Start, before.End))
 		value = normalizeDocumentNewlines(value, current.Newline())
 		if !current.FitsSavedSize(len(current.Text()) - (b - a) + len(value)) {
@@ -89,7 +90,7 @@ func pastePlainText(state *model, value string) (result gfx.EventResult) {
 	}
 	value = normalizeRenderedClipboard(value)
 	if current.Kind == workspace.RichHTMLKind {
-		_, err := state.onHTMLTextEvent(app.TextEvent{Kind: app.TextPaste, Text: value})
+		_, err := state.onHTMLTextEvent(vivaapp.TextEvent{Kind: vivaapp.TextPaste, Text: value})
 		if err != nil {
 			state.message = err.Error()
 		}
@@ -108,7 +109,7 @@ func pastePlainText(state *model, value string) (result gfx.EventResult) {
 		return applyMarkdownCommandWithSelection(state, sel, command.InsertText([]byte(current.Text()), sel, literalMarkdown(value), current.Newline()), false)
 	}
 	if state.table.active {
-		_, err := state.onTableCellTextEvent(app.TextEvent{Kind: app.TextPaste, Text: value})
+		_, err := state.onTableCellTextEvent(vivaapp.TextEvent{Kind: vivaapp.TextPaste, Text: value})
 		if err != nil {
 			state.message = err.Error()
 		}
@@ -117,7 +118,7 @@ func pastePlainText(state *model, value string) (result gfx.EventResult) {
 		return result
 	}
 	if state.codeBlock.active {
-		_, err := state.onCodeBlockTextEvent(app.TextEvent{Kind: app.TextPaste, Text: value})
+		_, err := state.onCodeBlockTextEvent(vivaapp.TextEvent{Kind: vivaapp.TextPaste, Text: value})
 		if err != nil {
 			state.message = err.Error()
 		}
@@ -126,7 +127,7 @@ func pastePlainText(state *model, value string) (result gfx.EventResult) {
 		return result
 	}
 	if state.rich.active {
-		if sel, ok := state.markdownCommandSelection(app.TextEvent{}); ok {
+		if sel, ok := state.markdownCommandSelection(vivaapp.TextEvent{}); ok {
 			inserted := value
 			if state.rich.revealState.active == nil {
 				inserted = literalMarkdown(value)

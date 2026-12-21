@@ -3,11 +3,11 @@ package main
 import (
 	"strings"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/editing"
 	"markstack/internal/icons"
@@ -193,7 +193,7 @@ func (state *model) openLinkEditor() {
 }
 
 func (state *model) openLinkShortcut() gfx.ID {
-	value, _ := app.ClipboardText()
+	value, _ := vivaapp.ClipboardText()
 	destination := strings.TrimSpace(value)
 	lower := strings.ToLower(destination)
 	if (strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")) && markdownedit.SafeLinkURL(destination) {

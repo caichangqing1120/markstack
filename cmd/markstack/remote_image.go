@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -13,6 +12,7 @@ import (
 
 	"markstack/internal/aiclient"
 	"markstack/internal/markdownmedia"
+	"markstack/internal/publication"
 	"markstack/internal/remotemedia"
 	"markstack/internal/session"
 )
@@ -131,9 +131,7 @@ func syncRemoteImageResults(state *model) {
 	}
 }
 
-func isRemoteImage(destination string) bool {
-	return strings.HasPrefix(strings.ToLower(destination), "https:") || strings.HasPrefix(strings.ToLower(destination), "http:")
-}
+func isRemoteImage(destination string) bool { return publication.IsRemoteImage(destination) }
 
 func remotePreviewImage(state *model, destination string) (gfx.Bitmap, remotemedia.Result) {
 	owner := ensureRemoteImages(state)

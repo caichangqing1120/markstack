@@ -5,13 +5,12 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/vivaui/viva/text"
 	"markstack/internal/workspace"
 )
 
 // ApplyPatchesAndSave writes a validated changeset before committing its exact
 // native ranges. A failed write leaves selection and Undo/Redo untouched.
-func (session *Session) ApplyPatchesAndSave(index int, patches []Patch, before, after text.Range) error {
+func (session *Session) ApplyPatchesAndSave(index int, patches []Patch, before, after Range) error {
 	if index < 0 || index >= len(session.Tabs) {
 		return errors.New("document is not open")
 	}
@@ -33,7 +32,7 @@ func (session *Session) ApplyPatchesAndSave(index int, patches []Patch, before, 
 		return err
 	}
 	value := document.Editor.CommittedString()
-	edits := make([]text.Replacement, 0, len(patches))
+	edits := make([]Replacement, 0, len(patches))
 	encodedPatches := make([]workspace.TextPatch, 0, len(patches))
 	previousStart, previousEnd := -1, -1
 	var nextText strings.Builder
@@ -47,7 +46,7 @@ func (session *Session) ApplyPatchesAndSave(index int, patches []Patch, before, 
 		}
 		trimmed := trimSavedPatch(value, patch)
 		if trimmed.Start != trimmed.End || trimmed.Text != "" {
-			edits = append(edits, text.Replacement{Range: text.Range{Start: document.Editor.RuneIndex(trimmed.Start), End: document.Editor.RuneIndex(trimmed.End)}, Text: trimmed.Text})
+			edits = append(edits, Replacement{Range: Range{Start: document.Editor.RuneIndex(trimmed.Start), End: document.Editor.RuneIndex(trimmed.End)}, Text: trimmed.Text})
 			encodedPatches = append(encodedPatches, workspace.TextPatch{Start: trimmed.Start, End: trimmed.End, Text: trimmed.Text})
 		}
 		nextText.WriteString(value[at:patch.Start])
@@ -56,7 +55,7 @@ func (session *Session) ApplyPatchesAndSave(index int, patches []Patch, before, 
 		previousStart, previousEnd = patch.Start, patch.End
 	}
 	nextText.WriteString(value[at:])
-	options := text.ReplaceRangesOptions{AfterSelection: &after, RequireUndo: true}
+	options := ReplaceRangesOptions{AfterSelection: &after, RequireUndo: true}
 	if min(before.Start, before.End) < 0 || max(before.Start, before.End) > document.Editor.RuneCount() {
 		return errors.New("invalid source selection")
 	}

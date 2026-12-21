@@ -1,13 +1,12 @@
 package keybindings
 
 import (
-	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/keymap"
 )
 
 var (
 	v5SearchDocumentChord = Normalize(char(P, 'f'))
-	v5SearchFilenameChord = Normalize(char(P|gfx.ModifierAlt, 'f'))
+	v5SearchFilenameChord = Normalize(char(P|modAlt, 'f'))
 )
 
 // MigrateV4ToV5 upgrades user shortcut overrides saved under preferences

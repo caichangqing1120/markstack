@@ -7,11 +7,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/icons"
 	"markstack/internal/workspace"
@@ -40,7 +40,7 @@ type tagsPanel struct {
 	activeTag    string
 	renaming     bool
 	renameEditor *text.Editor
-	renameInput  app.TextInput
+	renameInput  vivaapp.TextInput
 	renameRect   ui.Rect
 	scan         panelScan[tagsData]
 	data         tagsData

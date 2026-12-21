@@ -313,6 +313,7 @@ func applyTypographyTerms(s string, lineNo int, termIndex map[byte][]TypographyT
 // NormalizePairedQuotes converts balanced quotation mark pairs according to style:
 //   - "corner": “…” → 「…」 and ‘…’ → 『…』
 //   - "curly":  「…」 → “…” and 『…』 → ‘…’
+//
 // Unbalanced quotes of a given kind are left untouched so prose is never corrupted.
 func NormalizePairedQuotes(seg string, style string) (string, bool) {
 	updated, changed := NormalizePairedQuotesAcrossRuns([]string{seg}, style)

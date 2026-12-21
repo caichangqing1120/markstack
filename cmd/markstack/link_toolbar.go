@@ -4,11 +4,11 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 	"github.com/yuin/goldmark/util"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/editing"
 	"markstack/internal/icons"
@@ -34,7 +34,7 @@ type inlineLink struct {
 
 type linkEdit struct {
 	link  inlineLink
-	input app.TextInput
+	input vivaapp.TextInput
 }
 
 func resolvedInlineLinkAddress(in markdownedit.InlineSpan) string {

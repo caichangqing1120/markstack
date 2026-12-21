@@ -335,7 +335,7 @@ func TestReadAssetRejectsRootSwappedBetweenValidationAndOpen(t *testing.T) {
 		t.Fatal(err)
 	}
 	saved := assetLocation(t, document)
-	data, err := readAsset(root, document, saved, "p.png", maxAssetBytes, func() {
+	data, _, err := readAsset(root, document, saved, "p.png", maxAssetBytes, func() {
 		if err := os.Rename(root, filepath.Join(parent, "original-work")); err != nil {
 			t.Fatal(err)
 		}

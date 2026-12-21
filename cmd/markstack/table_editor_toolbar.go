@@ -2,12 +2,12 @@ package main
 
 import (
 	"fmt"
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
@@ -249,86 +249,86 @@ func rejectTableCellEdit(state *model) {
 	state.invalidator.Invalidate()
 }
 
-func (state *model) onTableCellTextEvent(event app.TextEvent) (app.TextState, error) {
+func (state *model) onTableCellTextEvent(event vivaapp.TextEvent) (vivaapp.TextState, error) {
 	state.table.reorder = nil
-	state.stopPreviewGlide()
+	state.viewport.Stop()
 	if grid, ok := state.csvGridFor(state.session.Current()); ok && state.table.active {
 		return editCSVCell(state, grid, event), nil
 	}
-	if event.Kind == app.TextCommandEvent && event.Command == app.TextSelectAll && expandSelectAllRendered(state, state.table.input) {
-		return app.TextState{Redraw: true}, nil
+	if event.Kind == vivaapp.TextCommandEvent && event.Command == vivaapp.TextSelectAll && expandSelectAllRendered(state, state.table.input) {
+		return vivaapp.TextState{Redraw: true}, nil
 	}
-	if event.Kind == app.TextPaste {
+	if event.Kind == vivaapp.TextPaste {
 		event.Text = normalizeRenderedClipboard(event.Text)
 	}
 	input := state.table.input
 	if input == nil {
-		return app.TextState{}, nil
+		return vivaapp.TextState{}, nil
 	}
-	if event.Kind == app.TextPaste || event.Kind == app.TextInsert {
+	if event.Kind == vivaapp.TextPaste || event.Kind == vivaapp.TextInsert {
 		event.Text = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u0085", "\n", "\u2028", "\n", "\u2029", "\n").Replace(event.Text)
 	}
-	if event.Kind == app.TextCommandEvent && (event.Command == app.TextInsertNewline || event.Command == app.TextInsertLineBreak) {
+	if event.Kind == vivaapp.TextCommandEvent && (event.Command == vivaapp.TextInsertNewline || event.Command == vivaapp.TextInsertLineBreak) {
 		if state.table.tableComposing() {
-			return app.TextStateOf(input), nil
+			return vivaapp.TextStateOf(input), nil
 		}
-		if event.Command == app.TextInsertNewline {
+		if event.Command == vivaapp.TextInsertNewline {
 			result := applyTableAction(state, markdownedit.RowBelow, true)
 			state.focusRequest = result.Focus
 			return renderedInputState(state.table.input), nil
 		}
-		event = app.TextEvent{Kind: app.TextInsert, Text: "\n"}
+		event = vivaapp.TextEvent{Kind: vivaapp.TextInsert, Text: "\n"}
 	}
-	if event.Kind == app.TextCommandEvent && !state.table.tableComposing() {
+	if event.Kind == vivaapp.TextCommandEvent && !state.table.tableComposing() {
 		if extendTableTextCommand(state, event.Command) {
-			return app.TextState{Redraw: true}, nil
+			return vivaapp.TextState{Redraw: true}, nil
 		}
 		if next, handled := state.handleTableHorizontalTextCommand(event.Command); handled {
 			return next, nil
 		}
 	}
-	if event.Kind == app.TextCommandEvent && (event.Command == app.TextUndo || event.Command == app.TextRedo) {
+	if event.Kind == vivaapp.TextCommandEvent && (event.Command == vivaapp.TextUndo || event.Command == vivaapp.TextRedo) {
 		if state.table.tableComposing() {
-			return app.TextStateOf(input), nil
+			return vivaapp.TextStateOf(input), nil
 		}
 		state.historyReveal = true
 		return stepTableSourceHistory(state, event.Command), nil
 	}
 	if _, composing := input.Composition(); !composing && input.CommittedString() == state.table.cell.Visible {
 		before := directedCodeSelection(input)
-		if event.HasReplacement && event.Replacement != (app.TextRange{Start: input.Selection().Start, End: input.Selection().End}) {
+		if event.HasReplacement && event.Replacement != (vivaapp.TextRange{Start: input.Selection().Start, End: input.Selection().End}) {
 			before = text.Range{Start: event.Replacement.Start, End: event.Replacement.End}
 		}
 		state.table.pendingBefore = &before
 	}
 	marked, composing := input.Composition()
-	if event.Kind == app.TextSetMarked && (!composing || event.HasReplacement && event.Replacement != (app.TextRange{Start: marked.Start, End: marked.End})) {
+	if event.Kind == vivaapp.TextSetMarked && (!composing || event.HasReplacement && event.Replacement != (vivaapp.TextRange{Start: marked.Start, End: marked.End})) {
 		selection := input.Selection()
 		state.table.compositionBackward = selection.Start != selection.End && input.Caret() == selection.Start
-		if event.HasReplacement && event.Replacement != (app.TextRange{Start: selection.Start, End: selection.End}) {
+		if event.HasReplacement && event.Replacement != (vivaapp.TextRange{Start: selection.Start, End: selection.End}) {
 			state.table.compositionBackward = event.Replacement.Start > event.Replacement.End
 		}
 	}
 	beforeCaret := input.Caret()
-	if event.Kind == app.TextCommandEvent && !composing && input.String() == state.table.cell.Visible && input.Selection().Start == input.Selection().End && (event.Command == app.TextDeleteBackward || event.Command == app.TextDeleteForward) {
+	if event.Kind == vivaapp.TextCommandEvent && !composing && input.String() == state.table.cell.Visible && input.Selection().Start == input.Selection().End && (event.Command == vivaapp.TextDeleteBackward || event.Command == vivaapp.TextDeleteForward) {
 		at := byteOffsetOfRune(state.table.cell.Visible, input.Caret())
-		if from, to, ok := markdownedit.CellAtomicTextRange(state.table.cell, at, event.Command == app.TextDeleteBackward); ok {
+		if from, to, ok := markdownedit.CellAtomicTextRange(state.table.cell, at, event.Command == vivaapp.TextDeleteBackward); ok {
 			input.SetSelection(text.Range{Start: utf8.RuneCountInString(state.table.cell.Visible[:from]), End: utf8.RuneCountInString(state.table.cell.Visible[:to])})
 		}
 	}
 	event.Apply(input)
 	snapTableCellTextEvent(state, event, beforeCaret)
-	if event.Kind == app.TextUnmark && composing {
+	if event.Kind == vivaapp.TextUnmark && composing {
 		syncTableCellChange(state, state.session.Current(), &marked)
 	}
 	if state.table.input == nil {
-		return app.TextStateOf(input), nil
+		return vivaapp.TextStateOf(input), nil
 	}
 	state.checkWikiLinkTrigger()
-	return app.TextStateOf(state.table.input), nil
+	return vivaapp.TextStateOf(state.table.input), nil
 }
 
-func stepTableSourceHistory(state *model, command app.TextCommand) app.TextState {
+func stepTableSourceHistory(state *model, command vivaapp.TextCommand) vivaapp.TextState {
 	current := state.session.Current()
 	if current == nil || state.table.documentID != current.ID || state.table.source != current.Text() {
 		return renderedInputState(state.table.input)

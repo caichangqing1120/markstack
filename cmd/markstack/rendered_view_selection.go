@@ -4,10 +4,11 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/vivaui/viva/app"
+	"markstack/cmd/markstack/vivaapp"
 
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
+	"markstack/cmd/markstack/editoradapter"
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
@@ -121,7 +122,7 @@ func (state *model) captureViewTarget(current *session.Document) session.ViewTar
 			t.Selection.Affinity = editing.AffinityFromUpstream(rich.caretState.upstream)
 			return t
 		}
-		if sel, ok := state.markdownCommandSelection(app.TextEvent{}); ok {
+		if sel, ok := state.markdownCommandSelection(vivaapp.TextEvent{}); ok {
 			t.Selection = sel
 			return t
 		}
@@ -179,19 +180,19 @@ func (state *model) restoreViewTarget(t session.ViewTarget) bool {
 	return true
 }
 
-func (state *model) stepSourceHistory(command app.TextCommand, _ bool) app.TextState {
+func (state *model) stepSourceHistory(command vivaapp.TextCommand, _ bool) vivaapp.TextState {
 	current := state.session.Current()
 	if current == nil {
-		return app.TextState{}
+		return vivaapp.TextState{}
 	}
-	undo := command == app.TextUndo
+	undo := command == vivaapp.TextUndo
 	if !state.stepMarkdownEdit(current, undo) {
 		_, input := state.renderedStructureInput()
 		return renderedInputState(input)
 	}
 	// Keep the native selection exactly as restored, including its direction.
 	previous := state.rich
-	native := directedCodeSelection(current.Editor)
+	native := directedCodeSelection(editoradapter.Native(current.Editor))
 	state.rich, state.table, state.codeBlock, state.selection = renderedEditor{}, tableEditor{}, codeBlockEditor{}, renderedSelection{}
 	state.parseEditableMarkdown(current.Text())
 	state.preview.layoutKey = previewLayoutKey{}
@@ -224,7 +225,7 @@ func (state *model) stepSourceHistory(command app.TextCommand, _ bool) app.TextS
 func (state *model) restoreNativeViewSelection(current *session.Document) bool {
 	defer state.invalidator.Invalidate()
 	src := current.Text()
-	native := directedCodeSelection(current.Editor)
+	native := directedCodeSelection(editoradapter.Native(current.Editor))
 	sel := editing.TextSelection(current.Editor.ByteOffset(native.Start), current.Editor.ByteOffset(native.End))
 	a, b := sel.Range()
 	blocks := markdownedit.Parse([]byte(src))
@@ -293,7 +294,7 @@ func (state *model) deactivateRenderedView(current *session.Document) {
 
 // Navigation carries no history of its own. Each document owns its view journal.
 func (state *model) storeDocumentView() {
-	if d := state.viewDocument; d != nil && d.Editor == state.viewEditor {
+	if d := state.viewDocument; d != nil && editoradapter.Native(d.Editor) == state.viewEditor {
 		captureLongDocument(state, d)
 		state.rich.storeNavigationView(d)
 	}
@@ -302,9 +303,9 @@ func (state *model) restoreDocumentView() {
 	state.viewDocument = state.session.Current()
 	state.viewEditor = nil
 	if state.viewDocument != nil {
-		state.viewEditor = state.viewDocument.Editor
+		state.viewEditor = editoradapter.Native(state.viewDocument.Editor)
 	}
-	if d := state.viewDocument; d != nil && d.Editor == state.viewEditor {
+	if d := state.viewDocument; d != nil && editoradapter.Native(d.Editor) == state.viewEditor {
 		state.rich = renderedEditor{documentID: d.ID, source: d.Text()}
 		if t, ok := d.NavigationView(); ok && t.Virtual != nil {
 			p := t.Virtual
@@ -316,11 +317,11 @@ func (state *model) restoreDocumentView() {
 func (state *model) syncDocumentView() {
 	if state.viewDocument == nil && state.session.Current() != nil {
 		state.viewDocument = state.session.Current()
-		state.viewEditor = state.viewDocument.Editor
+		state.viewEditor = editoradapter.Native(state.viewDocument.Editor)
 		syncLongDocument(state)
 		return
 	}
-	if state.viewDocument != state.session.Current() || state.viewDocument != nil && state.viewEditor != state.viewDocument.Editor {
+	if state.viewDocument != state.session.Current() || state.viewDocument != nil && state.viewEditor != editoradapter.Native(state.viewDocument.Editor) {
 		state.resetDocumentView()
 	}
 }
@@ -382,9 +383,9 @@ func (state *model) applyRenderedTyping(current *session.Document, before string
 		start, end, inserted = p.Start, p.End, p.Text
 	}
 	operation := session.TypingInsert
-	if rich.imeState.pendingCommand == app.TextDeleteBackward && target.InputSelection.Start == target.InputSelection.End {
+	if rich.imeState.pendingCommand == vivaapp.TextDeleteBackward && target.InputSelection.Start == target.InputSelection.End {
 		operation = session.TypingBackspace
-	} else if rich.imeState.pendingCommand == app.TextDeleteForward && target.InputSelection.Start == target.InputSelection.End {
+	} else if rich.imeState.pendingCommand == vivaapp.TextDeleteForward && target.InputSelection.Start == target.InputSelection.End {
 		operation = session.TypingDelete
 	}
 	// Rendered typing never composes on the document editor (IME preedit lives
@@ -410,9 +411,9 @@ func (state *model) applyRenderedTypingPatch(current *session.Document, patch se
 	}
 	current.RememberViewTarget(target, true)
 	operation := session.TypingInsert
-	if state.rich.imeState.pendingCommand == app.TextDeleteBackward && target.InputSelection.Start == target.InputSelection.End {
+	if state.rich.imeState.pendingCommand == vivaapp.TextDeleteBackward && target.InputSelection.Start == target.InputSelection.End {
 		operation = session.TypingBackspace
-	} else if state.rich.imeState.pendingCommand == app.TextDeleteForward && target.InputSelection.Start == target.InputSelection.End {
+	} else if state.rich.imeState.pendingCommand == vivaapp.TextDeleteForward && target.InputSelection.Start == target.InputSelection.End {
 		operation = session.TypingDelete
 	}
 	current.Editor.DisableTentativeComposition()

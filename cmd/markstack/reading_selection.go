@@ -6,24 +6,36 @@ import (
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/internal/chromestate"
+	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
 
-func (state *model) readingSelectionValid() bool {
-	current := state.session.Current()
-	return state.mode == readMode && current != nil && current.Kind == workspace.MarkdownKind &&
-		current.ID == state.readingDocumentID && current.Text() == state.readingSource
+func readingSelectionValid(reading *chromestate.ReadingSelection, mode viewMode, current *session.Document) bool {
+	return reading.Valid(mode == readMode, current != nil && current.Kind == workspace.MarkdownKind,
+		func() int {
+			if current == nil {
+				return 0
+			}
+			return current.ID
+		}(),
+		func() string {
+			if current == nil {
+				return ""
+			}
+			return current.Text()
+		}())
 }
 
-func (state *model) readingSelectionPoint(point gfx.Point) (base.TextPoint, bool) {
+func (state *model) readingSelectionPoint(point gfx.Point) (chromestate.TextPoint, bool) {
 	if !contains(state.previewRect, ui.Point{X: point.X, Y: point.Y}) {
-		return base.TextPoint{}, false
+		return chromestate.TextPoint{}, false
 	}
 	baseY := state.previewRect.Y + previewTopInset - state.previewScroll
 	best, distance := -1, float32(0)
 	for index := range state.preview.blocks {
 		block := &state.preview.blocks[index]
-		if state.readingVisibleLength(index) == 0 {
+		if state.preview.readingVisibleLength(index) == 0 {
 			continue
 		}
 		top, bottom := baseY+block.top, baseY+block.top+block.height
@@ -33,7 +45,7 @@ func (state *model) readingSelectionPoint(point gfx.Point) (base.TextPoint, bool
 		}
 	}
 	if best < 0 {
-		return base.TextPoint{}, false
+		return chromestate.TextPoint{}, false
 	}
 	if block := &state.preview.blocks[best]; block.card.label != "" {
 		card := &block.card
@@ -45,7 +57,7 @@ func (state *model) readingSelectionPoint(point gfx.Point) (base.TextPoint, bool
 			if state.preview.reuse.readingCanvas != nil {
 				offset += state.preview.reuse.readingCanvas.TextOffsetAtStyle(value, metadataCardStyle(block.inlineSize, state.preview.codeFace), point.X-left-markdownCardInset)
 			}
-			return base.TextPoint{Surface: best, Offset: offset}, true
+			return chromestate.TextPoint{Surface: best, Offset: offset}, true
 		}
 		if card.content != nil {
 			contentY := baseY + block.top + markdownCardHeader
@@ -85,29 +97,29 @@ func (state *model) readingSelectionPoint(point gfx.Point) (base.TextPoint, bool
 				}
 				inner := &card.content.blocks[bestInner]
 				if inner.vector.Width > 0 {
-					return base.TextPoint{Surface: best, Offset: offset + vectorObjectOffset(inner, point.X, contentX)}, true
+					return chromestate.TextPoint{Surface: best, Offset: offset + vectorObjectOffset(inner, point.X, contentX)}, true
 				}
 				if inner.kind == markdown.Table {
-					return base.TextPoint{Surface: best, Offset: offset + inner.table.readingOffsetAt(state.preview.reuse.readingCanvas, point, contentX, contentY+inner.top)}, true
+					return chromestate.TextPoint{Surface: best, Offset: offset + inner.table.readingOffsetAt(state.preview.reuse.readingCanvas, point, contentX, contentY+inner.top)}, true
 				}
 				if len(inner.technical) > 0 && state.preview.reuse.readingCanvas != nil {
-					return base.TextPoint{Surface: best, Offset: offset + inner.technicalOffsetAt(state.preview.reuse.readingCanvas, ui.Point{X: point.X, Y: point.Y})}, true
+					return chromestate.TextPoint{Surface: best, Offset: offset + inner.technicalOffsetAt(state.preview.reuse.readingCanvas, ui.Point{X: point.X, Y: point.Y})}, true
 				}
 				local, ok := inner.view.OffsetAt(point)
-				return base.TextPoint{Surface: best, Offset: offset + local}, ok
+				return chromestate.TextPoint{Surface: best, Offset: offset + local}, ok
 			}
 		}
 	}
 	if block := &state.preview.blocks[best]; block.kind == markdown.Table {
 		left, _ := state.markdownColumn(state.previewRect)
-		return base.TextPoint{Surface: best, Offset: block.table.readingOffsetAt(state.preview.reuse.readingCanvas, point, left, baseY+block.top)}, true
+		return chromestate.TextPoint{Surface: best, Offset: block.table.readingOffsetAt(state.preview.reuse.readingCanvas, point, left, baseY+block.top)}, true
 	}
 	if block := &state.preview.blocks[best]; block.vector.Width > 0 {
 		left, _ := state.markdownColumn(state.previewRect)
-		return base.TextPoint{Surface: best, Offset: vectorObjectOffset(block, point.X, left)}, true
+		return chromestate.TextPoint{Surface: best, Offset: vectorObjectOffset(block, point.X, left)}, true
 	}
 	if block := &state.preview.blocks[best]; len(block.technical) > 0 && state.preview.reuse.readingCanvas != nil {
-		return base.TextPoint{Surface: best, Offset: block.technicalOffsetAt(state.preview.reuse.readingCanvas, ui.Point{X: point.X, Y: point.Y})}, true
+		return chromestate.TextPoint{Surface: best, Offset: block.technicalOffsetAt(state.preview.reuse.readingCanvas, ui.Point{X: point.X, Y: point.Y})}, true
 	}
 	if block := &state.preview.blocks[best]; len(block.inline) > 0 && state.preview.reuse.readingCanvas != nil {
 		left, _ := state.markdownColumn(state.previewRect)
@@ -130,11 +142,11 @@ func (state *model) readingSelectionPoint(point gfx.Point) (base.TextPoint, bool
 		if bestRun >= 0 {
 			run := &block.inline[bestRun]
 			offset := state.preview.reuse.readingCanvas.TextOffsetAtStyle(run.text, gfx.TextStyle{Size: block.inlineSize, Face: state.preview.fontFace}, point.X-left-run.bounds.X)
-			return base.TextPoint{Surface: best, Offset: run.textStart + offset}, true
+			return chromestate.TextPoint{Surface: best, Offset: run.textStart + offset}, true
 		}
 	}
 	offset, ok := state.preview.blocks[best].view.OffsetAt(point)
-	return base.TextPoint{Surface: best, Offset: offset}, ok
+	return chromestate.TextPoint{Surface: best, Offset: offset}, ok
 }
 
 func vectorObjectOffset(block *previewBlock, x, left float32) int {
@@ -204,8 +216,8 @@ func (table *previewTable) readingOffsetAt(canvas *gfx.Canvas, point gfx.Point, 
 	return offset + cellOffset
 }
 
-func (state *model) readingVisibleLength(index int) int {
-	block := &state.preview.blocks[index]
+func (state *previewView) readingVisibleLength(index int) int {
+	block := &state.blocks[index]
 	if block.image.Width > 0 {
 		return 0
 	}
@@ -243,11 +255,11 @@ func (state *model) onReadingSelectionPointer(event gfx.PointerEvent) gfx.EventR
 		if !row && !link && !technical {
 			return gfx.EventResult{}
 		}
-		state.readingSource, state.readingDocumentID = current.Text(), current.ID
+		state.reading.Source, state.reading.DocumentID = current.Text(), current.ID
 	}
-	if !state.readingSelectionValid() {
-		state.readingSelection.Clear()
-		state.readingDragging = false
+	if !readingSelectionValid(&state.reading, state.mode, state.session.Current()) {
+		state.reading.Selection.Clear()
+		state.reading.Dragging = false
 		return gfx.EventResult{}
 	}
 	switch event.Kind {
@@ -256,8 +268,8 @@ func (state *model) onReadingSelectionPointer(event gfx.PointerEvent) gfx.EventR
 		if !ok {
 			return gfx.EventResult{}
 		}
-		state.readingSelection.Select(point, point)
-		state.readingDragging = true
+		state.reading.Selection.Select(point, point)
+		state.reading.Dragging = true
 		if _, link := event.Target.In(previewLinks); link {
 			return gfx.EventResult{}
 		}
@@ -265,64 +277,61 @@ func (state *model) onReadingSelectionPointer(event gfx.PointerEvent) gfx.EventR
 			return gfx.EventResult{}
 		}
 	case gfx.PointerMove, gfx.PointerUp:
-		if !state.readingDragging {
+		if !state.reading.Dragging {
 			return gfx.EventResult{}
 		}
 		if point, ok := state.readingSelectionPoint(gfx.Point{X: event.X, Y: event.Y}); ok {
-			state.readingSelection.Select(state.readingSelection.Anchor, point)
+			state.reading.Selection.Select(state.reading.Selection.Anchor, point)
 		}
 		if event.Kind == gfx.PointerUp {
-			state.readingDragging = false
-			if _, link := event.Target.In(previewLinks); link && state.readingSelection.Empty() {
+			state.reading.Dragging = false
+			if _, link := event.Target.In(previewLinks); link && state.reading.Selection.Empty() {
 				return gfx.EventResult{}
 			}
-			if _, technical := event.Target.In(technicalPreviewRows); technical && state.readingSelection.Empty() {
+			if _, technical := event.Target.In(technicalPreviewRows); technical && state.reading.Selection.Empty() {
 				return gfx.EventResult{}
 			}
 		}
 	case gfx.PointerExit:
-		if !state.readingDragging {
+		if !state.reading.Dragging {
 			return gfx.EventResult{}
 		}
-		state.readingDragging = false
+		state.reading.Dragging = false
 	default:
 		return gfx.EventResult{}
 	}
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: readModeID}
 }
 
-func (state *model) readingSelectedText() string {
-	if !state.readingSelectionValid() {
-		return ""
-	}
-	return state.readingSelection.Text(len(state.preview.blocks), "\n", func(index int, part base.TextRange) string {
-		if state.preview.blocks[index].image.Width > 0 {
+func (state *previewView) readingSelectedText(reading *chromestate.ReadingSelection, parsed *markdown.Document) string {
+	return reading.Selection.Text(len(state.blocks), "\n", func(index int, part chromestate.TextRange) string {
+		if state.blocks[index].image.Width > 0 {
 			return ""
 		}
-		if block := &state.preview.blocks[index]; block.vector.Width > 0 {
+		if block := &state.blocks[index]; block.vector.Width > 0 {
 			start, end := part.Range([]byte(block.sourceText))
 			return block.sourceText[start:end]
 		}
-		if state.preview.blocks[index].card.label != "" {
-			value := state.preview.blocks[index].card.readingText()
+		if state.blocks[index].card.label != "" {
+			value := state.blocks[index].card.readingText()
 			start, end := part.Range([]byte(value))
 			return value[start:end]
 		}
-		if state.preview.blocks[index].kind == markdown.Table {
-			value := renderedPlain(&state.parsed, index)
+		if state.blocks[index].kind == markdown.Table {
+			value := renderedPlain(parsed, index)
 			start, end := part.Range([]byte(value))
 			return value[start:end]
 		}
-		if block := &state.preview.blocks[index]; len(block.inline) > 0 {
+		if block := &state.blocks[index]; len(block.inline) > 0 {
 			start, end := part.Range([]byte(block.inlineText))
 			return block.inlineText[start:end]
 		}
-		return state.preview.blocks[index].view.SelectedText(part)
+		return state.blocks[index].view.SelectedText(base.TextRange{Anchor: part.Anchor, Focus: part.Focus})
 	})
 }
 
 func (state *model) readingHighlight() renderedSelection {
-	first, last := state.readingSelection.Anchor, state.readingSelection.Focus
+	first, last := state.reading.Selection.Anchor, state.reading.Selection.Focus
 	if first.Surface > last.Surface || first.Surface == last.Surface && first.Offset > last.Offset {
 		first, last = last, first
 	}

@@ -4,8 +4,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/richedit"
 	htmlcommand "markstack/internal/richedit/command"
@@ -28,8 +28,8 @@ type htmlCrossSelection struct {
 	documentID int
 }
 
-func (view *richHTMLView) nativeTextState() app.TextState {
-	native := app.TextStateOf(view.input)
+func (view *richHTMLView) nativeTextState() vivaapp.TextState {
+	native := vivaapp.TextStateOf(view.input)
 	if native.Composing || view.crossSelection == nil || view.dragging || view.crossSelection.lastBlock >= len(view.parsed.Blocks) {
 		return native
 	}
@@ -46,9 +46,9 @@ func (view *richHTMLView) nativeTextState() app.TextState {
 		value.WriteString(view.parsed.Blocks[index].Visible)
 	}
 	visible := value.String()
-	return app.TextState{
+	return vivaapp.TextState{
 		Value: visible,
-		Selection: app.TextRange{
+		Selection: vivaapp.TextRange{
 			Start: utf8.RuneCountInString(view.parsed.Blocks[selection.blockIndex].Visible[:selection.start]),
 			End:   utf8.RuneCountInString(visible[:endByte]),
 		},

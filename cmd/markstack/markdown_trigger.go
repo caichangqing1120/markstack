@@ -5,10 +5,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
@@ -363,7 +363,7 @@ func (state *model) enterM2Marker() gfx.EventResult {
 	return gfx.EventResult{}
 }
 
-func (state *renderedEditor) m2TextResult() app.TextState {
+func (state *renderedEditor) m2TextResult() vivaapp.TextState {
 	result := renderedInputState(state.input)
 	result.Redraw = true
 	return result

@@ -5,12 +5,12 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/markdownedit"
 	"markstack/internal/session"
@@ -35,25 +35,25 @@ func activateCSVCell(state *model, doc *session.Document, grid *csvGrid, index i
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: tableInputID}
 }
 
-func editCSVCell(state *model, grid *csvGrid, event app.TextEvent) app.TextState {
+func editCSVCell(state *model, grid *csvGrid, event vivaapp.TextEvent) vivaapp.TextState {
 	doc := state.session.Current()
 	input := state.table.input
 	if input == nil || state.table.source != doc.Text() {
-		return app.TextState{}
+		return vivaapp.TextState{}
 	}
-	if event.Kind == app.TextCommandEvent {
+	if event.Kind == vivaapp.TextCommandEvent {
 		if key, ok := horizontalMoveKey(event.Command); ok {
 			if result := state.moveTableBoundary(gfx.KeyEvent{Key: key}); result.Handled {
-				return app.TextStateOf(state.table.input)
+				return vivaapp.TextStateOf(state.table.input)
 			}
 		}
 		switch event.Command {
-		case app.TextUndo, app.TextRedo:
+		case vivaapp.TextUndo, vivaapp.TextRedo:
 			if state.table.tableComposing() || !state.flushCardDraft() {
-				return app.TextStateOf(input)
+				return vivaapp.TextStateOf(input)
 			}
 			row, col := state.table.row, state.table.column
-			if event.Command == app.TextUndo {
+			if event.Command == vivaapp.TextUndo {
 				doc.Editor.Undo()
 			} else {
 				doc.Editor.Redo()
@@ -61,20 +61,20 @@ func editCSVCell(state *model, grid *csvGrid, event app.TextEvent) app.TextState
 			if grid, ok := state.csvGridFor(doc); ok {
 				activateCSVCell(state, doc, grid, min(row, len(grid.rows)-1)*grid.columns+min(col, grid.columns-1))
 			}
-			return app.TextState{Redraw: true}
-		case app.TextInsertNewline, app.TextInsertLineBreak:
+			return vivaapp.TextState{Redraw: true}
+		case vivaapp.TextInsertNewline, vivaapp.TextInsertLineBreak:
 			if state.table.tableComposing() {
-				return app.TextStateOf(input)
+				return vivaapp.TextStateOf(input)
 			}
-			event = app.TextEvent{Kind: app.TextInsert, Text: "\n"}
+			event = vivaapp.TextEvent{Kind: vivaapp.TextInsert, Text: "\n"}
 		}
 	}
-	if event.Kind == app.TextInsert || event.Kind == app.TextPaste {
+	if event.Kind == vivaapp.TextInsert || event.Kind == vivaapp.TextPaste {
 		event.Text = strings.NewReplacer("\r\n", "\n", "\r", "\n").Replace(event.Text)
 	}
 	event.Apply(input)
 	syncCSVCell(state, doc, grid)
-	return app.TextStateOf(input)
+	return vivaapp.TextStateOf(input)
 }
 
 func encodeCSVField(value string, comma byte, quoted bool) string {

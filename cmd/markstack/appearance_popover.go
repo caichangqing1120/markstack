@@ -3,10 +3,10 @@ package main
 import (
 	"strconv"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
@@ -56,10 +56,10 @@ func currentAppearanceMode(state *model) string {
 }
 
 func resolveSystemDark(fallback bool) bool {
-	switch app.SystemAppearance() {
-	case app.AppearanceDark:
+	switch vivaapp.SystemAppearance() {
+	case vivaapp.AppearanceDark:
 		return true
-	case app.AppearanceLight:
+	case vivaapp.AppearanceLight:
 		return false
 	default:
 		return fallback
@@ -201,10 +201,10 @@ func (state *model) paintAppearancePopover(canvas *gfx.Canvas, theme ui.Theme, p
 
 	// 3. Typography, Line Spacing & Column Width
 	fontTitle := local("正文字号", "Font size")
-	if state.usesSourceFont() {
+	if usesSourceFont(state.mode, state.session.Current(), state.preferences) {
 		fontTitle = local("源码字号", "Source size")
 	}
-	size := state.activeFontSize()
+	size := activeFontSize(state.mode, state.session.Current(), state.preferences)
 	canvas.Label(fontTitle, ui.Rect{X: curX, Y: curY, Width: max(40, innerW-126), Height: 28}, gfx.TextStyle{
 		Size:   palette.textSize(12),
 		Weight: gfx.WeightRegular,

@@ -9,13 +9,13 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/base"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/buildinfo"
 	"markstack/internal/crashlog"
@@ -588,10 +588,10 @@ func paintCrashRecoveryBanner(state *model, canvas *gfx.Canvas, palette colors, 
 		state.aux.crashModalOpen = false
 	})
 	placeBtn(crashIssueBtnID, local("预填 Issue", "File Issue"), 84, func() {
-		_ = app.OpenURL(crashlog.BuildGitHubIssueURL(markstackRepoURL, rep))
+		_ = vivaapp.OpenURL(crashlog.BuildGitHubIssueURL(markstackRepoURL, rep))
 	})
 	placeBtn(crashCopyBtnID, local("复制", "Copy"), 56, func() {
-		_ = app.SetClipboardText(rep.Content)
+		_ = vivaapp.SetClipboardText(rep.Content)
 		state.showToast("已复制脱敏崩溃报告", "Copied redacted crash report")
 	})
 	placeBtn(crashViewBtnID, local("查看报告", "View Report"), 78, func() {
@@ -630,7 +630,7 @@ func (a *studioAux) paintCrashReportModal(local func(zh, en string) string, show
 		a.crashModalOpen = false
 	})
 	button(canvas, crashModalCopyID, local("复制全部", "Copy All"), ui.Rect{X: box.Right() - 154, Y: box.Y + 10, Width: 76, Height: 26}, true, palette, func() {
-		_ = app.SetClipboardText(report)
+		_ = vivaapp.SetClipboardText(report)
 		showToast("已复制到剪贴板", "Copied to clipboard")
 	})
 	body := ui.Rect{X: box.X + 16, Y: box.Y + 46, Width: box.Width - 32, Height: box.Height - 62}
@@ -651,7 +651,7 @@ func (a *studioAux) paintCrashReportModal(local func(zh, en string) string, show
 
 func openFeedbackIssuePage(showToast func(zh, en string)) {
 	url := diagnostics.BuildFeedbackURL(markstackRepoURL, buildinfo.Version, buildinfo.Commit)
-	_ = app.OpenURL(url)
+	_ = vivaapp.OpenURL(url)
 	showToast("已打开发送反馈页面", "Opened feedback page")
 }
 
@@ -664,7 +664,7 @@ func (a *studioAux) exportDiagnosticReport(showToast func(zh, en string)) string
 		VivaVersion: buildinfo.VivaVersion(),
 	}
 	report := rt.FormatDiagnosticReport(meta, backend)
-	_ = app.SetClipboardText(report)
+	_ = vivaapp.SetClipboardText(report)
 	a.crashModalOpen = true
 	showToast("已生成并复制本地诊断报告（无文档内容）", "Copied local diagnostic report (no document data)")
 	return report

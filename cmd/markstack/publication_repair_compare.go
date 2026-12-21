@@ -190,9 +190,9 @@ func (review *publicationRepair) excerpts(s *model, p *publicationPanel, change 
 		}
 		if issue.Kind == "diagram-text" {
 			if change.orientation == exportpdf.DiagramAuto {
-				return diagramPoints(issue.DiagramPt), s.local("试排仍小于 8 磅，请拆分图表或换用更大纸张", "Still below 8 pt. Split the diagram or use larger paper.")
+				return publication.DiagramPoints(issue.DiagramPt), s.local("试排仍小于 8 磅，请拆分图表或换用更大纸张", "Still below 8 pt. Split the diagram or use larger paper.")
 			}
-			return diagramPoints(issue.DiagramPt), s.local("仍小于 8 磅，请换方向或拆图", "Below 8 pt. Try another orientation or split.")
+			return publication.DiagramPoints(issue.DiagramPt), s.local("仍小于 8 磅，请换方向或拆图", "Below 8 pt. Try another orientation or split.")
 		}
 		if issue.Kind == "orphan-heading" {
 			return issueTitle(s, issue), fmt.Sprintf(s.local("第 %d 页仍无法同页排下，请调整标题或版式", "Page %d still has no room. Adjust the heading or layout."), newPage+1)

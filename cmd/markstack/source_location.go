@@ -4,12 +4,12 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/markdownedit"
 )
 
@@ -30,7 +30,7 @@ type sourceLocation struct {
 	reason               string
 	blockStart, blockEnd int
 	editor               *text.Editor
-	input                app.TextInput
+	input                vivaapp.TextInput
 	codeView             components.CodeEditor
 	rect                 ui.Rect
 	properties           *propertyEditor
@@ -184,7 +184,7 @@ func (state *model) focusMarkdownSource(start, end int, activate bool) bool {
 		}
 	}
 	if index >= 0 {
-		state.pendingAnchor = state.parsed.Blocks[index].Start
+		state.viewport.PendingAnchor = state.parsed.Blocks[index].Start
 		if index < len(state.preview.blocks) {
 			state.previewScroll = max(0, state.preview.blocks[index].top-8)
 		}
@@ -363,7 +363,7 @@ func (loc *sourceLocation) copyDraft(state *model) {
 	if loc == nil || loc.editor == nil {
 		return
 	}
-	if err := app.SetClipboardText(loc.editor.CommittedString()); err != nil {
+	if err := vivaapp.SetClipboardText(loc.editor.CommittedString()); err != nil {
 		state.message = err.Error()
 		showFeedback(state, feedbackError, err.Error(), err.Error())
 		return

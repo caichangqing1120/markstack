@@ -1,6 +1,7 @@
 package main
 
 import (
+	"markstack/cmd/markstack/editoradapter"
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
@@ -85,7 +86,7 @@ func (state *model) runNativeMarkdownFormat(cmd formatCommand) bool {
 	if l := state.sourceLocation; l != nil && l.documentID == current.ID && l.source == current.Text() {
 		return false
 	}
-	native := directedCodeSelection(current.Editor)
+	native := directedCodeSelection(editoradapter.Native(current.Editor))
 	sel := editing.TextSelection(current.Editor.ByteOffset(native.Start), current.Editor.ByteOffset(native.End))
 	locator := markdownedit.NewLocator([]byte(current.Text()))
 	i := locator.BlockAt(sel.Head)

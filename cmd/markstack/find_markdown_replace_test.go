@@ -211,7 +211,7 @@ func TestMarkdownRenderedReplaceHandlesMarkerCrossingAndCompositionGuard(t *test
 		t.Fatalf("marker-crossing rendered replace = %q, want %q", got, want)
 	}
 	// Verify source Tab indentation helper remains unaffected on Markdown vs CodeKind.
-	if sourceIndentAvailable(state) {
+	if sourceIndentAvailable(state.mode, state.session.Current()) {
 		t.Fatal("rendered markdown reported sourceIndentAvailable() == true")
 	}
 	// Selection-only scope works in renderedMode.
@@ -231,7 +231,7 @@ func TestMarkdownRenderedReplaceHandlesMarkerCrossingAndCompositionGuard(t *test
 	}
 	state.rich = renderedEditor{}
 	clickID(t, driver, findDocumentID)
-	if !documentReplaceAvailable(state) || state.find.scope.Start != 0 || state.find.scope.End != len("Alpha one") {
+	if !documentReplaceAvailable(state.mode, state.session.Current()) || state.find.scope.Start != 0 || state.find.scope.End != len("Alpha one") {
 		t.Fatalf("rendered selection scope = %+v", state.find.scope)
 	}
 	if err := driver.Type("Alpha"); err != nil {

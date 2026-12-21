@@ -8,9 +8,9 @@ import (
 	"unicode/utf8"
 	"weak"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/historydiff"
 	"markstack/internal/icons"
@@ -355,7 +355,7 @@ func computeLocalHistoryLayout(canvas *gfx.Canvas, h *localHistoryModal, style g
 }
 
 func (h *localHistoryModal) copyParagraph(state *model, raw string) {
-	if err := app.SetClipboardText(raw); err != nil {
+	if err := vivaapp.SetClipboardText(raw); err != nil {
 		state.message = err.Error()
 		showFeedback(state, feedbackError, err.Error(), err.Error())
 		return
@@ -393,7 +393,7 @@ func (state *model) onLocalHistoryKey(event gfx.KeyEvent) (gfx.EventResult, bool
 	}
 	if event.Modifiers == primaryModifier() && strings.EqualFold(event.Text, "c") {
 		if selected := h.selectedText(); selected != "" {
-			if err := app.SetClipboardText(selected); err != nil {
+			if err := vivaapp.SetClipboardText(selected); err != nil {
 				state.message = err.Error()
 				showFeedback(state, feedbackError, err.Error(), err.Error())
 				return gfx.EventResult{Handled: true, Repaint: true}, true

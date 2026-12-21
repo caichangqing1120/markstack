@@ -4,9 +4,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/markdownedit"
 )
@@ -404,68 +404,68 @@ func (state *model) moveRichHorizontalBoundary(key gfx.Key) (gfx.EventResult, bo
 	return gfx.EventResult{}, false
 }
 
-func horizontalMoveKey(cmd app.TextCommand) (gfx.Key, bool) {
+func horizontalMoveKey(cmd vivaapp.TextCommand) (gfx.Key, bool) {
 	switch cmd {
-	case app.TextMoveLeft:
+	case vivaapp.TextMoveLeft:
 		return gfx.KeyLeft, true
-	case app.TextMoveRight:
+	case vivaapp.TextMoveRight:
 		return gfx.KeyRight, true
 	default:
 		return 0, false
 	}
 }
 
-func (state *model) handleRichHorizontalTextCommand(cmd app.TextCommand) (app.TextState, bool) {
+func (state *model) handleRichHorizontalTextCommand(cmd vivaapp.TextCommand) (vivaapp.TextState, bool) {
 	key, ok := horizontalMoveKey(cmd)
 	if !ok {
-		return app.TextState{}, false
+		return vivaapp.TextState{}, false
 	}
 	res, handled := state.moveRichHorizontalBoundary(key)
 	if !handled {
-		return app.TextState{}, false
+		return vivaapp.TextState{}, false
 	}
 	state.focusRequest = res.Focus
 	state.invalidator.Invalidate()
 	if res.Focus != richInputID || state.rich.input == nil {
-		return app.TextState{Redraw: true}, true
+		return vivaapp.TextState{Redraw: true}, true
 	}
 	next := renderedInputState(state.rich.input)
 	next.Redraw = true
 	return next, true
 }
 
-func (state *model) handleCodeBlockHorizontalTextCommand(cmd app.TextCommand) (app.TextState, bool) {
+func (state *model) handleCodeBlockHorizontalTextCommand(cmd vivaapp.TextCommand) (vivaapp.TextState, bool) {
 	key, ok := horizontalMoveKey(cmd)
 	if !ok || !state.codeBlock.active || state.codeBlock.input == nil || state.codeBlock.codeBlockComposing() {
-		return app.TextState{}, false
+		return vivaapp.TextState{}, false
 	}
 	res := state.moveCodeBlockBoundary(gfx.KeyEvent{Key: key})
 	if !res.Handled {
-		return app.TextState{}, false
+		return vivaapp.TextState{}, false
 	}
 	state.focusRequest = res.Focus
 	state.invalidator.Invalidate()
 	if res.Focus != codeInputID || state.codeBlock.input == nil {
-		return app.TextState{Redraw: true}, true
+		return vivaapp.TextState{Redraw: true}, true
 	}
 	next := renderedInputState(state.codeBlock.input)
 	next.Redraw = true
 	return next, true
 }
 
-func (state *model) handleTableHorizontalTextCommand(cmd app.TextCommand) (app.TextState, bool) {
+func (state *model) handleTableHorizontalTextCommand(cmd vivaapp.TextCommand) (vivaapp.TextState, bool) {
 	key, ok := horizontalMoveKey(cmd)
 	if !ok || !state.table.active || state.table.input == nil || state.table.tableComposing() {
-		return app.TextState{}, false
+		return vivaapp.TextState{}, false
 	}
 	res := state.moveTableBoundary(gfx.KeyEvent{Key: key})
 	if !res.Handled {
-		return app.TextState{}, false
+		return vivaapp.TextState{}, false
 	}
 	state.focusRequest = res.Focus
 	state.invalidator.Invalidate()
 	if res.Focus != tableInputID || state.table.input == nil {
-		return app.TextState{Redraw: true}, true
+		return vivaapp.TextState{Redraw: true}, true
 	}
 	next := renderedInputState(state.table.input)
 	next.Redraw = true

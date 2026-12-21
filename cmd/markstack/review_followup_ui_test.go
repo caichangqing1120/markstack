@@ -13,6 +13,7 @@ import (
 	"github.com/vivaui/viva/ui"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownmedia"
+	"markstack/internal/portablemode"
 	"markstack/internal/session"
 )
 
@@ -29,7 +30,7 @@ func TestPortableExistingDirectoryBecomesPrivate(t *testing.T) {
 	}
 	t.Setenv("MARKSTACK_PORTABLE_DIR", dir)
 	resetPortableEnvironment(t)
-	applyPortableEnvironmentIfPresent("")
+	portablemode.ApplyEnvironmentIfPresent("")
 	info, err := os.Stat(dir)
 	if err != nil || info.Mode().Perm()&0077 != 0 {
 		t.Fatalf("portable directory remains public: %v %v", info, err)

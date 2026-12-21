@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -9,11 +8,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/update"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/buildinfo"
+	"markstack/internal/i18n"
 	"markstack/internal/session"
+	"markstack/internal/updatecoord"
 	"markstack/internal/updater"
 )
 
@@ -46,26 +47,23 @@ const autoUpdateInitialDelay = 5 * time.Second
 const autoUpdateInterval = time.Hour
 
 type updateService interface {
-	Check(context.Context) (*updater.Offer, error)
-	Prepare(context.Context, *updater.Offer, func(updater.Progress)) (*updater.Prepared, error)
+	updatecoord.Service
 	Install(*updater.Prepared, func()) error
 }
 
-type updateSourceSetter interface {
-	SetSource(string)
-}
+type updateSourceSetter = updatecoord.SourceSetter
 
-type updatePhase uint8
+type updatePhase = updatecoord.Phase
 
 const (
-	updateIdle updatePhase = iota
-	updateChecking
-	updateCurrent
-	updateAvailable
-	updateDownloading
-	updateReady
-	updateCanceled
-	updateFailed
+	updateIdle        = updatecoord.Idle
+	updateChecking    = updatecoord.Checking
+	updateCurrent     = updatecoord.Current
+	updateAvailable   = updatecoord.Available
+	updateDownloading = updatecoord.Downloading
+	updateReady       = updatecoord.Ready
+	updateCanceled    = updatecoord.Canceled
+	updateFailed      = updatecoord.Failed
 )
 
 type updatePanel struct {
@@ -76,9 +74,8 @@ type updatePanel struct {
 	offer                  *updater.Offer
 	prepared               *updater.Prepared
 	progress               updater.Progress
-	cancel                 context.CancelFunc
-	refreshCancel          context.CancelFunc
-	download               *updateDownload
+	cancel                 func()
+	refreshCancel          func()
 	quitPending            bool
 	installing             bool
 	copied                 bool
@@ -88,37 +85,42 @@ type updatePanel struct {
 	notesScroll            float32
 	notesExtent            float32
 	notesRect              ui.Rect
-	timer                  *time.Timer
-	generation             uint64
+	coord                  updatecoord.Coordinator
+	controller             updatecoord.Controller
 	closed                 bool
 	initialDelay, interval time.Duration
 	history                releaseHistoryState
-}
-
-type updateDownload struct {
-	done     chan struct{}
-	prepared *updater.Prepared
 }
 
 func (panel *updatePanel) busy() bool {
 	return panel.cancel != nil || panel.installing || panel.quitPending
 }
 
+func (panel *updatePanel) bindController() {
+	panel.controller.Bind(func(state updatecoord.State) { panel.applyState(state) }, panel.busy)
+}
+
+func (panel *updatePanel) applyState(state updatecoord.State) {
+	if state.Offer != panel.offer || state.Phase == updateReady && panel.phase != updateReady {
+		panel.notesScroll = 0
+	}
+	panel.phase = state.Phase
+	panel.err = state.Err
+	panel.offer = state.Offer
+	panel.prepared = state.Prepared
+	panel.progress = state.Progress
+	panel.automatic = state.Automatic
+	panel.prompt = state.Prompt
+	panel.cancel = state.Cancel
+	panel.refreshCancel = state.RefreshCancel
+}
+
 func (panel *updatePanel) close() {
+	panel.bindController()
 	panel.closed = true
+	panel.coord.Close()
 	resetUpdateHistory(panel)
-	panel.stopAutomaticTimer()
-	if panel.cancel != nil {
-		panel.cancel()
-	}
-	if panel.refreshCancel != nil {
-		panel.refreshCancel()
-		panel.refreshCancel = nil
-	}
-	if panel.download != nil {
-		<-panel.download.done
-		panel.download.prepared.Close()
-	}
+	panel.controller.Close(panel.installing)
 	if !panel.installing {
 		panel.prepared.Close()
 	}
@@ -126,7 +128,7 @@ func (panel *updatePanel) close() {
 
 func (state *model) startUpdateCheckOnLaunch() {
 	if state.preferences.AutoUpdate {
-		state.armAutomaticUpdate(state.updates.firstDelay())
+		state.updates.arm(state.updates.firstDelay(), &state.preferences, &state.chrome.locale, state.runtime.delivery.Post, state.invalidator.Invalidate)
 	} else if state.preferences.AutoCheckUpdates {
 		state.startUpdateCheck()
 	}
@@ -147,290 +149,124 @@ func (panel *updatePanel) checkInterval() time.Duration {
 }
 
 func (panel *updatePanel) stopAutomaticTimer() {
-	panel.generation++
-	if panel.timer != nil {
-		panel.timer.Stop()
-		panel.timer = nil
-	}
+	panel.coord.StopTimer()
 }
 
-func (state *updatePanel) stopAutomaticUpdates() {
-	panel := state
+func (panel *updatePanel) stopAutomaticUpdates() {
 	panel.stopAutomaticTimer()
-	panel.prompt = false
-	if panel.automatic && panel.cancel != nil {
-		panel.cancel()
-	}
-	if panel.refreshCancel != nil {
-		panel.refreshCancel()
-		panel.refreshCancel = nil
-	}
-	panel.automatic = false
+	panel.bindController()
+	panel.controller.StopAutomatic()
 }
 
-func (state *model) armAutomaticUpdate(delay time.Duration) {
-	panel := &state.updates
+func (panel *updatePanel) arm(delay time.Duration, prefs *session.Preferences, locale *i18n.LocaleResolver, post func(func()) bool, invalidate func()) {
 	panel.stopAutomaticTimer()
-	if !state.preferences.AutoUpdate || panel.service == nil || panel.closed {
+	if !prefs.AutoUpdate || panel.service == nil || panel.closed {
 		return
 	}
-	generation := panel.generation
-	panel.timer = time.AfterFunc(delay, func() {
-		state.runtime.delivery.Post(func() {
-			defer state.invalidator.Invalidate()
-			if panel.generation != generation || !state.preferences.AutoUpdate || panel.closed {
+	panel.coord.Arm(delay, func(generation uint64) {
+		post(func() {
+			defer invalidate()
+			if !panel.coord.IsCurrent(generation) || !prefs.AutoUpdate || panel.closed {
 				return
 			}
-			panel.timer = nil
-			state.armAutomaticUpdate(panel.checkInterval())
+			panel.arm(panel.checkInterval(), prefs, locale, post, invalidate)
 			if panel.busy() {
 				return
 			}
 			if panel.offer != nil {
-				state.refreshPendingUpdate()
+				panel.refreshPending(prefs, locale, post, invalidate)
 			} else {
-				state.startUpdateCheckWithMode(true)
+				panel.startCheck(true, prefs, locale, post, invalidate)
 			}
 		})
 	})
 }
 
-func (state *model) refreshPendingUpdate() {
-	panel := &state.updates
-	if panel.refreshCancel != nil {
-		return
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	panel.refreshCancel = cancel
-	service := panel.service
-	go func() {
-		offer, err := service.Check(ctx)
-		state.runtime.delivery.Post(func() {
-			defer state.invalidator.Invalidate()
-			canceled := ctx.Err() != nil
-			if !canceled {
-				panel.refreshCancel = nil
-			}
-			cancel()
-			if canceled || err != nil || offer == nil || !state.preferences.AutoUpdate || panel.prompt || panel.busy() {
-				return
-			}
-			if panel.offer != nil && offer.Version == panel.offer.Version {
-				if panel.prepared == nil {
-					panel.automatic = true
-					state.startUpdateDownload()
-				}
-				return
-			}
-			panel.prepared.Close()
-			panel.prepared = nil
-			panel.offer = offer
-			panel.notesScroll = 0
-			panel.prompt = false
-			panel.automatic = true
-			panel.phase, panel.err = updateAvailable, nil
-			state.startUpdateDownload()
-		})
-	}()
+func (panel *updatePanel) refreshPending(prefs *session.Preferences, locale *i18n.LocaleResolver, post func(func()) bool, invalidate func()) {
+	panel.bindController()
+	panel.controller.RefreshPending(panel.service, updatecoord.RefreshOptions{
+		AutoUpdate: prefs.AutoUpdate,
+		Source: func() string {
+			return updatecoord.EffectiveUpdateSource(prefs.UpdateSource, updatecoord.UpdateEnglishUI(prefs.Language, locale))
+		},
+		Delivery: updatecoord.Delivery{Post: post, Invalidate: invalidate},
+	})
 }
 
-func (state *model) configureUpdates() {
-	store := state.settingsStore
-	var err error
+func (panel *updatePanel) configure(storePath string, prefs *session.Preferences, englishUI bool) {
+	channel := updatecoord.SelectedUpdateChannel(prefs.UpdateChannel, buildinfo.Channel)
+	service, err := updater.New(updater.Config{
+		Version: buildinfo.Version, Channel: channel, InstalledChannel: buildinfo.Channel,
+		FeedURL: updatecoord.UpdateFeedURL(channel, buildinfo.Channel, buildinfo.FeedURL, buildinfo.BetaFeedURL, buildinfo.StableFeedURL), PublicKey: buildinfo.PublicKey,
+		Source:    updatecoord.EffectiveUpdateSource(prefs.UpdateSource, englishUI),
+		Directory: filepath.Join(filepath.Dir(storePath), "updates"),
+	})
+	if err != nil {
+		panel.service = nil
+		panel.err = err
+		return
+	}
+	panel.service = service
+}
+
+func configureUpdatePanel(panel *updatePanel, store *session.PreferencesStore, prefs *session.Preferences, englishUI bool) {
 	if store == nil {
 		if !preferencesEnabled() {
 			return
 		}
-		var fallback session.PreferencesStore
-		fallback, err = defaultPreferencesStore()
+		fallback, err := defaultPreferencesStore()
+		if err != nil {
+			panel.service, panel.err = nil, err
+			return
+		}
 		store = &fallback
 	}
-	if err == nil {
-		channel := selectedUpdateChannel(state.preferences.UpdateChannel, buildinfo.Channel)
-		state.updates.service, err = updater.New(updater.Config{
-			Version: buildinfo.Version, Channel: channel, InstalledChannel: buildinfo.Channel,
-			FeedURL: updateFeedURL(channel, buildinfo.Channel, buildinfo.FeedURL, buildinfo.BetaFeedURL, buildinfo.StableFeedURL), PublicKey: buildinfo.PublicKey,
-			Source:    effectiveUpdateSource(state),
-			Directory: filepath.Join(filepath.Dir(store.Path), "updates"),
-		})
-	}
-	if err != nil {
-		state.updates.service = nil
-		state.updates.err = err
-	}
+	panel.configure(store.Path, prefs, englishUI)
 }
 
-func selectedUpdateChannel(preferred, installed string) string {
-	if preferred == "beta" || preferred == "stable" {
-		return preferred
-	}
-	if installed == "beta" {
-		return "beta"
-	}
-	return "stable"
-}
-
-func selectedUpdateSource(preferred string, englishUI bool) string {
-	if preferred == updater.SourceCNB || preferred == updater.SourceGitHub {
-		return preferred
-	}
-	if englishUI {
-		return updater.SourceGitHub
-	}
-	return updater.SourceCNB
-}
-
-func effectiveUpdateSource(state *model) string {
-	return selectedUpdateSource(state.preferences.UpdateSource, !state.chineseUI())
-}
-
-func updateSourceLabels(source string, local func(string, string) string) (fullLabel, shortLabel string) {
-	if updater.NormalizeSource(source) == updater.SourceCNB {
-		return local("CNB 国内源", "CNB"), local("CNB 国内源", "CNB")
-	}
-	return local("GitHub 官方源", "GitHub"), local("GitHub 官方", "GitHub")
-}
-
-func syncUpdateServiceSource(state *model) {
-	panel := &state.updates
+func (panel *updatePanel) syncSource(prefs *session.Preferences, englishUI bool) bool {
 	resetUpdateHistory(panel)
-	target := effectiveUpdateSource(state)
+	target := updatecoord.EffectiveUpdateSource(prefs.UpdateSource, englishUI)
 	if setter, ok := panel.service.(updateSourceSetter); ok {
 		setter.SetSource(target)
-		return
+		return false
 	}
-	if !panel.busy() && panel.refreshCancel == nil && panel.offer == nil && panel.prepared == nil {
-		state.configureUpdates()
-	}
+	return !panel.busy() && panel.refreshCancel == nil && panel.offer == nil && panel.prepared == nil
 }
 
-func updateFeedURL(channel, installed, own, beta, stable string) string {
-	switch channel {
-	case "beta":
-		if beta != "" {
-			return beta
-		}
-	case "stable":
-		if stable != "" {
-			return stable
-		}
-	}
-	if channel == installed {
-		return own
-	}
-	return ""
-}
-
-func (state *model) switchUpdateChannel() {
-	panel := &state.updates
+func (panel *updatePanel) switchChannel() {
+	panel.bindController()
 	resetUpdateHistory(panel)
 	panel.stopAutomaticTimer()
 	panel.prepared.Close()
-	panel.prepared, panel.offer, panel.err = nil, nil, nil
 	panel.notesScroll = 0
-	panel.phase, panel.prompt, panel.automatic = updateIdle, false, false
-	state.configureUpdates()
-	if state.preferences.AutoUpdate {
-		state.armAutomaticUpdate(panel.checkInterval())
-		state.startUpdateCheckWithMode(true)
-	} else {
-		state.startUpdateCheck()
-	}
+	panel.controller.Reset()
 }
 
 func (state *model) startUpdateCheck() {
-	state.startUpdateCheckWithMode(false)
+	state.updates.startCheck(false, &state.preferences, &state.chrome.locale, state.runtime.delivery.Post, state.invalidator.Invalidate)
 }
 
-func (state *model) startUpdateCheckWithMode(automatic bool) {
-	panel := &state.updates
-	if panel.busy() || panel.service == nil {
-		return
-	}
-	if panel.refreshCancel != nil {
-		panel.refreshCancel()
-		panel.refreshCancel = nil
-	}
-	panel.prepared.Close()
-	panel.prepared, panel.offer, panel.err = nil, nil, nil
-	panel.notesScroll = 0
-	panel.automatic, panel.prompt = automatic, false
-	panel.phase = updateChecking
-	ctx, cancel := context.WithCancel(context.Background())
-	panel.cancel = cancel
-	service := panel.service
-	go func() {
-		offer, err := service.Check(ctx)
-		state.runtime.delivery.Post(func() {
-			defer state.invalidator.Invalidate()
-			panel.cancel = nil
-			switch {
-			case ctx.Err() != nil:
-				panel.phase = updateCanceled
-			case err != nil:
-				panel.phase, panel.err = updateFailed, err
-			case offer == nil:
-				panel.phase = updateCurrent
-			default:
-				panel.phase, panel.offer = updateAvailable, offer
-				panel.notesScroll = 0
-			}
-			cancel()
-			if panel.phase == updateAvailable && panel.automatic && state.preferences.AutoUpdate {
-				state.startUpdateDownload()
-			}
-		})
-	}()
+func (panel *updatePanel) startCheck(automatic bool, prefs *session.Preferences, locale *i18n.LocaleResolver, post func(func()) bool, invalidate func()) {
+	panel.bindController()
+	panel.controller.StartCheck(panel.service, updatecoord.CheckOptions{
+		Automatic:  automatic,
+		AutoUpdate: prefs.AutoUpdate,
+		Source: func() string {
+			return updatecoord.EffectiveUpdateSource(prefs.UpdateSource, updatecoord.UpdateEnglishUI(prefs.Language, locale))
+		},
+		Delivery: updatecoord.Delivery{Post: post, Invalidate: invalidate},
+	})
 }
 
-func (state *model) startUpdateDownload() {
-	panel := &state.updates
-	if panel.busy() || panel.offer == nil || panel.prepared != nil {
-		return
-	}
-	panel.phase, panel.err, panel.progress = updateDownloading, nil, updater.Progress{}
-	ctx, cancel := context.WithCancel(context.Background())
-	panel.cancel = cancel
-	service, offer := panel.service, panel.offer
-	if setter, ok := service.(updateSourceSetter); ok {
-		setter.SetSource(effectiveUpdateSource(state))
-	}
-	download := &updateDownload{done: make(chan struct{})}
-	panel.download = download
-	go func() {
-		defer close(download.done)
-		var last time.Time
-		var previous updater.Progress
-		prepared, err := service.Prepare(ctx, offer, func(progress updater.Progress) {
-			if progress.Delta != previous.Delta || progress.Source != previous.Source || progress.Fallback != previous.Fallback || progress.Applying || progress.Done == progress.Total || time.Since(last) >= 70*time.Millisecond {
-				last, previous = time.Now(), progress
-				state.runtime.delivery.Post(func() {
-					panel.progress = progress
-					state.invalidator.Invalidate()
-				})
-			}
-		})
-		download.prepared = prepared
-		if !state.runtime.delivery.Post(func() {
-			defer state.invalidator.Invalidate()
-			panel.cancel, panel.download = nil, nil
-			switch {
-			case ctx.Err() != nil:
-				prepared.Close()
-				panel.phase = updateCanceled
-			case err != nil:
-				panel.phase, panel.err = updateFailed, err
-			default:
-				panel.phase, panel.prepared = updateReady, prepared
-				panel.notesScroll = 0
-				panel.prompt = panel.automatic && state.preferences.AutoUpdate
-			}
-			cancel()
-		}) {
-			prepared.Close()
-			cancel()
-		}
-	}()
+func (panel *updatePanel) startDownload(prefs *session.Preferences, locale *i18n.LocaleResolver, post func(func()) bool, invalidate func()) {
+	panel.bindController()
+	panel.controller.StartDownload(panel.service, updatecoord.DownloadOptions{
+		Automatic:  panel.automatic,
+		AutoUpdate: prefs.AutoUpdate,
+		Source:     updatecoord.EffectiveUpdateSource(prefs.UpdateSource, updatecoord.UpdateEnglishUI(prefs.Language, locale)),
+		Delivery:   updatecoord.Delivery{Post: post, Invalidate: invalidate},
+	})
 }
 
 func (state *model) requestUpdateInstall() {
@@ -467,22 +303,26 @@ func (state *model) requestUpdateInstall() {
 	})
 }
 
-func (state *updatePanel) dismissUpdatePrompt() {
-	state.prompt = false
-	state.notesRect = ui.Rect{}
+func (panel *updatePanel) dismissUpdatePrompt() {
+	panel.bindController()
+	panel.prompt = false
+	panel.notesRect = ui.Rect{}
+	panel.controller.SetPrompt(false)
 }
 
-func (state *model) confirmAutomaticUpdate() {
-	panel := &state.updates
+func (panel *updatePanel) confirmAutomatic(requestInstall func()) {
 	if !panel.prompt || panel.prepared == nil || panel.busy() {
 		return
 	}
+	panel.bindController()
 	panel.prompt = false
+	panel.controller.SetPrompt(false)
 	panel.autoInstall = true
-	state.requestUpdateInstall()
+	requestInstall()
 	if !panel.quitPending && !panel.installing {
 		panel.autoInstall = false
 		panel.prompt = true
+		panel.controller.SetPrompt(true)
 	}
 }
 
@@ -513,13 +353,13 @@ func (state *model) updateStatusText() string {
 	case updateChecking:
 		return local("正在检查更新…", "Checking for updates…")
 	case updateCurrent:
-		if selectedUpdateChannel(state.preferences.UpdateChannel, buildinfo.Channel) != buildinfo.Channel {
+		if updatecoord.SelectedUpdateChannel(state.preferences.UpdateChannel, buildinfo.Channel) != buildinfo.Channel {
 			return local("所选通道暂无不低于当前版本的发布。", "No release in this channel at or above your version.")
 		}
 		return local("已是最新版本", "You're up to date")
 	case updateAvailable:
 		verTag := "v" + strings.TrimPrefix(panel.offer.Version, "v")
-		_, shortSrc := updateSourceLabels(effectiveUpdateSource(state), local)
+		_, shortSrc := updatecoord.UpdateSourceLabels(updatecoord.EffectiveUpdateSource(state.preferences.UpdateSource, !state.chineseUI()), local)
 		return local("发现新版本 ", "Update available: ") + verTag + " · " + shortSrc
 	case updateDownloading:
 		if panel.progress.Applying {
@@ -531,9 +371,9 @@ func (state *model) updateStatusText() string {
 		}
 		activeSrc := panel.progress.Source
 		if activeSrc == "" {
-			activeSrc = effectiveUpdateSource(state)
+			activeSrc = updatecoord.EffectiveUpdateSource(state.preferences.UpdateSource, !state.chineseUI())
 		}
-		fullSrc, _ := updateSourceLabels(activeSrc, local)
+		fullSrc, _ := updatecoord.UpdateSourceLabels(activeSrc, local)
 		if panel.progress.Fallback {
 			if verTag != "" {
 				return fmt.Sprintf(local("主源不可用，已自动切换至 %[1]s下载 %[2]s…", "Primary unreachable; downloading %[2]s via fallback (%[1]s)…"), fullSrc, verTag)
@@ -552,7 +392,7 @@ func (state *model) updateStatusText() string {
 		return fmt.Sprintf(local("正在从 %s下载更新包…", "Downloading update via %s…"), fullSrc)
 	case updateReady:
 		if panel.prepared != nil && panel.prepared.SourceUsed != "" {
-			_, shortSrc := updateSourceLabels(panel.prepared.SourceUsed, local)
+			_, shortSrc := updatecoord.UpdateSourceLabels(panel.prepared.SourceUsed, local)
 			if panel.prepared.FallbackUsed {
 				return fmt.Sprintf(local("已通过备用源（%s）下载并校验完成，可以安装", "Verified via fallback (%s), ready to install"), shortSrc)
 			}
@@ -618,13 +458,13 @@ func updateSize(bytes int64) string {
 }
 
 func (state *model) copyDiagnostics() {
-	value := strings.Join([]string{
-		"MarkStack: " + buildinfo.Version, "Channel: " + buildinfo.Channel, "Commit: " + buildinfo.Commit,
-		"Update channel: " + selectedUpdateChannel(state.preferences.UpdateChannel, buildinfo.Channel),
-		"Update source: " + effectiveUpdateSource(state),
-		"Platform: " + runtime.GOOS + "/" + runtime.GOARCH, "Go: " + runtime.Version(), "Viva: " + buildinfo.VivaVersion(),
-	}, "\n")
-	if err := app.SetClipboardText(value); err != nil {
+	value := updatecoord.FormatDiagnostics(updatecoord.Diagnostics{
+		Version: buildinfo.Version, Channel: buildinfo.Channel, Commit: buildinfo.Commit,
+		UpdateChannel: state.preferences.UpdateChannel, UpdateSource: state.preferences.UpdateSource,
+		EnglishUI: !state.chineseUI(), Platform: runtime.GOOS + "/" + runtime.GOARCH,
+		GoVersion: runtime.Version(), VivaVersion: buildinfo.VivaVersion(), InstalledChannel: buildinfo.Channel,
+	})
+	if err := vivaapp.SetClipboardText(value); err != nil {
 		state.settings.feedback = state.local("复制失败：", "Couldn't copy diagnostics: ") + err.Error()
 		return
 	}

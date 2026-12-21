@@ -3,10 +3,10 @@ package main
 import (
 	"unicode/utf8"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
@@ -21,7 +21,7 @@ func (state *model) indentRenderedList(outdent bool) gfx.EventResult {
 	if state.refuseComposingFormat() {
 		return result
 	}
-	sel, ok := state.markdownCommandSelection(app.TextEvent{})
+	sel, ok := state.markdownCommandSelection(vivaapp.TextEvent{})
 	if !ok {
 		return result
 	}
@@ -116,7 +116,7 @@ func (state *model) toggleTaskAt(index int) gfx.EventResult {
 	caret := utf8.RuneCountInString(source[:block.Start])
 	target := shiftedSelection(selection, caret)
 	if keepSelection {
-		if sourceSelection, ok := state.markdownCommandSelection(app.TextEvent{}); ok {
+		if sourceSelection, ok := state.markdownCommandSelection(vivaapp.TextEvent{}); ok {
 			target = sourceRuneRange(source, sourceSelection)
 		}
 	}

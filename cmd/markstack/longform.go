@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/text"
+	"markstack/cmd/markstack/editoradapter"
 	"markstack/internal/markdownedit/command"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
@@ -31,7 +32,7 @@ type longDocument struct {
 	sections      []sectionSpan
 }
 
-var longDocumentModes = [...]string{editMode: "source", renderedMode: "rendered", splitMode: "split", readMode: "read"}
+var longDocumentModes = map[viewMode]string{editMode: "source", renderedMode: "rendered", splitMode: "split", readMode: "read"}
 
 func longDocumentCaret(s *model, d *session.Document) int {
 	if s.mode == renderedMode && d.Kind == workspace.MarkdownKind && !s.documentComposing(d) {
@@ -167,7 +168,7 @@ func (v *longDocument) trackChanges(panel *outlinePanel) {
 	composition := marked || v.marked
 	v.marked = marked
 	var next string
-	if v.document != nil && v.document.Editor == v.editor {
+	if v.document != nil && editoradapter.Native(v.document.Editor) == v.editor {
 		next = v.document.CommittedText()
 	} else {
 		next = v.editor.CommittedString()
@@ -278,14 +279,14 @@ func (h *navHistoryState) bind(d *session.Document, panel *outlinePanel) *longDo
 	if h.views == nil {
 		h.views = make(map[*session.Document]*longDocument)
 	}
-	if current := h.views[d]; current != nil && current.editor == d.Editor {
+	if current := h.views[d]; current != nil && current.editor == editoradapter.Native(d.Editor) {
 		if panel != nil && panel.documentID != d.ID {
 			panel = nil
 		}
 		current.trackChanges(panel)
 		return current
 	}
-	view := &longDocument{editor: d.Editor, document: d, source: d.CommittedText(), revision: d.Editor.TrackEdits()}
+	view := &longDocument{editor: editoradapter.Native(d.Editor), document: d, source: d.CommittedText(), revision: d.Editor.TrackEdits()}
 	_, view.marked = d.Editor.Composition()
 	saved := session.DocumentView{}
 	// A new editor on a live tab has a new history owner. Only a closed
@@ -366,18 +367,21 @@ func restoreLongDocument(s *model) {
 	pos := &view.position
 	// Reopening a document restores its saved mode. Switching between live
 	// tabs follows the window's current Markdown mode.
-	if mode := slices.Index(longDocumentModes[:], pos.Mode); mode >= 0 {
-		s.mode = viewMode(mode)
+	for mode, label := range longDocumentModes {
+		if label == pos.Mode {
+			s.mode = mode
+			break
+		}
 	}
 	s.previewScroll = pos.PreviewScroll
 	view.restoreScroll = pos.SourceScroll > 0
 	view.restoreCaret = false
 	if view.restoreAnchor {
 		if s.mode == editMode || s.mode == splitMode {
-			s.pendingSourceAnchor = view.editor.RuneIndex(pos.Offset)
+			s.viewport.PendingSourceAnchor = view.editor.RuneIndex(pos.Offset)
 		}
 		if s.mode != editMode {
-			s.pendingAnchor = pos.Offset
+			s.viewport.PendingAnchor = pos.Offset
 		}
 		view.restoreAnchor = false
 	} else if s.mode == renderedMode && pos.Offset > 0 && pos.Offset == view.editor.ByteOffset(view.editor.Caret()) {
@@ -386,7 +390,7 @@ func restoreLongDocument(s *model) {
 		s.parseEditableMarkdown(view.source)
 		s.restoreNativeViewSelection(s.session.Current())
 		s.historyReveal = false
-		s.pendingAnchor = -1
+		s.viewport.PendingAnchor = -1
 		s.previewScroll = pos.PreviewScroll
 	}
 }

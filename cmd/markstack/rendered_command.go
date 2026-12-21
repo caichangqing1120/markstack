@@ -5,10 +5,10 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
 	"markstack/internal/htmltomd"
 	"markstack/internal/markdownedit"
@@ -27,7 +27,7 @@ const (
 	renderedCommandBlockKind = true
 )
 
-func (state *model) markdownCommandSelection(event app.TextEvent) (editing.Selection, bool) {
+func (state *model) markdownCommandSelection(event vivaapp.TextEvent) (editing.Selection, bool) {
 	current, rich := state.session.Current(), &state.rich
 	if current == nil || current.ReadOnly() || state.mode != renderedMode || !rich.active || rich.input == nil || rich.documentID != current.ID || rich.source != current.Text() || state.rich.richComposing() || rich.imeState.pendingCross || rich.linkTail.outside || rich.virtualBlock.literal || rich.revealState.active == nil && rich.input.String() != rich.block.Visible {
 		return editing.Selection{}, false
@@ -367,9 +367,9 @@ func pastedWebLink(rich *renderedEditor, sel editing.Selection, value string) (e
 	return sel, "[" + label + "](" + destination + ")"
 }
 
-func (state *model) pasteRenderedCommand(event app.TextEvent, automatic bool) (app.TextState, bool) {
-	if !renderedCommandPaste || event.Kind != app.TextPaste || state.rich.block.IsCard() || state.rich.richComposing() {
-		return app.TextState{}, false
+func (state *model) pasteRenderedCommand(event vivaapp.TextEvent, automatic bool) (vivaapp.TextState, bool) {
+	if !renderedCommandPaste || event.Kind != vivaapp.TextPaste || state.rich.block.IsCard() || state.rich.richComposing() {
+		return vivaapp.TextState{}, false
 	}
 	if automatic {
 		allowTabular := state.rich.input != nil && strings.TrimSpace(state.rich.input.String()) == ""
@@ -379,7 +379,7 @@ func (state *model) pasteRenderedCommand(event app.TextEvent, automatic bool) (a
 	}
 	sel, ok := state.markdownCommandSelection(event)
 	if !ok {
-		return app.TextState{}, false
+		return vivaapp.TextState{}, false
 	}
 	rich := &state.rich
 	if rich.linkTail.continuePending && !event.HasReplacement && max(rich.input.Selection().Start, rich.input.Selection().End) == rich.linkTail.continueCaret {
@@ -436,7 +436,7 @@ func (state *model) splitRenderedCommand() (gfx.EventResult, bool) {
 	if !renderedCommandSplit || state.rich.block.IsCard() {
 		return gfx.EventResult{}, false
 	}
-	sel, ok := state.markdownCommandSelection(app.TextEvent{})
+	sel, ok := state.markdownCommandSelection(vivaapp.TextEvent{})
 	if !ok {
 		return gfx.EventResult{}, false
 	}
@@ -463,7 +463,7 @@ func (state *model) mergeRenderedCommand() (gfx.EventResult, bool) {
 	if !renderedCommandMerge || state.rich.block.IsCard() || state.rich.input == nil || state.rich.input.Selection() != (text.Range{}) {
 		return gfx.EventResult{}, false
 	}
-	sel, ok := state.markdownCommandSelection(app.TextEvent{})
+	sel, ok := state.markdownCommandSelection(vivaapp.TextEvent{})
 	if !ok {
 		return gfx.EventResult{}, false
 	}
@@ -519,7 +519,7 @@ func (state *model) mergeRenderedCommand() (gfx.EventResult, bool) {
 			if target, ok := state.session.Current().ViewTarget(false); ok && !target.BackspaceUndo {
 				return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}, true
 			}
-			state.stepSourceHistory(app.TextUndo, false)
+			state.stepSourceHistory(vivaapp.TextUndo, false)
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}, true
 		}
 		return applyMarkdownCommandWithSelection(state, sel, r, false), true
@@ -543,7 +543,7 @@ func (state *model) mergeRenderedForward() (gfx.EventResult, bool) {
 	if selInput.Start != runes || selInput.End != runes {
 		return gfx.EventResult{}, false
 	}
-	sel, ok := state.markdownCommandSelection(app.TextEvent{})
+	sel, ok := state.markdownCommandSelection(vivaapp.TextEvent{})
 	if !ok {
 		return gfx.EventResult{}, false
 	}

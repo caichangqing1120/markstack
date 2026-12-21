@@ -537,14 +537,14 @@ func TestAIMCPReferencesInsertionSettingsAndShutdown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	localURL := state.mcp.server.URL()
+	localURL := state.mcp.runtime.Server.URL()
 	state.shutdownBackground()
 	for _, path := range []string{runtimePath, filepath.Join(dir, "mcp-server.lock"), string(childDir)} {
 		if _, err := os.Stat(path); !os.IsNotExist(err) {
 			t.Errorf("shutdown left %s: %v", filepath.Base(path), err)
 		}
 	}
-	if state.mcp.server != nil || len(state.ai.replay) != 0 || !strings.HasPrefix(localURL, "http://127.0.0.1:") {
+	if state.mcp.runtime.Server != nil || len(state.ai.replay) != 0 || !strings.HasPrefix(localURL, "http://127.0.0.1:") {
 		t.Fatal("shutdown did not release local server or replay state")
 	}
 	select {

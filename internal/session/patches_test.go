@@ -13,7 +13,7 @@ import (
 )
 
 func TestExactEditRejectsWrongNewlineWithoutChangingHistory(t *testing.T) {
-	d := &Document{Editor: text.NewEditor("a\r\nb")}
+	d := &Document{Editor: newEditor("a\r\nb")}
 	d.snapshot.Newline = "\r\n"
 	d.Editor.MoveTo(1, false)
 	before := d.Editor.Selection()
@@ -166,7 +166,7 @@ func TestApplyPatchesRejectsAtomically(t *testing.T) {
 		{name: "after", patches: []Patch{{0, 0, "x"}}, after: text.Range{End: 100}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			d := &Document{Editor: text.NewEditor("中\r\nx")}
+			d := &Document{Editor: newEditor("中\r\nx")}
 			d.snapshot.Newline = "\r\n"
 			d.Editor.Insert("z")
 			d.Editor.Undo() // retain a redo branch
@@ -179,7 +179,7 @@ func TestApplyPatchesRejectsAtomically(t *testing.T) {
 			}
 		})
 	}
-	d := &Document{Editor: text.NewEditor("text")}
+	d := &Document{Editor: newEditor("text")}
 	d.snapshot.Preview = true
 	if err := d.ApplyPatches([]Patch{{0, 0, "x"}}, text.Range{}, text.Range{}); err == nil {
 		t.Fatal("read-only accepted")

@@ -32,15 +32,7 @@ func (state *model) effectiveLocale() i18n.Locale {
 	if err != nil {
 		locale = i18n.System // A model without loaded preferences keeps the default.
 	}
-	system := state.systemLocale
-	if system == "" && state.systemEnglish {
-		system = i18n.English // Existing injected/test models may only supply this flag.
-	}
-	var preferred []string
-	if system != "" {
-		preferred = []string{string(system)}
-	}
-	return i18n.Resolve(locale, preferred)
+	return state.chrome.locale.Resolve(locale)
 }
 
 func (state *model) chineseUI() bool {
@@ -48,16 +40,14 @@ func (state *model) chineseUI() bool {
 	return locale == i18n.ZhCN || locale == i18n.ZhTW
 }
 
-func (state *model) languageChoices() []settingOption {
-	hint := state.local("悬停或方向键预览，Enter 确认，Esc 撤销", "Hover or use arrow keys to preview; Enter applies, Esc reverts")
-	return []settingOption{
-		{languageSystemID, "system", state.local("跟随系统", "System"), hint},
-		{languageChineseID, "zh-CN", "简体中文", "简体中文 · " + hint},
-		{languageTraditionalID, "zh-TW", "繁體中文", "繁體中文 · " + hint},
-		{languageEnglishID, "en", "English", "English · " + hint},
-		{languageJapaneseID, "ja", "日本語", "日本語 · " + hint},
-		{languageKoreanID, "ko", "한국어", "한국어 · " + hint},
+func languageSettingOptions(local func(string, string) string) []settingOption {
+	ids := []gfx.ID{languageSystemID, languageChineseID, languageTraditionalID, languageEnglishID, languageJapaneseID, languageKoreanID}
+	choices := i18n.LanguageChoices(local)
+	options := make([]settingOption, len(choices))
+	for i, choice := range choices {
+		options[i] = settingOption{ids[i], choice.Value, choice.Caption, choice.Hint}
 	}
+	return options
 }
 
 func (state *model) cancelLanguagePreview() {
@@ -96,7 +86,7 @@ func (state *model) commitLanguage(value string) {
 // preferences; clicking or Enter commits the chosen value.
 func (view settingsView) languageOptions(bounds ui.Rect) {
 	state := view.state
-	choices := state.languageChoices()
+	choices := languageSettingOptions(state.local)
 	preview := &state.settings.localePreview
 	hovered := view.canvas.Hovered()
 	if preview.hovered != hovered {
@@ -129,7 +119,7 @@ func (state *model) onLanguagePreviewKey(event gfx.KeyEvent) gfx.EventResult {
 		return gfx.EventResult{}
 	}
 	preview := &state.settings.localePreview
-	choices := state.languageChoices()
+	choices := languageSettingOptions(state.local)
 	index := -1
 	hovering := false
 	for candidate, choice := range choices {

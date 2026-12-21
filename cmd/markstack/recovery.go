@@ -5,8 +5,7 @@ import (
 	"path/filepath"
 	"sync/atomic"
 
-	"github.com/vivaui/viva/app"
-	"github.com/vivaui/viva/text"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/recoverycoord"
 	"markstack/internal/session"
@@ -21,15 +20,15 @@ type snapshotWriter[Snapshot any] struct {
 
 type recoveryWriter = snapshotWriter[session.RecoverySnapshot]
 
-type recoveryCheckState = recoverycoord.CheckState[text.HistoryCursor]
+type recoveryCheckState = recoverycoord.CheckState[session.HistoryCursor]
 
 var emptyRecoverySnapshot = session.RecoverySnapshot{Version: 1}
 
-func newRecoveryWriter(save func(session.RecoverySnapshot) error, wake *app.Invalidator) *recoveryWriter {
+func newRecoveryWriter(save func(session.RecoverySnapshot) error, wake *vivaapp.Invalidator) *recoveryWriter {
 	return newSnapshotWriter(save, wake)
 }
 
-func newSnapshotWriter[Snapshot any](save func(Snapshot) error, wake *app.Invalidator) *snapshotWriter[Snapshot] {
+func newSnapshotWriter[Snapshot any](save func(Snapshot) error, wake *vivaapp.Invalidator) *snapshotWriter[Snapshot] {
 	var onWake func()
 	if wake != nil {
 		onWake = wake.Invalidate
@@ -61,13 +60,13 @@ func (p sessionDraftProvider) TabCount() int {
 	return len(p.s.Tabs)
 }
 
-func (p sessionDraftProvider) TabDirtyAt(index int) (recoverycoord.DraftSignature[text.HistoryCursor], bool, bool) {
+func (p sessionDraftProvider) TabDirtyAt(index int) (recoverycoord.DraftSignature[session.HistoryCursor], bool, bool) {
 	document := p.s.Tabs[index]
 	if !document.Dirty() {
-		return recoverycoord.DraftSignature[text.HistoryCursor]{}, false, false
+		return recoverycoord.DraftSignature[session.HistoryCursor]{}, false, false
 	}
 	history, available := document.EncodingHistory()
-	sig := recoverycoord.DraftSignature[text.HistoryCursor]{
+	sig := recoverycoord.DraftSignature[session.HistoryCursor]{
 		ID:               document.ID,
 		Path:             document.Path,
 		Title:            document.Title,
@@ -137,7 +136,7 @@ func (state *persistenceState) flushRecovery(sess *session.Session) error {
 // not change since a failed attempt. It never flushes on the UI thread, commits
 // IME, reloads a journal over current edits, or bypasses the store's protection.
 // A nil result means queued; durable completion arrives through the writer.
-func (state *persistenceState) retryDraftBackup(sess *session.Session, wake *app.Invalidator) error {
+func (state *persistenceState) retryDraftBackup(sess *session.Session, wake *vivaapp.Invalidator) error {
 	var onWake func()
 	if wake != nil {
 		onWake = wake.Invalidate

@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/text"
+	_ "markstack/cmd/markstack/editoradapter"
 	"markstack/internal/richedit"
 	"markstack/internal/session"
 )

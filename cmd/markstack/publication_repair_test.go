@@ -658,7 +658,7 @@ func TestPublicationHeaderAvoidsWindowControls(t *testing.T) {
 	p := &s.panels.publication
 	pumpAIUntil(t, d, func() bool { return p.open && p.scan.ready == nil })
 	controls := []gfx.ID{publicationClose}
-	for i := range publicationTargetsList {
+	for i := range publication.Targets {
 		controls = append(controls, publicationTargets.At(i))
 	}
 	check(controls...)

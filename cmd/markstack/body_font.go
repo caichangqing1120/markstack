@@ -6,9 +6,9 @@ import (
 	"strings"
 	"unsafe"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
+	"markstack/cmd/markstack/vivaapp"
 )
 
 const (
@@ -109,7 +109,7 @@ func (state *model) syncNativeBodyFont() {
 	if os.Getenv("VIVA_HEADLESS") == "1" {
 		return
 	}
-	app.SetInterfaceFontFamily(family)
+	vivaapp.SetInterfaceFontFamily(family)
 }
 
 type fontSlot uint8

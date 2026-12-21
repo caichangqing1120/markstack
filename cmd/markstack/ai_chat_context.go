@@ -11,6 +11,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 	"markstack/internal/aiclient"
+	"markstack/internal/mcpbridge"
 	"markstack/internal/workspace"
 )
 
@@ -119,7 +120,7 @@ func (ctrl aiController) prepareAIChatContext(prompt string) {
 	if len(seed.resources) > 0 {
 		ctrl.state.mcpCoord().syncResources()
 	}
-	manager := ctrl.state.mcp.clientManager
+	manager := ctrl.state.mcp.runtime.ClientManager
 	missingHeading := ctrl.state.local("引用的标题已不可用", "Referenced heading is unavailable")
 	missingMCP := ctrl.state.local("外部 MCP 资源不可用", "External MCP resource is unavailable")
 	recallTitle := ctrl.state.local("工作区自动召回", "Workspace recall")
@@ -233,7 +234,7 @@ func (ctrl aiController) budgetAIChatContext(preview *aiChatContextPreview) {
 		item := &preview.items[index]
 		if !item.excluded && item.errText == "" {
 			if item.marker == "" {
-				item.marker = "MS_CHAT_REF_" + newMCPRequestID()
+				item.marker = "MS_CHAT_REF_" + mcpbridge.NewRequestID()
 			}
 			source = append(source, aiclient.ContextItem{ID: item.id, Title: item.title, Text: item.body, Truncated: item.sourceTruncated, OverheadBytes: len(aiChatReference(*item, "")) + len(aiChatReferenceInstruction(item.marker))})
 		}

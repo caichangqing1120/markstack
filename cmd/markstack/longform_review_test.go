@@ -292,7 +292,7 @@ func TestExperienceOutlineFoldSourceReuse(t *testing.T) {
 		}
 		captureLongDocument(s, d)
 		if &s.outlinePanel.entries[1] != before || s.outlinePanel.entries[1].start != strings.Index(d.Text(), "# 隐藏") || len(s.preview.folds) != 1 || s.preview.folds[0].end != strings.Index(d.Text(), "# 下一") {
-			t.Errorf("mode %d: rebuilt or stale outline", mode)
+			t.Errorf("mode %s: rebuilt or stale outline", mode)
 		}
 		d.Editor.MoveTo(d.Editor.RuneIndex(strings.Index(d.Text(), "起字")), false)
 		d.Editor.Insert("## ")
@@ -301,7 +301,7 @@ func TestExperienceOutlineFoldSourceReuse(t *testing.T) {
 			t.Fatal(err)
 		}
 		if len(s.outlinePanel.entries) != 4 || s.outlinePanel.entries[1].Title != "起字始段落" {
-			t.Fatalf("mode %d: stale after syntax edit %+v", mode, s.outlinePanel.entries)
+			t.Fatalf("mode %s: stale after syntax edit %+v", mode, s.outlinePanel.entries)
 		}
 	}
 }

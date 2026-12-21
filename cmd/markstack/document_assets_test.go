@@ -210,7 +210,7 @@ func TestExperienceAssetBundlePreservesHTMLSpelling(t *testing.T) {
 	if len(ref) != 1 {
 		t.Fatal(ref)
 	}
-	patch, err := assetReferencePatch(ref[0], "assets/after.png")
+	patch, err := markdownmedia.AssetReferencePatch(ref[0], "assets/after.png")
 	if err != nil {
 		t.Fatal(err)
 	}

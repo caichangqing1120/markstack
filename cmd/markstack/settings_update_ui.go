@@ -6,13 +6,14 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/buildinfo"
 	"markstack/internal/icons"
 	"markstack/internal/session"
+	"markstack/internal/updatecoord"
 	"markstack/internal/updater"
 )
 
@@ -94,7 +95,7 @@ func (state *model) paintUpdatePrompt(canvas *gfx.Canvas, palette colors, viewpo
 		X: box.X + 24, Y: box.Y + 20, Width: width - 48, Height: 26,
 	}, gfx.TextStyle{Size: state.uiSize(16), Weight: gfx.WeightSemibold, Color: palette.ink})
 
-	promptSrc := effectiveUpdateSource(state)
+	promptSrc := updatecoord.EffectiveUpdateSource(state.preferences.UpdateSource, !state.chineseUI())
 	promptFallback := false
 	if panel.prepared != nil && panel.prepared.SourceUsed != "" {
 		promptSrc = panel.prepared.SourceUsed
@@ -103,11 +104,11 @@ func (state *model) paintUpdatePrompt(canvas *gfx.Canvas, palette colors, viewpo
 		promptSrc = panel.offer.SourceUsed
 		promptFallback = panel.offer.FallbackUsed
 	}
-	_, shortPromptSrc := updateSourceLabels(promptSrc, local)
+	_, shortPromptSrc := updatecoord.UpdateSourceLabels(promptSrc, local)
 	if promptFallback {
 		shortPromptSrc += local("（自动回退）", " (fallback)")
 	}
-	verLine := local("版本 ", "Version ") + panel.offer.Version + " · " + selectedUpdateChannel(state.preferences.UpdateChannel, buildinfo.Channel) + " · " + shortPromptSrc
+	verLine := local("版本 ", "Version ") + panel.offer.Version + " · " + updatecoord.SelectedUpdateChannel(state.preferences.UpdateChannel, buildinfo.Channel) + " · " + shortPromptSrc
 	verW := canvas.TextWidthWeight(verLine, state.uiSize(12), gfx.WeightMedium)
 	canvas.Label(verLine, ui.Rect{
 		X: box.X + 24, Y: box.Y + 50, Width: min(width-48, verW+8), Height: 22,
@@ -142,7 +143,7 @@ func (state *model) paintUpdatePrompt(canvas *gfx.Canvas, palette colors, viewpo
 			canvas.LabelCenter(linkLabel, linkRect, gfx.TextStyle{Size: state.uiSize(11), Weight: gfx.WeightMedium, Color: palette.accent})
 			canvas.HitWithOptions(updateNotesLinkID, linkRect, linkLabel, gfx.HitOptions{Role: gfx.RoleButton})
 			if canvas.Clicked(updateNotesLinkID) {
-				_ = app.OpenURL(panel.offer.NotesURL)
+				_ = vivaapp.OpenURL(panel.offer.NotesURL)
 			}
 		}
 
@@ -204,7 +205,7 @@ func (state *model) paintUpdatePrompt(canvas *gfx.Canvas, palette colors, viewpo
 	}, btnSecondary, false, false, palette, state.updates.dismissUpdatePrompt)
 	paintStyledButton(canvas, updateConfirmID, local("保存并安装", "Save and install"), "", gfx.Icon{}, ui.Rect{
 		X: box.X + width - 150, Y: btnY, Width: 126, Height: 32,
-	}, btnPrimary, false, false, palette, state.confirmAutomaticUpdate)
+	}, btnPrimary, false, false, palette, func() { state.updates.confirmAutomatic(state.requestUpdateInstall) })
 }
 
 func (view settingsView) aboutUpdateNotesPreviewH() float32 {
@@ -307,14 +308,14 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 		view.change(func(next *session.Preferences) { next.AutoUpdate = !next.AutoUpdate })
 	}
 	y += subRowH
-	view.segments(view.rowAt(card, y, rowH, true, local("更新通道", "Update channel"), "", settingsShortControl), selectedUpdateChannel(state.preferences.UpdateChannel, buildinfo.Channel), []settingOption{
+	view.segments(view.rowAt(card, y, rowH, true, local("更新通道", "Update channel"), "", settingsShortControl), updatecoord.SelectedUpdateChannel(state.preferences.UpdateChannel, buildinfo.Channel), []settingOption{
 		{updateStableID, "stable", local("正式版", "Stable"), local("使用正式版更新", "Use stable updates")},
 		{updateBetaID, "beta", "Beta", local("使用 Beta 更新", "Use beta updates")},
 	}, !panel.busy() && panel.refreshCancel == nil, func(value string) {
 		view.change(func(next *session.Preferences) { next.UpdateChannel = value })
 	})
 	y += rowH
-	view.segments(view.rowAt(card, y, rowH, true, local("下载源", "Download source"), "", 216), effectiveUpdateSource(state), []settingOption{
+	view.segments(view.rowAt(card, y, rowH, true, local("下载源", "Download source"), "", 216), updatecoord.EffectiveUpdateSource(state.preferences.UpdateSource, !state.chineseUI()), []settingOption{
 		{updateSourceCNBID, updater.SourceCNB, local("CNB 国内源", "CNB Mirror"), local("优先走 CNB 国内镜像，失败自动回退 GitHub", "Prefer CNB mirror; auto-fallback to GitHub")},
 		{updateSourceGitHubID, updater.SourceGitHub, local("GitHub 官方", "GitHub"), local("优先走 GitHub 官方源，失败自动回退 CNB", "Prefer GitHub; auto-fallback to CNB")},
 	}, !panel.busy(), func(value string) {
@@ -346,7 +347,9 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 		if panel.prepared != nil {
 			view.buttonVariant(installUpdateID, local("重试安装", "Retry install"), icons.RefreshCw, retryRect, btnPrimary, !panel.busy() && panel.quit != nil, state.requestUpdateInstall)
 		} else if panel.offer != nil {
-			view.buttonVariant(downloadUpdateID, local("重试", "Retry"), icons.RefreshCw, retryRect, btnSecondary, !panel.busy() && panel.service != nil, state.startUpdateDownload)
+			view.buttonVariant(downloadUpdateID, local("重试", "Retry"), icons.RefreshCw, retryRect, btnSecondary, !panel.busy() && panel.service != nil, func() {
+				state.updates.startDownload(&state.preferences, &state.chrome.locale, state.runtime.delivery.Post, state.invalidator.Invalidate)
+			})
 		} else {
 			view.buttonVariant(checkUpdatesID, local("重试", "Retry"), icons.RefreshCw, retryRect, btnSecondary, !panel.busy() && panel.service != nil, state.startUpdateCheck)
 		}
@@ -410,7 +413,9 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 		case panel.prepared != nil:
 			view.button(installUpdateID, local("安装并重启", "Install & restart"), actionRect, true, !panel.busy() && panel.quit != nil, state.requestUpdateInstall)
 		case panel.offer != nil:
-			view.button(downloadUpdateID, local("下载更新", "Download"), actionRect, true, !panel.busy(), state.startUpdateDownload)
+			view.button(downloadUpdateID, local("下载更新", "Download"), actionRect, true, !panel.busy(), func() {
+				state.updates.startDownload(&state.preferences, &state.chrome.locale, state.runtime.delivery.Post, state.invalidator.Invalidate)
+			})
 		default:
 			view.button(checkUpdatesID, local("检查更新", "Check updates"), actionRect, true, !panel.busy() && panel.service != nil, state.startUpdateCheck)
 		}
@@ -513,7 +518,7 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 				linkCopy.run()
 				return
 			}
-			if err := app.OpenURL(linkCopy.url); err != nil {
+			if err := vivaapp.OpenURL(linkCopy.url); err != nil {
 				state.settings.feedback = local("无法打开链接：", "Couldn't open link: ") + err.Error()
 			}
 		})

@@ -1,15 +1,16 @@
 package main
 
 import (
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+	"markstack/cmd/markstack/vivaapp"
 
+	"markstack/internal/clipboardhtml"
 	"markstack/internal/htmltomd"
 	"markstack/internal/markdownedit/command"
 	"markstack/internal/workspace"
 )
 
-var readNativeClipboardHTML = osReadClipboardHTML
+var readNativeClipboardHTML = clipboardhtml.ReadHTML
 
 func (state *model) smartPasteMarkdown(plainFallback string, allowTSV bool, convert func(string) (string, bool)) (string, bool) {
 	current := state.session.Current()
@@ -41,7 +42,7 @@ func (state *model) pasteClipboardAsMarkdown() gfx.EventResult {
 	if state.documentComposing(current) {
 		return result
 	}
-	plain, err := app.ClipboardText()
+	plain, err := vivaapp.ClipboardText()
 	if err != nil {
 		state.message = err.Error()
 		return result
@@ -58,7 +59,7 @@ func (state *model) pasteClipboardAsMarkdown() gfx.EventResult {
 	}
 	if state.mode == renderedMode {
 		if state.rich.active {
-			event := app.TextEvent{Kind: app.TextPaste, Text: text}
+			event := vivaapp.TextEvent{Kind: vivaapp.TextPaste, Text: text}
 			// This command already converted the clipboard. A second automatic
 			// conversion could read different data or discard explicit images.
 			if _, err := applyRenderedTextEvent(state, event, false); err != nil {
@@ -69,14 +70,14 @@ func (state *model) pasteClipboardAsMarkdown() gfx.EventResult {
 			}
 			return result
 		}
-		if _, err := state.onMarkdownSourceTextEvent(app.TextEvent{Kind: app.TextPaste, Text: text}); err != nil {
+		if _, err := state.onMarkdownSourceTextEvent(vivaapp.TextEvent{Kind: vivaapp.TextPaste, Text: text}); err != nil {
 			state.message = err.Error()
 		}
 		state.resetDocumentView()
 		return result
 	}
 	if state.mode == editMode || state.mode == splitMode {
-		if _, err := state.onMarkdownSourceTextEvent(app.TextEvent{Kind: app.TextPaste, Text: text}); err != nil {
+		if _, err := state.onMarkdownSourceTextEvent(vivaapp.TextEvent{Kind: vivaapp.TextPaste, Text: text}); err != nil {
 			state.message = err.Error()
 		}
 		result.Focus = sourceID
@@ -91,7 +92,7 @@ func pasteWritingClipboard(state *model, matchStyle bool) gfx.EventResult {
 		result.Focus = state.pendingCompositionFocus()
 		return result
 	}
-	plain, err := app.ClipboardText()
+	plain, err := vivaapp.ClipboardText()
 	if err != nil {
 		state.message = err.Error()
 		return result
@@ -112,7 +113,7 @@ func pasteWritingClipboard(state *model, matchStyle bool) gfx.EventResult {
 	if state.selection.active {
 		return state.applyRenderedSelectionCommand(content, false)
 	}
-	sel, ok := state.markdownCommandSelection(app.TextEvent{})
+	sel, ok := state.markdownCommandSelection(vivaapp.TextEvent{})
 	if !ok {
 		return result
 	}

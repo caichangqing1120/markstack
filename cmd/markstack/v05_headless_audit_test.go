@@ -638,7 +638,7 @@ func TestV05HeadlessOptimizationsAndSystems(t *testing.T) {
 			t.Fatal("clicking mcpAllowWriteID did not enable ServerAllowWrite")
 		}
 		// Headless mode intentionally suppresses implicit TCP auto-start; re-bind explicit test listener with write gate active.
-		if state.mcp.server == nil {
+		if state.mcp.runtime.Server == nil {
 			if err := state.mcpCoord().startServerForTest(0, runtimePath); err != nil {
 				t.Fatal(err)
 			}

@@ -12,6 +12,7 @@ import (
 	"golang.org/x/net/html"
 	"golang.org/x/net/html/atom"
 
+	"markstack/internal/docir"
 	"markstack/internal/exporthtml"
 	"markstack/internal/markdownsyntax"
 )
@@ -122,14 +123,35 @@ func RenderMarkdown(source []byte, loadImage func(string) ([]byte, error)) ([]by
 }
 
 func RenderMarkdownWithOptions(source []byte, loadImage func(string) ([]byte, error), opts Options) ([]byte, error) {
-	fragment, vectors, err := exporthtml.MarkdownFragmentWithVectors(source)
+	doc, err := exporthtml.CompileFragmentIR(source, true)
 	if errors.Is(err, exporthtml.ErrTooLarge) {
 		return nil, ErrTooLarge
 	}
 	if err != nil {
 		return nil, err
 	}
-	return renderWithVectors(fragment, loadImage, vectors, true, opts)
+	return RenderIR(doc, loadImage, opts)
+}
+
+// RenderIR renders a shared docir fragment document directly to DOCX.
+func RenderIR(doc *docir.Document, loadImage func(string) ([]byte, error), opts Options) ([]byte, error) {
+	if doc == nil || doc.Main == nil {
+		return nil, errors.New("DOCX document IR has no main element")
+	}
+	clone := doc.CloneDOM()
+	vectors := docxVectors(doc.Vectors)
+	return renderDOM(clone.Main, loadImage, vectors, doc.IsMarkdown, opts)
+}
+
+func docxVectors(items []docir.VectorItem) []exporthtml.Vector {
+	if len(items) == 0 {
+		return nil
+	}
+	vectors := make([]exporthtml.Vector, len(items))
+	for i, item := range items {
+		vectors[i] = exporthtml.Vector{Scene: item.Scene, Label: item.Label, Inline: item.Inline, Body: item.Body, Math: item.Math, Deferred: item.Deferred}
+	}
+	return vectors
 }
 
 func RenderRichHTML(source []byte, loadImage func(string) ([]byte, error)) ([]byte, error) {
@@ -155,6 +177,10 @@ func renderWithVectors(source []byte, loadImage func(string) ([]byte, error), ve
 	for _, node := range nodes {
 		root.AppendChild(node)
 	}
+	return renderDOM(root, loadImage, vectors, markdown, opts)
+}
+
+func renderDOM(root *html.Node, loadImage func(string) ([]byte, error), vectors []exporthtml.Vector, markdown bool, opts Options) ([]byte, error) {
 	doc := document{
 		loadImage:          loadImage,
 		images:             make(map[string]mediaAsset),
@@ -172,6 +198,7 @@ func renderWithVectors(source []byte, loadImage func(string) ([]byte, error), ve
 		theme:              copyTheme(opts.Theme),
 	}
 	if opts.Reference != nil {
+		var err error
 		doc.reference, err = readReference(opts.Reference, renderStyles(doc.theme))
 		if err != nil {
 			return nil, err

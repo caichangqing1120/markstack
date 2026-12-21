@@ -10,9 +10,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/session"
 	"markstack/internal/workspace"
@@ -42,7 +42,7 @@ type workspaceSearchState struct {
 	replaceEditor    *text.Editor
 	replaceOpen      bool
 	editingReplace   bool
-	input            app.TextInput
+	input            vivaapp.TextInput
 	rect             ui.Rect
 	scroll           float32
 	resultsHeight    float32

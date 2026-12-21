@@ -1,363 +1,16 @@
 package session
 
 import (
-	"crypto/sha256"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"unicode/utf8"
 
-	"github.com/vivaui/viva/text"
-
 	"markstack/internal/workspace"
 )
-
-var ErrPathRequired = errors.New("save as path required")
-var ErrCompositionPending = errors.New("finish text composition before saving")
-
-type Decision uint8
-
-const (
-	Save Decision = iota + 1
-	Discard
-	Cancel
-)
-
-type Action uint8
-
-const (
-	CloseTab Action = iota + 1
-	SwitchWorkspace
-	Quit
-)
-
-type dirtyStateCache struct {
-	valid     bool
-	editor    *text.Editor
-	editRev   uint64
-	composing bool
-	savedRev  uint64
-	dirty     bool
-}
-
-type Document struct {
-	ID                    int
-	Path                  string
-	Title                 string
-	Kind                  workspace.DocumentKind
-	Editor                *text.Editor
-	saved                 string
-	savedRev              uint64
-	savedRuneCount        int
-	savePointEditor       *text.Editor
-	savePointEditRev      uint64
-	savePointHistory      text.HistoryCursor
-	savePointHistoryOK    bool
-	dirtyHistoryEpoch     text.HistoryCursor
-	dirtyHistoryCursor    text.HistoryCursor
-	dirtyHistoryValid     bool
-	tentativeBaseValid    bool
-	tentativeBaseBoundary int
-	tentativeBaseBytes    int
-	tentativeBaseDirty    bool
-	dirtyCache            dirtyStateCache
-	snapshot              workspace.Snapshot
-	snapshotSHA256        [32]byte
-	snapshotSHA256Done    bool
-	recoveryConflict      bool
-	recoveryExists        bool
-	recoveryBaseline      [32]byte
-	recoveryLocation      string
-	viewHistory           viewSelectionJournal
-	encoding              encodingJournal
-	lineEndings           lineEndingJournal
-	textCache             documentTextCache
-}
-
-func (document *Document) markCleanBaseline() {
-	document.savedRev++
-	document.savedRuneCount = utf8.RuneCountInString(document.saved)
-	document.dirtyCache.valid = false
-	document.tentativeBaseValid = false
-	document.savePointEditor = nil
-	document.savePointHistory = text.HistoryCursor{}
-	document.savePointHistoryOK = false
-	document.dirtyHistoryValid = false
-	if document.Editor == nil || document.Encoding() != workspace.EncodingUTF8 {
-		return
-	}
-	document.Editor.SetSavePoint()
-	document.Editor.EnableTentativeComposition()
-	document.savePointEditor = document.Editor
-	document.savePointEditRev = document.Editor.TrackEdits()
-	if epoch, _, ok := document.Editor.TrackHistory(); ok {
-		document.savePointHistory = epoch
-		document.savePointHistoryOK = true
-		if _, latest, sinceOK := document.Editor.HistorySince(epoch); sinceOK {
-			document.dirtyHistoryEpoch = epoch
-			document.dirtyHistoryCursor = latest
-			document.dirtyHistoryValid = true
-		}
-	}
-}
-
-func (document *Document) markDirtyBaseline() {
-	document.savedRev++
-	document.savedRuneCount = utf8.RuneCountInString(document.saved)
-	document.dirtyCache.valid = false
-	document.tentativeBaseValid = false
-	document.savePointEditor = nil
-	document.savePointHistory = text.HistoryCursor{}
-	document.savePointHistoryOK = false
-	document.dirtyHistoryValid = false
-	if document.Editor != nil && document.Encoding() == workspace.EncodingUTF8 {
-		document.Editor.EnableTentativeComposition()
-	}
-}
-
-func (document *Document) tentativeDirtyFastPath(compRange text.Range) (dirty bool, ok bool) {
-	editor := document.Editor
-	if document.Encoding() != workspace.EncodingUTF8 || document.savePointEditor != editor || document.recoveryConflict || !document.dirtyHistoryValid {
-		return false, false
-	}
-	epoch, _, epochOK := editor.TrackHistory()
-	if !epochOK || epoch != document.dirtyHistoryEpoch {
-		document.dirtyHistoryValid = false
-		document.tentativeBaseValid = false
-		return false, false
-	}
-	frames, latest, sinceOK := editor.HistorySince(document.dirtyHistoryCursor)
-	if !sinceOK {
-		document.dirtyHistoryValid = false
-		document.tentativeBaseValid = false
-		return false, false
-	}
-	document.dirtyHistoryCursor = latest
-	if len(frames) == 0 {
-		if document.dirtyCache.valid &&
-			document.dirtyCache.editor == editor &&
-			document.dirtyCache.composing &&
-			document.dirtyCache.savedRev == document.savedRev {
-			return document.dirtyCache.dirty, true
-		}
-		return false, false
-	}
-	last := frames[len(frames)-1]
-	firstInsert := 0
-	for firstInsert < len(last.Steps) && last.Steps[firstInsert].Operation == text.HistoryUndo {
-		firstInsert++
-	}
-	if firstInsert >= len(last.Steps) {
-		document.tentativeBaseValid = false
-		return false, false
-	}
-	compStartByte := editor.ByteOffset(compRange.Start)
-	compEndByte := editor.ByteOffset(compRange.End)
-	compBytes := compEndByte - compStartByte
-	insertedBytes := 0
-	for i := firstInsert; i < len(last.Steps); i++ {
-		step := last.Steps[i]
-		if step.Operation != text.HistoryForward || step.Primitive != text.HistoryInsert ||
-			step.Position < compStartByte || step.Position+step.Length > compEndByte {
-			document.tentativeBaseValid = false
-			return false, false
-		}
-		insertedBytes += step.Length
-	}
-	if insertedBytes != compBytes {
-		document.tentativeBaseValid = false
-		return false, false
-	}
-	firstStep := last.Steps[firstInsert]
-	baseBoundary := firstStep.Context.Current - 1
-	baseSave := firstStep.Context.Save
-	baseBytes := firstStep.BeforeBytes
-	if baseSave >= 0 && baseBoundary == baseSave && baseBytes == len(document.saved) {
-		document.tentativeBaseValid = true
-		document.tentativeBaseBoundary = baseBoundary
-		document.tentativeBaseBytes = baseBytes
-		document.tentativeBaseDirty = false
-		return false, true
-	}
-	if baseBytes != len(document.saved) {
-		document.tentativeBaseValid = true
-		document.tentativeBaseBoundary = baseBoundary
-		document.tentativeBaseBytes = baseBytes
-		document.tentativeBaseDirty = true
-		return true, true
-	}
-	if len(frames) == 1 && firstInsert > 0 &&
-		document.tentativeBaseValid &&
-		document.tentativeBaseBoundary == baseBoundary &&
-		document.tentativeBaseBytes == baseBytes {
-		return document.tentativeBaseDirty, true
-	}
-	document.tentativeBaseValid = true
-	document.tentativeBaseBoundary = baseBoundary
-	document.tentativeBaseBytes = baseBytes
-	return false, false
-}
-
-func (document *Document) Text() string { _ = document.SyncEncoding(); return document.cachedText() }
-func (document *Document) Dirty() bool {
-	_ = document.SyncEncoding()
-	editor := document.Editor
-	if document.savedRev == 0 {
-		document.savedRuneCount = utf8.RuneCountInString(document.saved)
-		document.savedRev = 1
-	}
-	if document.Encoding() == workspace.EncodingUTF8 &&
-		document.savePointEditor == editor &&
-		!document.recoveryConflict &&
-		!document.encoding.rawChanged &&
-		editor.AtSavePoint() {
-		if document.savePointHistoryOK {
-			if epoch, _, ok := editor.TrackHistory(); ok && epoch == document.savePointHistory {
-				return false
-			}
-		} else if editor.TrackEdits() == document.savePointEditRev {
-			return false
-		}
-	}
-	compRange, composing := editor.Composition()
-	editRev := editor.TrackEdits()
-	if document.dirtyCache.valid &&
-		document.dirtyCache.editor == editor &&
-		document.dirtyCache.editRev == editRev &&
-		document.dirtyCache.composing == composing &&
-		document.dirtyCache.savedRev == document.savedRev {
-		return document.dirtyCache.dirty || document.encoding.rawChanged
-	}
-	if !composing {
-		document.tentativeBaseValid = false
-	}
-	var dirty bool
-	if !composing && editor.RuneCount() != document.savedRuneCount {
-		dirty = true
-	} else if composing && editor.TentativeCompositionActive() {
-		if fastDirty, ok := document.tentativeDirtyFastPath(compRange); ok {
-			dirty = fastDirty
-		} else {
-			committed := editor.CommittedString()
-			dirty = len(committed) != len(document.saved) || committed != document.saved
-			if document.tentativeBaseValid {
-				document.tentativeBaseDirty = dirty
-			}
-		}
-	} else {
-		committed := editor.CommittedString()
-		dirty = len(committed) != len(document.saved) || committed != document.saved
-	}
-	document.dirtyCache = dirtyStateCache{
-		valid:     true,
-		editor:    editor,
-		editRev:   editRev,
-		composing: composing,
-		savedRev:  document.savedRev,
-		dirty:     dirty,
-	}
-	return dirty || document.encoding.rawChanged
-}
-func (document *Document) Composing() bool {
-	_, composing := document.Editor.Composition()
-	return composing
-}
-func (document *Document) SavedLocation() string { return document.snapshot.Location() }
-func (document *Document) VerifyDisk() error     { return workspace.Verify(document.snapshot) }
-func (document *Document) ReadOnly() bool        { return document.snapshot.Preview }
-func (document *Document) HasBOM() bool          { return document.snapshot.BOM }
-func (document *Document) DiskSize() int64       { return document.snapshot.Size() }
-func (document *Document) SavedRevision() workspace.DiskRevision {
-	return document.snapshot.Revision()
-}
-
-func (document *Document) SavedText() string      { return document.saved }
-func (document *Document) RecoveryConflict() bool { return document.recoveryConflict }
-
-// ResetCleanContent sets an in-memory document's title, text, and saved baseline
-// so read-only/showcase tabs (such as Welcome Guide) start clean until edited by the user.
-func (document *Document) ResetCleanContent(title, body string) {
-	document.Title = title
-	document.Editor = text.NewEditor(body)
-	document.saved = body
-	document.initViewHistory()
-	document.markCleanBaseline()
-}
-func (document *Document) SnapshotSHA256() [32]byte {
-	if !document.snapshotSHA256Done {
-		document.snapshotSHA256 = sha256.Sum256(document.snapshot.Bytes)
-		document.snapshotSHA256Done = true
-	}
-	return document.snapshotSHA256
-}
-
-func (document *Document) MatchesSavedRevision(snapshot workspace.Snapshot) bool {
-	return document.snapshot.SameRevision(snapshot)
-}
-
-func (document *Document) Newline() string {
-	if document.lineEndings.editor != nil {
-		document.syncLineEndingHistory()
-		return document.lineEndings.current
-	}
-	return document.savedNewline()
-}
-
-// InitializeEmptyNewline sets the insertion policy for a newly created empty file
-// or startup draft without creating content or changing existing editing history.
-func (document *Document) InitializeEmptyNewline(newline string) {
-	if document.Composing() || document.saved != "" || document.Editor.CommittedString() != "" || document.Editor.CanUndo() || document.Editor.CanRedo() {
-		return
-	}
-	document.snapshot.Newline = newline
-}
-
-func (document *Document) FitsSavedSize(size int) bool {
-	if document.snapshot.BOM {
-		size += 3
-	}
-	return size <= workspace.MaxDocumentSize
-}
-
-func (document *Document) Replace(body string) {
-	if document.ReadOnly() {
-		return
-	}
-	_ = document.SyncEncoding()
-	document.Editor.SetSelection(text.Range{Start: 0, End: document.Editor.RuneCount()})
-	document.Editor.Insert(body)
-	_ = document.SyncEncoding()
-}
-
-type RangeEditSelection struct {
-	Before, After text.Range
-}
-
-func (document *Document) EditRange(start, end int, replacement string, exact ...RangeEditSelection) error {
-	if document.ReadOnly() {
-		return workspace.ErrReadOnlyPreview
-	}
-	value := document.Text()
-	if start < 0 || end < start || end > len(value) || start < len(value) && !utf8.RuneStart(value[start]) || end < len(value) && !utf8.RuneStart(value[end]) || !utf8.ValidString(replacement) {
-		return errors.New("invalid UTF-8 edit range")
-	}
-	if len(exact) != 0 {
-		if len(exact) != 1 {
-			return errors.New("invalid source selection")
-		}
-		return document.ApplyPatches([]Patch{{Start: start, End: end, Text: replacement}}, exact[0].Before, exact[0].After)
-	}
-	replacement = normalizedNewlines(replacement, document.Newline())
-	document.Editor.SetSelection(text.Range{
-		Start: document.Editor.RuneIndex(start), End: document.Editor.RuneIndex(end),
-	})
-	document.Editor.Insert(replacement)
-	return nil
-}
 
 type Confirmation struct {
 	Action   Action
@@ -365,7 +18,7 @@ type Confirmation struct {
 }
 
 type confirmationApproval struct {
-	editor *text.Editor
+	editor Editor
 	body   string
 }
 
@@ -529,7 +182,7 @@ func (session *Session) nextUntitledTitle(ext string) string {
 
 func (session *Session) NewDocument() *Document {
 	session.nextID++
-	document := &Document{ID: session.nextID, Title: session.nextUntitledTitle(".md"), Kind: workspace.MarkdownKind, Editor: text.NewEditor(""), snapshot: workspace.Snapshot{Newline: session.NewDocumentNewline}}
+	document := &Document{ID: session.nextID, Title: session.nextUntitledTitle(".md"), Kind: workspace.MarkdownKind, Editor: newEditor(""), snapshot: workspace.Snapshot{Newline: session.NewDocumentNewline}}
 	document.initViewHistory()
 	document.markCleanBaseline()
 	session.Tabs = append(session.Tabs, document)
@@ -541,7 +194,7 @@ func (session *Session) NewRichHTML() *Document {
 	document := session.NewDocument()
 	document.Title = session.nextUntitledTitle(".mh")
 	document.Kind = workspace.RichHTMLKind
-	document.Editor = text.NewEditor("<p><br></p>")
+	document.Editor = newEditor("<p><br></p>")
 	document.initViewHistory()
 	document.markDirtyBaseline()
 	return document
@@ -606,7 +259,7 @@ func (session *Session) openMarkdownWithin(root, relative string) (*Document, er
 }
 
 func newDiskDocument(snapshot workspace.Snapshot, kind workspace.DocumentKind) *Document {
-	editor := text.NewEditor(snapshot.Text)
+	editor := newEditor(snapshot.Text)
 	editor.MoveTo(0, false)
 	document := &Document{Path: snapshot.Path, Title: filepath.Base(snapshot.Path), Kind: kind, Editor: editor, saved: snapshot.Text, snapshot: snapshot}
 	document.initViewHistory()
@@ -878,7 +531,7 @@ func (session *Session) RestoreManifestWithOptions(manifest SessionManifest, opt
 	}
 	if len(tabs) == 0 {
 		nextID++
-		emptyDoc := &Document{ID: nextID, Title: nextUntitledTitleFor(nil, nodes, ".md"), Kind: workspace.MarkdownKind, Editor: text.NewEditor("")}
+		emptyDoc := &Document{ID: nextID, Title: nextUntitledTitleFor(nil, nodes, ".md"), Kind: workspace.MarkdownKind, Editor: newEditor("")}
 		emptyDoc.initViewHistory()
 		emptyDoc.markCleanBaseline()
 		tabs = append(tabs, emptyDoc)
@@ -1026,171 +679,4 @@ func (session *Session) reload(document *Document, observed workspace.DiskRevisi
 	reloaded.Editor.MoveTo(min(document.Editor.Caret(), reloaded.Editor.RuneCount()), false)
 	*document = *reloaded
 	return nil
-}
-
-func (session *Session) Pending() *Confirmation {
-	if session.pending == nil {
-		return nil
-	}
-	for _, document := range session.Tabs {
-		if session.NeedsConfirmation(document) {
-			return &Confirmation{Action: session.pending.action, Document: document}
-		}
-	}
-	return nil
-}
-
-func (session *Session) NeedsConfirmation(document *Document) bool {
-	if session.pending == nil || document == nil || session.indexOf(document) < 0 {
-		return false
-	}
-	if session.pending.action == CloseTab && session.Tabs[session.pending.index] != document {
-		return false
-	}
-	if approval, approved := session.pending.approved[document]; approved && approval.editor == document.Editor && approval.body == document.Editor.CommittedString() {
-		return false
-	}
-	return document.Dirty() || session.hasPendingComposition(document) || session.pending.pendingCompositions[document]
-}
-
-func (session *Session) RequestClose(index int) bool {
-	if index < 0 || index >= len(session.Tabs) || session.pending != nil {
-		return false
-	}
-	if session.Tabs[index].Dirty() || session.Tabs[index].Composing() {
-		session.pending = &transition{action: CloseTab, index: index, approved: make(map[*Document]confirmationApproval)}
-		return false
-	}
-	if doc := session.Tabs[0]; len(session.Tabs) == 1 && doc.Path == "" && doc.Kind == workspace.MarkdownKind && doc.Text() == "" {
-		return true
-	}
-	session.close(index)
-	return true
-}
-
-func (session *Session) close(index int) {
-	session.Tabs = slices.Delete(session.Tabs, index, index+1)
-	if session.Active >= len(session.Tabs) {
-		session.Active = len(session.Tabs) - 1
-	} else if session.Active > index {
-		session.Active--
-	}
-	if len(session.Tabs) == 0 {
-		session.NewDocument()
-	}
-}
-
-func (session *Session) RequestWorkspace(root string) (bool, error) {
-	if session.pending != nil {
-		return false, errors.New("another transition is pending")
-	}
-	root, err := filepath.Abs(root)
-	if err != nil {
-		return false, err
-	}
-	root, err = filepath.EvalSymlinks(root)
-	if err != nil {
-		return false, err
-	}
-	nodes, err := workspace.Scan(root)
-	if err != nil {
-		return false, err
-	}
-	if root == session.Root {
-		session.Nodes = nodes
-		return true, nil
-	}
-	transition := &transition{action: SwitchWorkspace, root: root, nodes: nodes, approved: make(map[*Document]confirmationApproval)}
-	session.pending = transition
-	if session.Pending() != nil {
-		return false, nil
-	}
-	session.apply()
-	return true, nil
-}
-
-func (session *Session) CloseWorkspace() (bool, error) {
-	if session.pending != nil {
-		return false, errors.New("another transition is pending")
-	}
-	if session.Root == "" && len(session.Nodes) == 0 {
-		return false, nil
-	}
-	session.Root = ""
-	session.Nodes = nil
-	return true, nil
-}
-
-func (session *Session) RequestQuit() bool {
-	return session.RequestQuitWithPending(nil)
-}
-
-func (session *Session) RequestQuitWithPending(projectedComposition func(*Document) bool) bool {
-	if session.pending != nil {
-		return false
-	}
-	next := &transition{action: Quit, approved: make(map[*Document]confirmationApproval), projectedComposition: projectedComposition}
-	if projectedComposition != nil {
-		next.pendingCompositions = make(map[*Document]bool)
-		for _, document := range session.Tabs {
-			if projectedComposition(document) {
-				next.pendingCompositions[document] = true
-			}
-		}
-	}
-	session.pending = next
-	if session.Pending() != nil {
-		return false
-	}
-	session.pending = nil
-	return true
-}
-
-func (session *Session) Resolve(decision Decision, saveAsPath string) (bool, error) {
-	confirmation := session.Pending()
-	if confirmation == nil {
-		return false, errors.New("no confirmation is pending")
-	}
-	if decision == Cancel {
-		session.pending = nil
-		return false, nil
-	}
-	if decision == Save {
-		index := session.indexOf(confirmation.Document)
-		if err := session.Save(index, saveAsPath); err != nil {
-			return false, err
-		}
-	} else if decision != Discard {
-		return false, errors.New("invalid confirmation choice")
-	}
-	session.pending.approved[confirmation.Document] = confirmationApproval{editor: confirmation.Document.Editor, body: confirmation.Document.Editor.CommittedString()}
-	if session.Pending() != nil {
-		return false, nil
-	}
-	session.apply()
-	return true, nil
-}
-
-func (session *Session) indexOf(document *Document) int {
-	for index, candidate := range session.Tabs {
-		if candidate == document {
-			return index
-		}
-	}
-	return -1
-}
-
-func (session *Session) apply() {
-	transition := session.pending
-	session.pending = nil
-	switch transition.action {
-	case CloseTab:
-		session.close(transition.index)
-	case SwitchWorkspace:
-		session.Root = transition.root
-		session.Nodes = transition.nodes
-		session.Tabs = nil
-		session.nextID = 0
-		session.NewDocument()
-	}
 }

@@ -3,27 +3,17 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"image/png"
-	"io"
-	"os"
 	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
-	"github.com/vivaui/viva/app"
-	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
-	"github.com/vivaui/viva/ui"
-
-	"markstack/internal/editing"
+	"markstack/cmd/markstack/editoradapter"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editorcore"
-	"markstack/internal/imagecodec"
 	"markstack/internal/imagehost"
-	mdcommand "markstack/internal/markdownedit/command"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -52,14 +42,14 @@ type pendingImagePaste struct {
 	scan              panelScan[string]
 }
 
-func (state *model) onMarkdownSourceTextEvent(event app.TextEvent) (app.TextState, error) {
+func (state *model) onMarkdownSourceTextEvent(event vivaapp.TextEvent) (vivaapp.TextState, error) {
 	current := state.session.Current()
 	if current == nil {
-		return app.TextState{}, nil
+		return vivaapp.TextState{}, nil
 	}
 	current.Editor.EnableTentativeComposition()
 	before := current.Editor.CommittedString()
-	historyTraversal := event.Kind == app.TextCommandEvent && (event.Command == app.TextUndo || event.Command == app.TextRedo)
+	historyTraversal := event.Kind == vivaapp.TextCommandEvent && (event.Command == vivaapp.TextUndo || event.Command == vivaapp.TextRedo)
 	defer func() {
 		if err := current.SyncEncoding(); err != nil {
 			state.noteEncodingSaveFailure(current, err)
@@ -70,12 +60,12 @@ func (state *model) onMarkdownSourceTextEvent(event app.TextEvent) (app.TextStat
 			state.selection = renderedSelection{}
 		}
 	}()
-	if event.Kind == app.TextCommandEvent && (event.Command == app.TextMoveWordRight || event.Command == app.TextMoveLineEnd) && state.aiCtrl().ghostSuggestionValid() {
+	if event.Kind == vivaapp.TextCommandEvent && (event.Command == vivaapp.TextMoveWordRight || event.Command == vivaapp.TextMoveLineEnd) && state.aiCtrl().ghostSuggestionValid() {
 		if state.aiCtrl().acceptAIGhost(true) {
-			return app.TextStateOf(current.Editor), nil
+			return vivaapp.TextStateOf(editoradapter.Native(current.Editor)), nil
 		}
 	}
-	if event.Kind == app.TextPasteNoText {
+	if event.Kind == vivaapp.TextPasteNoText {
 		selection := current.Editor.Selection()
 		value := current.Text()
 		start := byteOffsetOfRune(value, selection.Start)
@@ -86,15 +76,15 @@ func (state *model) onMarkdownSourceTextEvent(event app.TextEvent) (app.TextStat
 			state.message = ""
 		}
 		state.invalidator.Invalidate()
-		result := app.TextStateOf(current.Editor)
+		result := vivaapp.TextStateOf(editoradapter.Native(current.Editor))
 		result.Redraw = true
 		return result, nil
 	}
-	if historyTraversal && !current.Composing() && len(state.media.imageRenames[current.ID]) > 0 {
-		state.stepMarkdownEdit(current, event.Command == app.TextUndo)
-		return app.TextStateOf(current.Editor), nil
+	if historyTraversal && !current.Composing() && len(state.media.renames.Renames[current.ID]) > 0 {
+		state.stepMarkdownEdit(current, event.Command == vivaapp.TextUndo)
+		return vivaapp.TextStateOf(editoradapter.Native(current.Editor)), nil
 	}
-	if event.Kind == app.TextInsert && len(event.Text) == 1 && !event.HasReplacement && state.preferences.SmartPunctuation && !current.Composing() {
+	if event.Kind == vivaapp.TextInsert && len(event.Text) == 1 && !event.HasReplacement && state.preferences.SmartPunctuation && !current.Composing() {
 		sel := current.Editor.Selection()
 		if sel.Start == sel.End {
 			caretByte := current.Editor.ByteOffset(sel.Start)
@@ -102,7 +92,7 @@ func (state *model) onMarkdownSourceTextEvent(event app.TextEvent) (app.TextStat
 			for lineStart > 0 && before[lineStart-1] != '\n' && before[lineStart-1] != '\r' {
 				lineStart--
 			}
-			if !smartPunctBlockedInSource(before, lineStart, caretByte) {
+			if !editorcore.SmartPunctBlockedInSource(before, lineStart, caretByte) {
 				res := editorcore.TransformSmartPunct(before[lineStart:caretByte], event.Text, state.chineseUI())
 				if res.Matched {
 					delRunes := utf8.RuneCountInString(before[caretByte-res.DeleteBeforeBytes : caretByte])
@@ -112,351 +102,24 @@ func (state *model) onMarkdownSourceTextEvent(event app.TextEvent) (app.TextStat
 						current.Editor.Insert(res.Insert)
 					}
 					state.checkWikiLinkTrigger()
-					return app.TextStateOf(current.Editor), nil
+					return vivaapp.TextStateOf(editoradapter.Native(current.Editor)), nil
 				}
 			}
 		}
 	}
-	if !current.Composing() && event.Kind == app.TextCommandEvent && (event.Command == app.TextInsertNewline || event.Command == app.TextInsertLineBreak) {
+	if !current.Composing() && event.Kind == vivaapp.TextCommandEvent && (event.Command == vivaapp.TextInsertNewline || event.Command == vivaapp.TextInsertLineBreak) {
 		current.Editor.Insert(current.Newline())
 		state.checkWikiLinkTrigger()
 		state.aiCtrl().onEditorTypingForGhost()
-		return app.TextStateOf(current.Editor), nil
+		return vivaapp.TextStateOf(editoradapter.Native(current.Editor)), nil
 	}
-	if (event.Kind == app.TextPaste || event.Kind == app.TextInsert) && strings.ContainsAny(event.Text, "\r\n") {
-		event.Text = normalizeMarkdownNewlines(event.Text, current.Newline())
+	if (event.Kind == vivaapp.TextPaste || event.Kind == vivaapp.TextInsert) && strings.ContainsAny(event.Text, "\r\n") {
+		event.Text = editorcore.NormalizeMarkdownNewlines(event.Text, current.Newline())
 	}
-	event.Apply(current.Editor)
+	event.Apply(editoradapter.Native(current.Editor))
 	state.checkWikiLinkTrigger()
 	state.aiCtrl().onEditorTypingForGhost()
-	return app.TextStateOf(current.Editor), nil
-}
-
-const (
-	maxDropImageBytes  = imagecodec.MaxBytes
-	maxDropImageDim    = 8192
-	maxDropImagePixels = 24 << 20
-)
-
-func isSupportedDropImage(path string) bool {
-	switch strings.ToLower(filepath.Ext(path)) {
-	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg":
-		return true
-	default:
-		return false
-	}
-}
-
-func sanitizeMarkdownImageAlt(path string) string {
-	base := strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
-	clean := strings.Map(func(r rune) rune {
-		switch r {
-		case '\r', '\n', '[', ']', '(', ')', 0:
-			return -1
-		default:
-			return r
-		}
-	}, base)
-	clean = strings.TrimSpace(clean)
-	if clean == "" {
-		return "图片"
-	}
-	return clean
-}
-
-func readMarkdownImageFile(path string) ([]byte, string, error) {
-	data, alt, _, err := readMarkdownImageAsset(path)
-	return data, alt, err
-}
-
-func readMarkdownImageAsset(path string) ([]byte, string, string, error) {
-	info, err := os.Lstat(path)
-	if err != nil {
-		return nil, "", "", err
-	}
-	if info.Mode()&os.ModeSymlink != 0 {
-		return nil, "", "", workspace.ErrOutsideWorkspace
-	}
-	if !info.Mode().IsRegular() || info.Size() > maxDropImageBytes {
-		return nil, "", "", workspace.ErrAssetTooLarge
-	}
-	file, err := os.Open(path)
-	if err != nil {
-		return nil, "", "", err
-	}
-	defer file.Close()
-	opened, err := file.Stat()
-	if err != nil || !os.SameFile(info, opened) {
-		return nil, "", "", workspace.ErrOutsideWorkspace
-	}
-	data, err := io.ReadAll(io.LimitReader(file, maxDropImageBytes+1))
-	if err != nil {
-		return nil, "", "", err
-	}
-	if len(data) > maxDropImageBytes {
-		return nil, "", "", workspace.ErrAssetTooLarge
-	}
-	alt := sanitizeMarkdownImageAlt(path)
-	_, format, err := imagecodec.Decode(data)
-	if err != nil {
-		return nil, "", "", err
-	}
-	switch format {
-	case "png":
-		return data, alt, ".png", nil
-	case "jpeg":
-		return data, alt, ".jpg", nil
-	case "gif":
-		return data, alt, ".gif", nil
-	case "webp", "svg":
-		return data, alt, "." + format, nil
-	}
-	return nil, "", "", errors.New("unsupported image format")
-}
-
-func validImageDimensions(w, h int) bool {
-	return w > 0 && h > 0 && w <= maxDropImageDim && h <= maxDropImageDim && w <= maxDropImagePixels/h
-}
-
-func imageMimeForExt(ext string) string {
-	switch strings.ToLower(ext) {
-	case ".jpg", ".jpeg":
-		return "image/jpeg"
-	case ".gif":
-		return "image/gif"
-	case ".webp":
-		return "image/webp"
-	case ".svg":
-		return "image/svg+xml"
-	default:
-		return "image/png"
-	}
-}
-
-func localImageAssetPath(data []byte, ext string) string {
-	ext = strings.ToLower(ext)
-	if ext == "" || ext == ".png" {
-		return workspace.PNGAssetPath(data)
-	}
-	if ext == ".jpeg" {
-		ext = ".jpg"
-	}
-	digest := sha256.Sum256(data)
-	return "assets/" + hex.EncodeToString(digest[:]) + ext
-}
-
-func writeLocalImageAsset(documentPath, savedLocation string, data []byte, ext string) (string, error) {
-	if len(data) > maxDropImageBytes {
-		return "", workspace.ErrAssetTooLarge
-	}
-	ext = strings.ToLower(ext)
-	if ext == "" || ext == ".png" {
-		cfg, err := png.DecodeConfig(bytes.NewReader(data))
-		if err != nil {
-			return "", err
-		}
-		if !validImageDimensions(cfg.Width, cfg.Height) {
-			return "", workspace.ErrAssetTooLarge
-		}
-		if cfg.Width <= 4096 && cfg.Height <= 4096 && cfg.Width <= (8<<20)/cfg.Height {
-			return workspace.WritePNGAsset(documentPath, savedLocation, data)
-		}
-		if _, err := png.Decode(bytes.NewReader(data)); err != nil {
-			return "", err
-		}
-		ext = ".png"
-	}
-	if ext == ".jpeg" {
-		ext = ".jpg"
-	}
-	location, err := workspace.CanonicalLocation(documentPath)
-	if err != nil || savedLocation == "" || location != savedLocation {
-		return "", workspace.ErrOutsideWorkspace
-	}
-	docInfo, err := os.Lstat(documentPath)
-	if err != nil || !docInfo.Mode().IsRegular() {
-		return "", workspace.ErrOutsideWorkspace
-	}
-	dir := filepath.Dir(savedLocation)
-	dirInfo, err := os.Lstat(dir)
-	if err != nil || !dirInfo.IsDir() || dirInfo.Mode()&os.ModeSymlink != 0 {
-		return "", workspace.ErrOutsideWorkspace
-	}
-	root, err := os.OpenRoot(dir)
-	if err != nil {
-		return "", workspace.ErrOutsideWorkspace
-	}
-	defer root.Close()
-	opened, err := root.Open(".")
-	if err != nil {
-		return "", workspace.ErrOutsideWorkspace
-	}
-	openedInfo, err := opened.Stat()
-	opened.Close()
-	if err != nil || !os.SameFile(dirInfo, openedInfo) {
-		return "", workspace.ErrOutsideWorkspace
-	}
-	curInfo, err := root.Lstat(filepath.Base(documentPath))
-	if err != nil || !os.SameFile(docInfo, curInfo) {
-		return "", workspace.ErrOutsideWorkspace
-	}
-	if err := root.Mkdir("assets", 0755); err != nil && !errors.Is(err, os.ErrExist) {
-		return "", err
-	}
-	assetsInfo, err := root.Lstat("assets")
-	if err != nil || !assetsInfo.IsDir() || assetsInfo.Mode()&os.ModeSymlink != 0 {
-		return "", workspace.ErrOutsideWorkspace
-	}
-	assets, err := root.OpenRoot("assets")
-	if err != nil {
-		return "", workspace.ErrOutsideWorkspace
-	}
-	defer assets.Close()
-	opened, err = assets.Open(".")
-	if err != nil {
-		return "", workspace.ErrOutsideWorkspace
-	}
-	openedInfo, err = opened.Stat()
-	opened.Close()
-	if err != nil || !os.SameFile(assetsInfo, openedInfo) {
-		return "", workspace.ErrOutsideWorkspace
-	}
-	relative := localImageAssetPath(data, ext)
-	name := strings.TrimPrefix(relative, "assets/")
-	file, err := assets.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0644)
-	if err != nil {
-		if existingInfo, statErr := assets.Lstat(name); errors.Is(err, os.ErrExist) || statErr == nil {
-			if statErr != nil || !existingInfo.Mode().IsRegular() {
-				return "", workspace.ErrOutsideWorkspace
-			}
-			if existingInfo.Size() != int64(len(data)) {
-				return "", workspace.ErrAssetContentConflict
-			}
-			existing, readErr := assets.ReadFile(name)
-			if readErr != nil {
-				return "", workspace.ErrOutsideWorkspace
-			}
-			if !bytes.Equal(existing, data) {
-				return "", workspace.ErrAssetContentConflict
-			}
-			return relative, nil
-		}
-		return "", err
-	}
-	if _, err := file.Write(data); err != nil {
-		file.Close()
-		_ = assets.Remove(name)
-		return "", err
-	}
-	if err := file.Sync(); err != nil {
-		file.Close()
-		_ = assets.Remove(name)
-		return "", err
-	}
-	if err := file.Close(); err != nil {
-		_ = assets.Remove(name)
-		return "", err
-	}
-	return relative, nil
-}
-
-func normalizeMarkdownNewlines(value, newline string) string {
-	normalized := strings.ReplaceAll(value, "\r\n", "\n")
-	normalized = strings.ReplaceAll(normalized, "\r", "\n")
-	if newline != "" && newline != "\n" {
-		normalized = strings.ReplaceAll(normalized, "\n", newline)
-	}
-	return normalized
-}
-
-func smartPunctBlockedInSource(source string, lineStart, caretByte int) bool {
-	if lineStart < 0 || caretByte < lineStart || caretByte > len(source) {
-		return false
-	}
-	// Frontmatter guard (YAML --- / TOML +++ at byte 0).
-	if strings.HasPrefix(source, "---\n") || strings.HasPrefix(source, "---\r\n") ||
-		strings.HasPrefix(source, "+++\n") || strings.HasPrefix(source, "+++\r\n") {
-		delim := source[:3]
-		pos := strings.IndexByte(source, '\n') + 1
-		closed := false
-		for pos <= len(source) {
-			nl := strings.IndexByte(source[pos:], '\n')
-			var lineEnd, nextPos int
-			if nl < 0 {
-				lineEnd, nextPos = len(source), len(source)+1
-			} else {
-				lineEnd, nextPos = pos+nl, pos+nl+1
-			}
-			line := strings.TrimRight(source[pos:lineEnd], "\r \t")
-			if line == delim || (delim == "---" && line == "...") {
-				if caretByte <= lineEnd {
-					return true
-				}
-				closed = true
-				break
-			}
-			pos = nextPos
-		}
-		if !closed {
-			return true
-		}
-	}
-	// Fenced code block guard up to current line.
-	var fenceChar byte
-	fenceLen := 0
-	for pos := 0; pos < lineStart; {
-		nl := strings.IndexByte(source[pos:lineStart], '\n')
-		var lineEnd int
-		if nl < 0 {
-			lineEnd = lineStart
-		} else {
-			lineEnd = pos + nl
-		}
-		line := strings.TrimRight(source[pos:lineEnd], "\r")
-		if ch, n, rest := parseFenceRun(line); n >= 3 {
-			if fenceLen == 0 {
-				if ch == '`' && strings.ContainsRune(rest, '`') {
-					// Not a valid backtick fence opener per CommonMark.
-				} else {
-					fenceChar, fenceLen = ch, n
-				}
-			} else if ch == fenceChar && n >= fenceLen && strings.Trim(rest, " \t") == "" {
-				fenceChar, fenceLen = 0, 0
-			}
-		}
-		if nl < 0 {
-			break
-		}
-		pos = lineEnd + 1
-	}
-	if fenceLen > 0 {
-		return true
-	}
-	lineBefore := source[lineStart:caretByte]
-	if _, n, _ := parseFenceRun(lineBefore); n >= 3 {
-		return true
-	}
-	return smartPunctBlockedInLine(lineBefore)
-}
-
-func parseFenceRun(line string) (byte, int, string) {
-	spaces := 0
-	for spaces < len(line) && spaces < 3 && line[spaces] == ' ' {
-		spaces++
-	}
-	if spaces >= len(line) || (line[spaces] != '`' && line[spaces] != '~') {
-		return 0, 0, ""
-	}
-	ch := line[spaces]
-	i := spaces
-	for i < len(line) && line[i] == ch {
-		i++
-	}
-	return ch, i - spaces, line[i:]
-}
-
-func smartPunctBlockedInLine(lineBefore string) bool {
-	return editorcore.IsSmartPunctBlockedInLine(lineBefore)
+	return vivaapp.TextStateOf(editoradapter.Native(current.Editor)), nil
 }
 
 func (state *model) insertDroppedMarkdownImages(paths []string, x, y float32) error {
@@ -498,7 +161,7 @@ func (state *model) insertDroppedMarkdownImages(paths []string, x, y float32) er
 		start = byteOffsetOfRune(source, selection.Start)
 		end = byteOffsetOfRune(source, selection.End)
 	case state.mode == renderedMode && state.rich.active && !state.rich.block.IsCard():
-		if sel, ok := state.markdownCommandSelection(app.TextEvent{}); ok {
+		if sel, ok := state.markdownCommandSelection(vivaapp.TextEvent{}); ok {
 			start, end = sel.Range()
 			renderedInline = true
 		} else {
@@ -570,7 +233,7 @@ func (state *model) pasteMarkdownClipboardImage(document *session.Document, star
 	if err := state.verifyMarkdownImagePaste(document, start, end); err != nil {
 		return err
 	}
-	image, err := app.ClipboardImagePNG()
+	image, err := vivaapp.ClipboardImagePNG()
 	if err != nil {
 		return err
 	}
@@ -639,7 +302,7 @@ func (state *model) startImagePasteWithName(cfg imagehost.Config, document *sess
 	bitmap := bytes.Clone(image)
 	pending := &pendingImagePaste{
 		localCfg: cfg.Local, autoLocalFallback: cfg.AutoLocalFallback,
-		document: document, editor: document.Editor, path: document.Path,
+		document: document, editor: editoradapter.Native(document.Editor), path: document.Path,
 		rendered: len(rendered) > 0 && rendered[0],
 		source:   document.Text(), start: start, end: end, prefix: prefix, suffix: suffix, image: bitmap,
 		ext: ext, contentType: contentType,
@@ -684,7 +347,7 @@ func (state *model) drainImagePaste() {
 }
 
 func (pending *pendingImagePaste) originalPosition(document *session.Document) bool {
-	return document != nil && document == pending.document && document.Editor == pending.editor && document.Path == pending.path && document.Editor.CommittedString() == pending.source
+	return document != nil && document == pending.document && editoradapter.Native(document.Editor) == pending.editor && document.Path == pending.path && document.Editor.CommittedString() == pending.source
 }
 
 func (state *model) applyImagePaste() {
@@ -737,130 +400,4 @@ func (state *model) applyImagePaste() {
 		state.focusRequest = sourceID
 	}
 	state.invalidator.Invalidate()
-}
-
-func (state *imageHostState) clearImagePaste() {
-	if state.batch != nil {
-		state.batch.stop()
-		state.batch = nil
-	}
-	if pending := state.paste; pending != nil {
-		pending.scan.stop()
-		state.paste = nil
-	}
-}
-
-func (state *model) paintImagePasteBanner(canvas *gfx.Canvas, theme ui.Theme, palette colors, bounds ui.Rect) ui.Rect {
-	if state.imageHost.batch != nil {
-		return paintImageImportBanner(state, canvas, theme, palette, bounds)
-	}
-	pending := state.imageHost.paste
-	if pending == nil {
-		return bounds
-	}
-	document := state.session.Current()
-	original := pending.originalPosition(document)
-	ready := pending.scan.ready == nil
-	canInsert := document != nil && document.Path != "" && document.Kind == workspace.MarkdownKind && !document.ReadOnly() &&
-		(original || state.mode == editMode || state.mode == splitMode) && state.pendingCompositionFocus().IsZero()
-	local := state.local
-	action := local("保存到本地", "Save Locally")
-	if pending.remoteURL != "" {
-		action = local("插入已上传图片", "Insert Uploaded Image")
-	}
-	if !original {
-		if pending.remoteURL == "" {
-			action = local("保存到此处", "Save Locally Here")
-		} else {
-			action = local("插入到此处", "Insert Here")
-		}
-	}
-	label := pending.feedback
-	dismiss := local("放弃", "Discard")
-	if !ready {
-		dismiss = local("取消", "Cancel")
-	} else if !canInsert {
-		label += local(" · 需在已保存的 Markdown 源码中插入", " · Open a saved Markdown source to insert")
-	}
-	bg, line := palette.selected.WithAlpha(0.55), palette.accent.WithAlpha(0.22)
-	if ready && pending.remoteURL == "" {
-		bg, line = palette.warningBg, palette.warning.WithAlpha(0.28)
-	}
-	height, labelWidth, actionsY := float32(38), bounds.Width-260, bounds.Y+5
-	if bounds.Width < 580 && ready {
-		height, labelWidth, actionsY = 68, bounds.Width-28, bounds.Y+33
-	} else if !ready {
-		labelWidth = bounds.Width - 100
-	}
-	canvas.Fill(ui.Rect{X: bounds.X, Y: bounds.Y, Width: bounds.Width, Height: height}, bg)
-	canvas.Fill(ui.Rect{X: bounds.X, Y: bounds.Y + height - 1, Width: bounds.Width, Height: 1}, line)
-	view := settingsView{state: state, canvas: canvas, theme: theme, palette: palette}
-	view.label(label, ui.Rect{X: bounds.X + 14, Y: bounds.Y + 4, Width: labelWidth, Height: 28}, 12, gfx.WeightMedium, palette.ink)
-	dismissBounds := ui.Rect{X: bounds.X + bounds.Width - 82, Y: actionsY, Width: 70, Height: 28}
-	if ready {
-		paintStyledButton(canvas, imagePasteActionID, action, "", gfx.Icon{}, ui.Rect{X: dismissBounds.X - 160, Y: actionsY, Width: 152, Height: 28}, btnPrimary, false, !canInsert, palette, state.applyImagePaste)
-	}
-	paintStyledButton(canvas, imagePasteDiscardID, dismiss, "", gfx.Icon{}, dismissBounds, btnSecondary, false, false, palette, state.imageHost.clearImagePaste)
-	bounds.Y += height
-	bounds.Height = max(0, bounds.Height-height)
-	return bounds
-}
-
-func pasteLocalMarkdownImageWithExt(document *session.Document, start, end int, image []byte, ext string, rendered bool) error {
-	if ext == "" || ext == ".png" {
-		return pasteLocalMarkdownImage(document, start, end, image, rendered)
-	}
-	source := document.Text()
-	markup := "![图片](" + localImageAssetPath(image, ext) + ")"
-	candidate := markdownImageCommand(document, start, end, markup, rendered)
-	if candidate.Err != nil {
-		return candidate.Err
-	}
-	if !document.FitsSavedSize(len(source) - (end - start) + len(markup)) {
-		return fmt.Errorf("插入图片后文档超过 %d MiB", workspace.MaxDocumentSize>>20)
-	}
-	if err := writeClipboardImageAsset(document, image, ext); err != nil {
-		return err
-	}
-	if err := document.VerifyDisk(); err != nil {
-		return err
-	}
-	return applyMarkdownImageCommand(document, start, end, candidate)
-}
-
-func writeClipboardImageAsset(document *session.Document, image []byte, ext string) error {
-	_, err := writeLocalImageAsset(document.Path, document.SavedLocation(), image, ext)
-	if errors.Is(err, workspace.ErrAssetContentConflict) {
-		return errors.New("同名图片文件已存在，内容不同")
-	}
-	return err
-}
-
-func writeClipboardPNGAsset(document *session.Document, image []byte) error {
-	return writeClipboardImageAsset(document, image, ".png")
-}
-
-// Rendered image insertion uses the same paired-marker repairs as text paste.
-// Source/split insertion retains its literal source-range contract.
-func markdownImageCommand(d *session.Document, start, end int, markup string, rendered bool) mdcommand.Result {
-	before := editing.TextSelection(start, end)
-	if rendered {
-		return mdcommand.InsertMarkdown([]byte(d.Text()), before, markup, d.Newline())
-	}
-	return mdcommand.Result{Patches: []mdcommand.Patch{{Start: start, End: end, Text: markup}}, Sel: editing.TextSelection(start+len(markup), start+len(markup))}
-}
-func applyMarkdownImageCommand(d *session.Document, start, end int, r mdcommand.Result) error {
-	if r.Err != nil {
-		return r.Err
-	}
-	source := d.Text()
-	next := mdcommand.Apply([]byte(source), r.Patches)
-	if !d.FitsSavedSize(len(next)) {
-		return fmt.Errorf("插入图片后文档超过 %d MiB", workspace.MaxDocumentSize>>20)
-	}
-	patches := make([]session.Patch, len(r.Patches))
-	for i, p := range r.Patches {
-		patches[i] = session.Patch{Start: p.Start, End: p.End, Text: p.Text}
-	}
-	return d.ApplyPatches(patches, sourceRuneRange(source, editing.TextSelection(start, end)), sourceRuneRange(string(next), r.Sel))
 }

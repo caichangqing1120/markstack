@@ -1,6 +1,7 @@
 package main
 
 import (
+	"markstack/internal/typolint"
 	"os"
 	"path/filepath"
 	"strings"
@@ -116,7 +117,7 @@ func TestH49TypoLintPanguDefaultOffWorkspaceTermsAndQuotes(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(outsideTarget, wsDict); err == nil {
-		if _, _, err := readWorkspaceWritingDictionary(wsRoot); err == nil {
+		if _, _, err := typolint.ReadWorkspaceDictionary(wsRoot); err == nil {
 			t.Fatal("expected symlink .markstack/writing-terms.md to be rejected")
 		}
 	}

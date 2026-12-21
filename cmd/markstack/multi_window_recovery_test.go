@@ -21,6 +21,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
 
+	"markstack/cmd/markstack/editoradapter"
 	"markstack/internal/session"
 )
 
@@ -41,7 +42,7 @@ func TestDetachedWindowsRecoverNamedAndNestedUntitledDrafts(t *testing.T) {
 	primary.session.Current().Replace("primary\r\n")
 	named.Replace("child\r\n")
 	nested.session.Current().Replace("nested untitled")
-	(app.TextEvent{Kind: app.TextSetMarked, Text: "ni", MarkedSelection: app.TextRange{End: 2}}).Apply(nested.session.Current().Editor)
+	(app.TextEvent{Kind: app.TextSetMarked, Text: "ni", MarkedSelection: app.TextRange{End: 2}}).Apply(editoradapter.Native(nested.session.Current().Editor))
 
 	for _, state := range []*model{primary, child} {
 		if err := state.flushRecovery(); err != nil {

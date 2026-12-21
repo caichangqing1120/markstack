@@ -3,22 +3,22 @@ package main
 import (
 	"strings"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/workspace"
 )
 
 func (state *model) onRenderedDocumentHistoryShortcut(event gfx.KeyEvent) gfx.EventResult {
 	primary := primaryModifier()
-	command := app.TextUndo
+	command := vivaapp.TextUndo
 	switch strings.ToLower(event.Text) {
 	case "z":
 		if event.Modifiers == primary|gfx.ModifierShift {
-			command = app.TextRedo
+			command = vivaapp.TextRedo
 		} else if event.Modifiers != primary {
 			return gfx.EventResult{}
 		}
@@ -26,7 +26,7 @@ func (state *model) onRenderedDocumentHistoryShortcut(event gfx.KeyEvent) gfx.Ev
 		if event.Modifiers != primary {
 			return gfx.EventResult{}
 		}
-		command = app.TextRedo
+		command = vivaapp.TextRedo
 	default:
 		return gfx.EventResult{}
 	}
@@ -43,7 +43,7 @@ func (state *model) onRenderedDocumentHistoryShortcut(event gfx.KeyEvent) gfx.Ev
 	}
 	if state.mode == readMode {
 		before := current.Text()
-		if command == app.TextUndo {
+		if command == vivaapp.TextUndo {
 			if state.stepMarkdownEdit(current, true) {
 				state.rich.syncInactiveViewSource(current, before)
 			}
@@ -59,7 +59,7 @@ func (state *model) onRenderedDocumentHistoryShortcut(event gfx.KeyEvent) gfx.Ev
 	state.syncRendered(current)
 	state.syncCodeBlock(current)
 	syncTableCell(state, current)
-	eventCommand := app.TextEvent{Kind: app.TextCommandEvent, Command: command}
+	eventCommand := vivaapp.TextEvent{Kind: vivaapp.TextCommandEvent, Command: command}
 	var err error
 	switch {
 	case state.rich.active && state.rich.input != nil && state.rich.documentID == current.ID:
@@ -71,7 +71,7 @@ func (state *model) onRenderedDocumentHistoryShortcut(event gfx.KeyEvent) gfx.Ev
 	case state.rich.input != nil || state.table.input != nil || state.codeBlock.input != nil:
 		return gfx.EventResult{}
 	default:
-		if command == app.TextUndo && !current.Editor.CanUndo() || command == app.TextRedo && !current.Editor.CanRedo() {
+		if command == vivaapp.TextUndo && !current.Editor.CanUndo() || command == vivaapp.TextRedo && !current.Editor.CanRedo() {
 			return gfx.EventResult{Handled: true}
 		}
 		state.deactivateRenderedView(current)

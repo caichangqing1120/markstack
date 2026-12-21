@@ -31,23 +31,22 @@ func shortcutLabel(key string) string {
 	return "Ctrl+" + key
 }
 
-func (state *model) usesSourceFont() bool {
-	current := state.session.Current()
-	return state.mode == editMode || current != nil && (current.ReadOnly() || current.Kind == workspace.CodeKind || current.Kind == workspace.PlainKind)
+func usesSourceFont(mode viewMode, current *session.Document, preferences session.Preferences) bool {
+	return mode == editMode || current != nil && (current.ReadOnly() || current.Kind == workspace.CodeKind || current.Kind == workspace.PlainKind)
 }
 
-func (state *model) activeFontSize() int {
-	if state.usesSourceFont() {
-		return state.preferences.SourceSize
+func activeFontSize(mode viewMode, current *session.Document, preferences session.Preferences) int {
+	if usesSourceFont(mode, current, preferences) {
+		return preferences.SourceSize
 	}
-	return state.preferences.ReadingSize
+	return preferences.ReadingSize
 }
 
 func (state *model) zoomFont(delta int) {
 	if !state.pendingCompositionFocus().IsZero() {
 		return
 	}
-	current := state.activeFontSize()
+	current := activeFontSize(state.mode, state.session.Current(), state.preferences)
 	size := session.DefaultFontSize
 	if delta != 0 {
 		size = min(session.MaxFontSize, max(session.MinFontSize, current+delta))
@@ -57,7 +56,7 @@ func (state *model) zoomFont(delta int) {
 	}
 	next := state.preferences
 	message := state.local("正文字号 %dpx", "Editor & reading size %dpx")
-	if state.usesSourceFont() {
+	if usesSourceFont(state.mode, state.session.Current(), state.preferences) {
 		next.SourceSize = size
 		message = state.local("源码字号 %dpx", "Source text size %dpx")
 	} else {
@@ -68,13 +67,6 @@ func (state *model) zoomFont(delta int) {
 		message = fmt.Sprintf(message, size)
 		state.showToast(message, message)
 	}
-}
-
-func (chrome *chromePopoverState) fontWheelNow() time.Time {
-	if chrome.fontWheelClock != nil {
-		return chrome.fontWheelClock()
-	}
-	return time.Now()
 }
 
 func (state *model) zoomInterface(delta int) {
@@ -99,44 +91,26 @@ func (state *model) zoomInterface(delta int) {
 	}
 }
 
-func (state *model) scrollFontZoom(event gfx.ScrollEvent) gfx.EventResult {
+func (chrome *chromePopoverState) scrollFontZoom(state *model, event gfx.ScrollEvent) gfx.EventResult {
 	result := gfx.EventResult{Handled: true, Repaint: true}
 	uiZoom := event.Modifiers == primaryModifier()|gfx.ModifierAlt
-	if state.chrome.fontWheelUI != uiZoom {
-		state.chrome.fontWheelUI = uiZoom
-		state.chrome.fontWheelDelta = 0
-		state.chrome.fontWheelStep = time.Time{}
-	}
-	if !state.pendingCompositionFocus().IsZero() {
-		state.chrome.fontWheelDelta = 0
-		return result
-	}
+	blocked := !state.pendingCompositionFocus().IsZero()
 	if event.DeltaY == 0 || event.Phase == gfx.ScrollPhaseMomentum || event.Phase == gfx.ScrollPhaseEnd {
+		if chrome.view.FontWheelUI != uiZoom {
+			chrome.view.FontWheelUI = uiZoom
+			chrome.view.FontWheelDelta = 0
+			chrome.view.FontWheelStep = time.Time{}
+		}
+		if blocked {
+			chrome.view.FontWheelDelta = 0
+		}
 		return result
 	}
-	if event.Precise {
-		const threshold = 36
-		now := state.chrome.fontWheelNow()
-		if now.Sub(state.chrome.fontWheelLast) > 250*time.Millisecond || state.chrome.fontWheelDelta*event.DeltaY < 0 {
-			state.chrome.fontWheelDelta = 0
-		}
-		state.chrome.fontWheelLast = now
-		state.chrome.fontWheelDelta += event.DeltaY
-		if state.chrome.fontWheelDelta > -threshold && state.chrome.fontWheelDelta < threshold {
-			return result
-		}
-		state.chrome.fontWheelDelta = 0
-		if now.Sub(state.chrome.fontWheelStep) < 120*time.Millisecond {
-			return result
-		}
-		state.chrome.fontWheelStep = now
+	step := chrome.view.StepZoomWheel(uiZoom, event.DeltaY, event.Precise, blocked, nil)
+	if step == 0 {
+		return result
 	}
-	state.chrome.fontWheelDelta = 0
-	state.stopPreviewGlide()
-	step := 1
-	if event.DeltaY > 0 {
-		step = -1
-	}
+	state.viewport.Stop()
 	if uiZoom {
 		state.zoomInterface(step)
 	} else {

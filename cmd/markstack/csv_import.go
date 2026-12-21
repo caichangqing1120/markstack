@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/markdown"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/markdownedit"
 	"markstack/internal/session"
@@ -202,8 +202,8 @@ func (state *model) importCSVFromPicker() {
 	if !state.labEnabled(labCSVGrid) {
 		return
 	}
-	paths, err := app.OpenFiles(app.OpenFileOptions{Title: state.local("选择 CSV / TSV 表格文件", "Choose CSV / TSV file")})
-	if errors.Is(err, app.ErrCanceled) || len(paths) == 0 {
+	paths, err := vivaapp.OpenFiles(vivaapp.OpenFileOptions{Title: state.local("选择 CSV / TSV 表格文件", "Choose CSV / TSV file")})
+	if errors.Is(err, vivaapp.ErrCanceled) || len(paths) == 0 {
 		return
 	}
 	if err != nil {

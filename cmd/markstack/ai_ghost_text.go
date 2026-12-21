@@ -7,9 +7,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/aiclient"
 	"markstack/internal/workspace"
 )
@@ -356,7 +356,7 @@ func (ctrl aiController) acceptAIGhostPart(mode int) bool {
 		if !ctrl.state.rich.active || ctrl.state.rich.input == nil {
 			return false
 		}
-		if _, err := ctrl.state.onRenderedTextEvent(app.TextEvent{Kind: app.TextInsert, Text: insertText}); err != nil {
+		if _, err := ctrl.state.onRenderedTextEvent(vivaapp.TextEvent{Kind: vivaapp.TextInsert, Text: insertText}); err != nil {
 			return false
 		}
 		if cur := ctrl.state.session.Current(); cur != nil && !ctrl.state.rich.richComposing() {

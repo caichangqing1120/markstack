@@ -260,7 +260,7 @@ func TestSettingsCanCaptureContextualTabAction(t *testing.T) {
 	}
 	action := contextTabAction(t, "code.indent")
 	clickShortcutBinding(t, state, driver, action)
-	if err := driver.Key(gfx.KeyF5, 0); err != nil || !state.preferences.Shortcuts.Matches(action, gfx.KeyEvent{Key: gfx.KeyF5}) {
+	if err := driver.Key(gfx.KeyF5, 0); err != nil || !state.preferences.Shortcuts.Matches(action, keybindingsEvent(gfx.KeyEvent{Key: gfx.KeyF5})) {
 		t.Fatalf("contextual action was not captured in settings: %v", err)
 	}
 }

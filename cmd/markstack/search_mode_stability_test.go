@@ -286,16 +286,16 @@ func TestSourceOnlySyntaxFindDefersDuringComposition(t *testing.T) {
 	if err := driver.Type("**"); err != nil {
 		t.Fatal(err)
 	}
-	if !state.find.deferred || state.mode != renderedMode || len(state.find.matches) != 0 || state.session.Current().Editor.Selection() != before {
-		t.Fatalf("source-only find did not defer during composition: deferred=%v mode=%v matches=%v", state.find.deferred, state.mode, state.find.matches)
+	if !state.find.engine.Deferred || state.mode != renderedMode || len(state.find.matches) != 0 || state.session.Current().Editor.Selection() != before {
+		t.Fatalf("source-only find did not defer during composition: deferred=%v mode=%v matches=%v", state.find.engine.Deferred, state.mode, state.find.matches)
 	}
 	if _, composing := state.codeBlock.input.Composition(); !composing {
 		t.Fatal("search discarded the composing code editor")
 	}
 	state.codeBlock = codeBlockEditor{}
 	syncDocumentFind(state)
-	if state.find.deferred || state.mode != renderedMode || len(state.find.matches) != 2 || state.sourceLocation == nil || state.message != "" || state.session.Current().Editor.Selection() != before {
-		t.Fatalf("source-only result was not resumed: deferred=%v mode=%v matches=%v message=%q", state.find.deferred, state.mode, state.find.matches, state.message)
+	if state.find.engine.Deferred || state.mode != renderedMode || len(state.find.matches) != 2 || state.sourceLocation == nil || state.message != "" || state.session.Current().Editor.Selection() != before {
+		t.Fatalf("source-only result was not resumed: deferred=%v mode=%v matches=%v message=%q", state.find.engine.Deferred, state.mode, state.find.matches, state.message)
 	}
 }
 

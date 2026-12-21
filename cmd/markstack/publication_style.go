@@ -33,7 +33,7 @@ func (p *publicationPanel) articleStyle(s *model, available float32) articleStyl
 	a.quoteFill, a.quoteBar = hexRGB(0xfafafa), hexRGB(0x76a2b6)
 	a.tableHeader, a.tableStripe = hexRGB(0xf3f5f6), hexRGB(0xffffff)
 	st := articleStyle{appearance: a, width: 840, size: 16, leading: 1.65, family: defaultBodyFontFamily()}
-	if p.options.channel() {
+	if p.options.Channel() {
 		st.width = float32(p.options.Width)
 		st.channel(p.options)
 	} else if t := p.request.html.Theme; t != nil {
@@ -82,7 +82,7 @@ func (p *publicationPanel) articleStyle(s *model, available float32) articleStyl
 		st.top *= scale
 		st.bottom *= scale
 	}
-	if p.options.channel() || p.options.Target == publication.DOCX {
+	if p.options.Channel() || p.options.Target == publication.DOCX {
 		st.size *= max(.65, scale)
 	}
 	st.size = min(48, max(9, st.size))

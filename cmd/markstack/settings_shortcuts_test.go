@@ -90,7 +90,7 @@ func TestSettingsShortcutCapturePersistsAndRejectsConflicts(t *testing.T) {
 	if result := state.onSettingsShortcut(custom); !result.Handled {
 		t.Fatal("shortcut capture was not handled")
 	}
-	if !state.preferences.Shortcuts.Matches(keybindings.FormatBold, custom) || state.preferences.Shortcuts.Matches(keybindings.FormatBold, gfx.KeyEvent{Modifiers: keymap.Primary, Text: "b"}) {
+	if !state.preferences.Shortcuts.Matches(keybindings.FormatBold, keybindingsEvent(custom)) || state.preferences.Shortcuts.Matches(keybindings.FormatBold, keybindingsEvent(gfx.KeyEvent{Modifiers: keymap.Primary, Text: "b"})) {
 		t.Fatal("captured shortcut did not replace its default")
 	}
 	loaded, err := store.Load()
@@ -123,7 +123,7 @@ func TestSettingsCapturesTwoBareFunctionKeysAcrossSaves(t *testing.T) {
 	if err := driver.Key(gfx.KeyF2, 0); err != nil {
 		t.Fatal(err)
 	}
-	if state.settingsError != "" || !state.preferences.Shortcuts.Matches(keybindings.PaletteFiles, gfx.KeyEvent{Key: gfx.KeyF2}) {
+	if state.settingsError != "" || !state.preferences.Shortcuts.Matches(keybindings.PaletteFiles, keybindingsEvent(gfx.KeyEvent{Key: gfx.KeyF2})) {
 		t.Fatalf("first function key did not save: settingsError=%q", state.settingsError)
 	}
 	clickShortcutBinding(t, state, driver, keybindings.PaletteCommands)
@@ -132,8 +132,8 @@ func TestSettingsCapturesTwoBareFunctionKeysAcrossSaves(t *testing.T) {
 	}
 	loaded, err := store.Load()
 	if err != nil || loaded != state.preferences || state.settingsError != "" ||
-		!loaded.Shortcuts.Matches(keybindings.PaletteFiles, gfx.KeyEvent{Key: gfx.KeyF2}) ||
-		!loaded.Shortcuts.Matches(keybindings.PaletteCommands, gfx.KeyEvent{Key: gfx.KeyF3}) {
+		!loaded.Shortcuts.Matches(keybindings.PaletteFiles, keybindingsEvent(gfx.KeyEvent{Key: gfx.KeyF2})) ||
+		!loaded.Shortcuts.Matches(keybindings.PaletteCommands, keybindingsEvent(gfx.KeyEvent{Key: gfx.KeyF3})) {
 		t.Fatalf("function key settings did not persist after second capture: %+v, %v, settingsError=%q", loaded.Shortcuts, err, state.settingsError)
 	}
 }

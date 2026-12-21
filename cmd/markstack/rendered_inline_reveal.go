@@ -6,10 +6,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
@@ -263,22 +263,22 @@ func (state *model) refreshInlineReveal() {
 	state.preview.layoutKey = previewLayoutKey{}
 }
 
-func (state *model) onInlineRevealText(event app.TextEvent) (app.TextState, bool) {
+func (state *model) onInlineRevealText(event vivaapp.TextEvent) (vivaapp.TextState, bool) {
 	rich := &state.rich
 	p := rich.revealState.active
 	if p == nil {
-		return app.TextState{}, false
+		return vivaapp.TextState{}, false
 	}
 	current := state.session.Current()
 	if current == nil || current.ReadOnly() || current.ID != rich.documentID || current.Text() != rich.source {
-		return app.TextStateOf(rich.input), true
+		return vivaapp.TextStateOf(rich.input), true
 	}
-	if event.Kind == app.TextCommandEvent && (event.Command == app.TextUndo || event.Command == app.TextRedo) {
+	if event.Kind == vivaapp.TextCommandEvent && (event.Command == vivaapp.TextUndo || event.Command == vivaapp.TextRedo) {
 		if _, composing := rich.input.Composition(); !composing {
 			return state.stepSourceHistory(event.Command, false), true
 		}
 	}
-	if event.Kind == app.TextCommandEvent && event.Command == app.TextInsertNewline {
+	if event.Kind == vivaapp.TextCommandEvent && event.Command == vivaapp.TextInsertNewline {
 		if _, composing := rich.input.Composition(); !composing {
 			sel := p.selection(rich.input)
 			applyMarkdownCommandWithSelection(state, sel, command.Split([]byte(rich.source), sel, state.session.Current().Newline()), false)
@@ -288,7 +288,7 @@ func (state *model) onInlineRevealText(event app.TextEvent) (app.TextState, bool
 	}
 	// Composition edits live only in this native display editor. Keep p fixed from
 	// SetMarked through cancellation/commit, including empty marked strings.
-	if event.Kind == app.TextSetMarked {
+	if event.Kind == vivaapp.TextSetMarked {
 		if _, composing := rich.input.Composition(); !composing {
 			rich.revealState.composition = p.selection(rich.input)
 			if event.HasReplacement {
@@ -304,7 +304,7 @@ func (state *model) onInlineRevealText(event app.TextEvent) (app.TextState, bool
 	}
 	event.Apply(rich.input)
 	if _, composing := rich.input.Composition(); composing {
-		return app.TextStateOf(rich.input), true
+		return vivaapp.TextStateOf(rich.input), true
 	}
 	value := rich.input.String()
 	if value != p.value {

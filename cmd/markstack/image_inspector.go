@@ -4,11 +4,11 @@ import (
 	"path"
 	"strconv"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/icons"
 	"markstack/internal/markdownmedia"
@@ -38,14 +38,14 @@ type imageInspectorState struct {
 	zoom        float32
 	fitZoom     float32
 	deviceScale float32
-	pan         ui.Point
+	offset      ui.Point
 	bounds      ui.Rect
 	geometry    components.ImageViewGeometry
 	dragging    bool
 	lastPoint   ui.Point
 	ref         markdownmedia.ImageReference
 	rename      *text.Editor
-	nameInput   app.TextInput
+	nameInput   vivaapp.TextInput
 	errorText   string
 }
 
@@ -71,13 +71,11 @@ func (state *model) openImageInspectorBitmap(document *session.Document, image m
 	state.invalidator.Invalidate()
 }
 
-func (state *model) closeImageInspector() {
-	state.media.imageInspector = imageInspectorState{}
-	state.invalidator.Invalidate()
+func (inspector *imageInspectorState) close() {
+	*inspector = imageInspectorState{}
 }
 
-func (state *model) changeImageZoom(direction int) {
-	inspector := &state.media.imageInspector
+func (inspector *imageInspectorState) changeZoom(direction int) {
 	if direction > 0 {
 		if inspector.zoom == 0 {
 			inspector.zoom = max(1, inspector.geometry.Scale*inspector.deviceScale*1.25)
@@ -91,18 +89,19 @@ func (state *model) changeImageZoom(direction int) {
 			inspector.zoom = 0
 		}
 	}
-	inspector.pan = ui.Point{}
-	state.invalidator.Invalidate()
+	inspector.offset = ui.Point{}
 }
 
 func (state *model) onImageInspectorKey(event gfx.KeyEvent) gfx.EventResult {
+	inspector := &state.media.imageInspector
 	if event.Target == imageNameID && state.media.imageInspector.rename != nil {
 		switch event.Key {
 		case gfx.KeyEnter:
 			state.applyInspectorRename()
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 		case gfx.KeyEscape:
-			state.cancelInspectorRename()
+			state.focusRequest = inspector.cancelRename()
+			state.invalidator.Invalidate()
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: imageRenameID}
 		default:
 			return gfx.EventResult{}
@@ -118,27 +117,30 @@ func (state *model) onImageInspectorKey(event gfx.KeyEvent) gfx.EventResult {
 			return gfx.EventResult{}
 		}
 	case gfx.KeyEscape:
-		state.closeImageInspector()
+		inspector.close()
+		state.invalidator.Invalidate()
 	case gfx.KeyLeft:
-		state.panImage(40, 0)
+		inspector.pan(40, 0)
+		state.invalidator.Invalidate()
 	case gfx.KeyRight:
-		state.panImage(-40, 0)
+		inspector.pan(-40, 0)
+		state.invalidator.Invalidate()
 	case gfx.KeyUp:
-		state.panImage(0, 40)
+		inspector.pan(0, 40)
+		state.invalidator.Invalidate()
 	case gfx.KeyDown:
-		state.panImage(0, -40)
+		inspector.pan(0, -40)
+		state.invalidator.Invalidate()
 	}
 	return gfx.EventResult{Handled: true, Repaint: true}
 }
 
-func (state *model) startInspectorRename() {
-	inspector := &state.media.imageInspector
+func (inspector *imageInspectorState) startRename() gfx.ID {
 	name := path.Base(inspector.ref.Destination)
 	inspector.rename = text.NewEditor(name)
 	inspector.rename.SetSelection(text.Range{End: inspector.rename.RuneCount() - len([]rune(path.Ext(name)))})
 	inspector.errorText = ""
-	state.focusRequest = imageNameID
-	state.invalidator.Invalidate()
+	return imageNameID
 }
 
 func (state *model) applyInspectorRename() {
@@ -156,14 +158,14 @@ func (state *model) applyInspectorRename() {
 		state.invalidator.Invalidate()
 		return
 	}
-	state.cancelInspectorRename()
+	state.focusRequest = inspector.cancelRename()
+	state.invalidator.Invalidate()
 }
 
-func (state *model) cancelInspectorRename() {
-	state.media.imageInspector.rename = nil
-	state.media.imageInspector.errorText = ""
-	state.focusRequest = imageRenameID
-	state.invalidator.Invalidate()
+func (inspector *imageInspectorState) cancelRename() gfx.ID {
+	inspector.rename = nil
+	inspector.errorText = ""
+	return imageRenameID
 }
 
 func (state *model) copyInspectorImagePath() {
@@ -171,7 +173,7 @@ func (state *model) copyInspectorImagePath() {
 	if dest == "" {
 		return
 	}
-	if err := app.SetClipboardText(dest); err != nil {
+	if err := vivaapp.SetClipboardText(dest); err != nil {
 		state.media.imageInspector.errorText = err.Error()
 		return
 	}
@@ -204,7 +206,7 @@ func (state *model) paintImageEditing(canvas *gfx.Canvas, theme ui.Theme, palett
 				if err := state.setMarkdownImageWidth(percent); err != nil {
 					inspector.errorText = err.Error()
 				}
-				inspector.pan = ui.Point{}
+				inspector.offset = ui.Point{}
 				break
 			}
 		}
@@ -219,7 +221,7 @@ func (state *model) paintImageEditing(canvas *gfx.Canvas, theme ui.Theme, palett
 		return
 	}
 	if inspector.rename == nil {
-		paintStyledButton(canvas, imageRenameID, state.local("重命名", "Rename"), "", icons.Pencil, ui.Rect{X: nextX, Y: top, Width: 82, Height: 28}, btnSecondary, false, false, palette, state.startInspectorRename)
+		paintStyledButton(canvas, imageRenameID, state.local("重命名", "Rename"), "", icons.Pencil, ui.Rect{X: nextX, Y: top, Width: 82, Height: 28}, btnSecondary, false, false, palette, func() { state.focusRequest = inspector.startRename(); state.invalidator.Invalidate() })
 		return
 	}
 	field := ui.Rect{X: left, Y: top + 34, Width: min(float32(276), max(60, size.Width-112)), Height: 28}
@@ -227,7 +229,7 @@ func (state *model) paintImageEditing(canvas *gfx.Canvas, theme ui.Theme, palett
 	inputTheme.Metrics.FontSizeM = palette.textSize(12)
 	components.PaintInput(canvas, inputTheme, field, components.InputSnapshot{ID: imageNameID, Label: state.local("图片文件名", "Image filename"), Value: inspector.rename.String(), Placeholder: name, Focused: canvas.Focused() == imageNameID, PlatformEditing: canvas.Focused() == imageNameID})
 	iconButton(canvas, imageRenameApplyID, icons.Check, "", state.local("确认重命名", "Confirm rename"), ui.Rect{X: field.X + field.Width + 6, Y: field.Y + 1, Width: 26, Height: 26}, false, false, palette, state.applyInspectorRename)
-	iconButton(canvas, imageRenameCancelID, icons.X, "", state.local("取消重命名", "Cancel rename"), ui.Rect{X: field.X + field.Width + 36, Y: field.Y + 1, Width: 26, Height: 26}, false, false, palette, state.cancelInspectorRename)
+	iconButton(canvas, imageRenameCancelID, icons.X, "", state.local("取消重命名", "Cancel rename"), ui.Rect{X: field.X + field.Width + 36, Y: field.Y + 1, Width: 26, Height: 26}, false, false, palette, func() { state.focusRequest = inspector.cancelRename(); state.invalidator.Invalidate() })
 }
 
 func (state *model) onImageInspectorPointer(event gfx.PointerEvent) gfx.EventResult {
@@ -247,27 +249,25 @@ func (state *model) onImageInspectorPointer(event gfx.PointerEvent) gfx.EventRes
 	if event.Kind != gfx.PointerMove {
 		return gfx.EventResult{}
 	}
-	state.panImage(event.X-inspector.lastPoint.X, event.Y-inspector.lastPoint.Y)
+	inspector.pan(event.X-inspector.lastPoint.X, event.Y-inspector.lastPoint.Y)
 	inspector.lastPoint = ui.Point{X: event.X, Y: event.Y}
 	return gfx.EventResult{Handled: true, Repaint: true}
 }
 
-func (state *model) onImageInspectorScroll(event gfx.ScrollEvent) gfx.EventResult {
+func (inspector *imageInspectorState) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 	if event.DeltaY < 0 {
-		state.changeImageZoom(1)
+		inspector.changeZoom(1)
 	} else if event.DeltaY > 0 {
-		state.changeImageZoom(-1)
+		inspector.changeZoom(-1)
 	}
 	return gfx.EventResult{Handled: true, Repaint: true}
 }
 
-func (state *model) panImage(deltaX, deltaY float32) {
-	inspector := &state.media.imageInspector
+func (inspector *imageInspectorState) pan(deltaX, deltaY float32) {
 	maximumX := max(0, (inspector.geometry.Image.Width-inspector.bounds.Width)/2)
 	maximumY := max(0, (inspector.geometry.Image.Height-inspector.bounds.Height)/2)
-	inspector.pan.X = min(max(inspector.pan.X+deltaX, -maximumX), maximumX)
-	inspector.pan.Y = min(max(inspector.pan.Y+deltaY, -maximumY), maximumY)
-	state.invalidator.Invalidate()
+	inspector.offset.X = min(max(inspector.offset.X+deltaX, -maximumX), maximumX)
+	inspector.offset.Y = min(max(inspector.offset.Y+deltaY, -maximumY), maximumY)
 }
 
 func (state *model) paintImageInspector(canvas *gfx.Canvas, theme ui.Theme, palette colors, size ui.Size) {
@@ -277,7 +277,8 @@ func (state *model) paintImageInspector(canvas *gfx.Canvas, theme ui.Theme, pale
 	}
 	current := state.session.Current()
 	if current == nil || current.ID != inspector.documentID || current.Path != inspector.path || current.Text() != inspector.source {
-		state.closeImageInspector()
+		inspector.close()
+		state.invalidator.Invalidate()
 		return
 	}
 	viewport := ui.Rect{X: 0, Y: topBarHeight, Width: size.Width, Height: size.Height - topBarHeight}
@@ -307,11 +308,12 @@ func (state *model) paintImageInspector(canvas *gfx.Canvas, theme ui.Theme, pale
 	canvas.Fill(ui.Rect{X: 0, Y: topBarHeight + hudHeight - 1, Width: size.Width, Height: 1}, palette.border)
 	canvas.HitWithOptions(imageBackdropID, ui.Rect{Width: size.Width, Height: size.Height}, state.local("关闭图片查看", "Close image viewer"), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
 	if canvas.Clicked(imageBackdropID) {
-		state.closeImageInspector()
+		inspector.close()
+		state.invalidator.Invalidate()
 	}
 	inspector.deviceScale = canvas.PixelScale()
 	inspector.geometry = components.PaintImageView(canvas, theme, inspector.bounds, components.ImageViewOptions{
-		Bitmap: inspector.bitmap, Zoom: inspector.zoom, Pan: inspector.pan,
+		Bitmap: inspector.bitmap, Zoom: inspector.zoom, Pan: inspector.offset,
 	})
 	if inspector.zoom == 0 {
 		inspector.fitZoom = inspector.geometry.Scale * inspector.deviceScale
@@ -324,13 +326,13 @@ func (state *model) paintImageInspector(canvas *gfx.Canvas, theme ui.Theme, pale
 		title = path.Base(inspector.ref.Destination)
 	}
 	canvas.Label(ellipsizeWeight(canvas, title, max(80, left-40), palette.textSize(13), gfx.WeightSemibold), ui.Rect{X: 20, Y: rowY, Width: max(80, left-40), Height: 28}, gfx.TextStyle{Size: palette.textSize(13), Weight: gfx.WeightSemibold, Color: palette.ink})
-	findCommand(canvas, imageZoomOutID, "−", state.local("缩小图片", "Zoom image out"), ui.Rect{X: left, Y: rowY, Width: 28, Height: 28}, false, inspector.zoom > 0, palette, func() { state.changeImageZoom(-1) })
+	findCommand(canvas, imageZoomOutID, "−", state.local("缩小图片", "Zoom image out"), ui.Rect{X: left, Y: rowY, Width: 28, Height: 28}, false, inspector.zoom > 0, palette, func() { inspector.changeZoom(-1); state.invalidator.Invalidate() })
 	findCommand(canvas, imageFitID, state.local("适应", "Fit"), state.local("适应窗口", "Fit to window"), ui.Rect{X: left + 32, Y: rowY, Width: 50, Height: 28}, false, inspector.zoom > 0, palette, func() {
 		inspector.zoom = 0
-		inspector.pan = ui.Point{}
+		inspector.offset = ui.Point{}
 	})
-	labeledButton(canvas, imageZoomInID, "+", state.local("放大图片", "Zoom image in"), ui.Rect{X: left + 86, Y: rowY, Width: 28, Height: 28}, false, palette, func() { state.changeImageZoom(1) })
-	iconButton(canvas, imageCloseID, icons.X, "", state.local("关闭图片", "Close image"), ui.Rect{X: left + 128, Y: rowY, Width: 28, Height: 28}, false, false, palette, state.closeImageInspector)
+	labeledButton(canvas, imageZoomInID, "+", state.local("放大图片", "Zoom image in"), ui.Rect{X: left + 86, Y: rowY, Width: 28, Height: 28}, false, palette, func() { inspector.changeZoom(1); state.invalidator.Invalidate() })
+	iconButton(canvas, imageCloseID, icons.X, "", state.local("关闭图片", "Close image"), ui.Rect{X: left + 128, Y: rowY, Width: 28, Height: 28}, false, false, palette, func() { inspector.close(); state.invalidator.Invalidate() })
 	if inspector.ref.Destination != "" {
 		state.paintImageEditing(canvas, theme, palette, size)
 		if inspector.errorText != "" {

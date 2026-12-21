@@ -165,7 +165,7 @@ func paintRecentParagraphs(s *model, c *gfx.Canvas, p colors, bounds ui.Rect, v 
 }
 
 func sectionReadingSummary(s *model, body string) string {
-	words, cjk := countLineWords(body)
+	words, cjk := editorcore.CountLineWords(body)
 	minutes := editorcore.ReadingMinutes(cjk, words-cjk)
 	return fmt.Sprintf(s.local("%d 字 · 约 %d 分钟", "%d words · ~%d min"), words, minutes)
 }

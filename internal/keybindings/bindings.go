@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/keymap"
 )
 
@@ -62,7 +61,7 @@ func Normalize(chord keymap.Chord) keymap.Chord {
 	if chord.Char >= 'A' && chord.Char <= 'Z' {
 		chord.Char += 'a' - 'A'
 	}
-	if chord.Modifiers&gfx.ModifierShift != 0 {
+	if chord.Modifiers&modShift != 0 {
 		const shifted = "!@#$%^&*()_+{}|:\"<>?~"
 		const unshifted = "1234567890-=[]\\;',./`"
 		if index := strings.IndexByte(shifted, chord.Char); index >= 0 {
@@ -126,15 +125,15 @@ func (bindings Overrides) matchesChord(action Action, chord keymap.Chord) bool {
 	return containsChord(bindings.table(currentPlatform()).chords[action], chord)
 }
 
-func eventChord(event gfx.KeyEvent) (keymap.Chord, bool) {
+func eventChord(event KeyEvent) (keymap.Chord, bool) {
 	if event.Release {
 		return keymap.Chord{}, false
 	}
-	chord, ok := keymap.FromEvent(event)
+	chord, ok := chordFromEvent(event)
 	return Normalize(chord), ok
 }
 
-func (bindings Overrides) Matches(action Action, event gfx.KeyEvent) bool {
+func (bindings Overrides) Matches(action Action, event KeyEvent) bool {
 	chord, ok := eventChord(event)
 	return ok && bindings.matchesChord(action, chord)
 }
@@ -161,7 +160,7 @@ func available(commandScope scope, context Context) bool {
 	return false
 }
 
-func (bindings Overrides) Resolve(event gfx.KeyEvent, context Context) Action {
+func (bindings Overrides) Resolve(event KeyEvent, context Context) Action {
 	chord, ok := eventChord(event)
 	if !ok {
 		return None
@@ -229,7 +228,7 @@ func (bindings Overrides) Validate() error {
 		if entry.chord == (keymap.Chord{}) {
 			continue
 		}
-		if entry.chord != Normalize(entry.chord) || !bare(entry.chord).Valid() || entry.chord.Modifiers&^(symPrimary|gfx.ModifierShift|gfx.ModifierControl|gfx.ModifierAlt|gfx.ModifierMeta) != 0 {
+		if entry.chord != Normalize(entry.chord) || !bare(entry.chord).Valid() || modifiersOf(entry.chord)&^(symPrimary|modShift|modControl|modAlt|modMeta) != 0 {
 			return ErrInvalidChord
 		}
 		if !usableSomewhere(action, entry.chord) {
@@ -344,21 +343,21 @@ func (bindings Overrides) ResetConflict(action Action) (with Action, ok bool) {
 }
 
 func savedChord(chord keymap.Chord) string {
-	modifiers := chord.Modifiers
+	modifiers := modifiersOf(chord)
 	parts := make([]string, 0, 5)
 	if modifiers&symPrimary != 0 {
 		parts = append(parts, "primary")
 	}
-	if modifiers&gfx.ModifierControl != 0 {
+	if modifiers&modControl != 0 {
 		parts = append(parts, "ctrl")
 	}
-	if modifiers&gfx.ModifierMeta != 0 {
+	if modifiers&modMeta != 0 {
 		parts = append(parts, "meta")
 	}
-	if modifiers&gfx.ModifierAlt != 0 {
+	if modifiers&modAlt != 0 {
 		parts = append(parts, "alt")
 	}
-	if modifiers&gfx.ModifierShift != 0 {
+	if modifiers&modShift != 0 {
 		parts = append(parts, "shift")
 	}
 	name := bare(chord).Name()
@@ -378,15 +377,15 @@ func parseSavedChord(saved string) (keymap.Chord, error) {
 		// Without modifiers only a function key or Tab can be stored. Whether
 		// an action may hold bare Tab is decided by its default-key exemption
 		// and the fixed shared list, as for every other chord.
-		chord, ok := keymap.Parse(0, saved)
-		if !ok || (chord.Key < gfx.KeyF1 || chord.Key > gfx.KeyF12) && chord.Key != gfx.KeyTab {
+		chord, ok := parseChord(0, saved)
+		if !ok || (keyOf(chord) < keyF1 || keyOf(chord) > keyF12) && keyOf(chord) != keyTab {
 			return keymap.Chord{}, ErrInvalidChord
 		}
 		return chord, nil
 	}
-	var modifiers, symbolicPrimary gfx.Modifiers
+	var modifiers, symbolicPrimary uint8
 	for _, part := range parts[:len(parts)-1] {
-		var modifier gfx.Modifiers
+		var modifier uint8
 		switch part {
 		case "primary":
 			if symbolicPrimary != 0 {
@@ -395,13 +394,13 @@ func parseSavedChord(saved string) (keymap.Chord, error) {
 			symbolicPrimary = symPrimary
 			continue
 		case "ctrl":
-			modifier = gfx.ModifierControl
+			modifier = modControl
 		case "meta":
-			modifier = gfx.ModifierMeta
+			modifier = modMeta
 		case "alt":
-			modifier = gfx.ModifierAlt
+			modifier = modAlt
 		case "shift":
-			modifier = gfx.ModifierShift
+			modifier = modShift
 		default:
 			return keymap.Chord{}, ErrInvalidChord
 		}
@@ -414,12 +413,12 @@ func parseSavedChord(saved string) (keymap.Chord, error) {
 	if name == "plus" {
 		name = "+"
 	}
-	chord, ok := keymap.Parse(modifiers, name)
+	chord, ok := parseChord(modifiers, name)
 	if !ok {
 		return keymap.Chord{}, ErrInvalidChord
 	}
 	chord = Normalize(chord)
-	chord.Modifiers |= symbolicPrimary
+	chord.Modifiers = typedU8(chord.Modifiers, modifiersOf(chord)|symbolicPrimary)
 	return chord, nil
 }
 

@@ -9,6 +9,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/editoradapter"
 	"markstack/internal/session"
 )
 
@@ -372,7 +373,7 @@ func TestM12SourceShortcutsAndMenuRespectIME(t *testing.T) {
 	if err := driver.Compose("ni"); err != nil {
 		t.Fatal(err)
 	}
-	before := app.TextStateOf(current.Editor)
+	before := app.TextStateOf(editoradapter.Native(current.Editor))
 	for _, trigger := range []gfx.ID{formatBoldID, formatInsertMenuID} {
 		clickID(t, driver, trigger)
 		requireNativeComposition(t, driver, sourceID, before, "source toolbar and menus")

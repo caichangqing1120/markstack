@@ -284,7 +284,7 @@ func TestPendingCompositionSurvivesBlockAndModeSwitches(t *testing.T) {
 		if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 			t.Fatal(err)
 		}
-		if !state.find.deferred {
+		if !state.find.engine.Deferred {
 			t.Fatal("the complex match was not deferred while composing")
 		}
 		// The headless driver can commit a composition but cannot cancel one, so
@@ -302,7 +302,7 @@ func TestPendingCompositionSurvivesBlockAndModeSwitches(t *testing.T) {
 		clickID(t, driver, findDocumentID)
 		syncDocumentFind(state)
 		driver.Snapshot()
-		if state.find.deferred {
+		if state.find.engine.Deferred {
 			t.Fatal("the deferred flag survived a finished composition")
 		}
 		if len(state.find.matches) == 0 {
@@ -331,8 +331,8 @@ func TestPendingCompositionSurvivesBlockAndModeSwitches(t *testing.T) {
 		if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 			t.Fatal(err)
 		}
-		if !state.find.positionDeferred || len(state.find.visual) == 0 {
-			t.Fatalf("the fixture did not reach the deferred positioning branch: deferred=%v visual=%d", state.find.positionDeferred, len(state.find.visual))
+		if !state.find.engine.PositionDeferred || len(state.find.visual) == 0 {
+			t.Fatalf("the fixture did not reach the deferred positioning branch: deferred=%v visual=%d", state.find.engine.PositionDeferred, len(state.find.visual))
 		}
 		if state.previewScroll != before {
 			t.Fatalf("the deferred find scrolled the composing editor away: %v -> %v", before, state.previewScroll)

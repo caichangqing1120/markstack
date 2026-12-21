@@ -250,11 +250,11 @@ func TestMarkdownImageInspectorZoomPanAndEscapeKeepSource(t *testing.T) {
 	if err := driver.Release(centerX+200, centerY+20, gfx.PointerButtonPrimary); err != nil {
 		t.Fatal(err)
 	}
-	if state.media.imageInspector.pan.X <= 0 || state.media.imageInspector.pan.X > (state.media.imageInspector.geometry.Image.Width-point.Width)/2+1 {
-		t.Fatalf("inspector pan=%+v geometry=%+v", state.media.imageInspector.pan, state.media.imageInspector.geometry)
+	if state.media.imageInspector.offset.X <= 0 || state.media.imageInspector.offset.X > (state.media.imageInspector.geometry.Image.Width-point.Width)/2+1 {
+		t.Fatalf("inspector pan=%+v geometry=%+v", state.media.imageInspector.offset, state.media.imageInspector.geometry)
 	}
 	clickID(t, driver, imageFitID)
-	if state.media.imageInspector.zoom != 0 || state.media.imageInspector.pan != (ui.Point{}) {
+	if state.media.imageInspector.zoom != 0 || state.media.imageInspector.offset != (ui.Point{}) {
 		t.Fatalf("fit did not reset zoom/pan: %+v", state.media.imageInspector)
 	}
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil || state.media.imageInspector.open {

@@ -16,6 +16,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/update"
 	"markstack/internal/session"
+	"markstack/internal/updatecoord"
 	"markstack/internal/updater"
 )
 
@@ -89,16 +90,16 @@ func TestM6DriverUpdateChannelSelection(t *testing.T) {
 	if err := state.enablePreferences(store); err != nil {
 		t.Fatal(err)
 	}
-	if selected := selectedUpdateChannel(state.preferences.UpdateChannel, "beta"); selected != "beta" {
+	if selected := updatecoord.SelectedUpdateChannel(state.preferences.UpdateChannel, "beta"); selected != "beta" {
 		t.Fatalf("beta build default channel = %q", selected)
 	}
-	if selected := selectedUpdateChannel(state.preferences.UpdateChannel, "stable"); selected != "stable" {
+	if selected := updatecoord.SelectedUpdateChannel(state.preferences.UpdateChannel, "stable"); selected != "stable" {
 		t.Fatalf("stable build default channel = %q", selected)
 	}
-	if got := updateFeedURL("stable", "beta", "own", "beta-feed", "stable-feed"); got != "stable-feed" {
+	if got := updatecoord.UpdateFeedURL("stable", "beta", "own", "beta-feed", "stable-feed"); got != "stable-feed" {
 		t.Fatalf("selected stable feed = %q", got)
 	}
-	if got := updateFeedURL("beta", "stable", "own", "beta-feed", "stable-feed"); got != "beta-feed" {
+	if got := updatecoord.UpdateFeedURL("beta", "stable", "own", "beta-feed", "stable-feed"); got != "beta-feed" {
 		t.Fatalf("selected beta feed = %q", got)
 	}
 	clickID(t, driver, fileMenuID)
@@ -272,7 +273,7 @@ func TestM6DriverAutomaticUpdateSchedule(t *testing.T) {
 	state.preferences.AutoCheckUpdates = true
 	state.preferences.AutoUpdate = true
 	state.startUpdateCheckOnLaunch()
-	if len(service.checked) != 0 || state.updates.timer == nil {
+	if len(service.checked) != 0 || !state.updates.coord.Armed() {
 		t.Fatal("automatic check ran before startup delay")
 	}
 	advanceUntil := func(count int) {
@@ -295,7 +296,7 @@ func TestM6DriverAutomaticUpdateSchedule(t *testing.T) {
 	if err := state.applyPreferences(next); err != nil {
 		t.Fatal(err)
 	}
-	if state.updates.timer != nil {
+	if state.updates.coord.Armed() {
 		t.Fatal("turning off automatic updates left a timer")
 	}
 	time.Sleep(50 * time.Millisecond)
@@ -337,7 +338,7 @@ func TestM6DriverDisablingAutomaticUpdateCancelsActiveCheck(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	if state.updates.cancel != nil || state.updates.phase != updateCanceled || state.updates.prepared != nil || state.updates.prompt {
-		t.Fatalf("disabled automatic update still active: %+v", state.updates)
+		t.Fatalf("disabled automatic update still active: %+v", &state.updates)
 	}
 }
 
@@ -626,16 +627,16 @@ func TestM6DriverUpdateFlowAndQuitGate(t *testing.T) {
 }
 
 func TestM6DriverUpdateSourceSelectionAndFallbackStatus(t *testing.T) {
-	if got := selectedUpdateSource("", false); got != updater.SourceCNB {
+	if got := updatecoord.SelectedUpdateSource("", false); got != updater.SourceCNB {
 		t.Fatalf("Chinese auto source = %q, want cnb", got)
 	}
-	if got := selectedUpdateSource("", true); got != updater.SourceGitHub {
+	if got := updatecoord.SelectedUpdateSource("", true); got != updater.SourceGitHub {
 		t.Fatalf("English auto source = %q, want github", got)
 	}
-	if got := selectedUpdateSource(updater.SourceCNB, true); got != updater.SourceCNB {
+	if got := updatecoord.SelectedUpdateSource(updater.SourceCNB, true); got != updater.SourceCNB {
 		t.Fatalf("explicit CNB source = %q", got)
 	}
-	if got := selectedUpdateSource(updater.SourceGitHub, false); got != updater.SourceGitHub {
+	if got := updatecoord.SelectedUpdateSource(updater.SourceGitHub, false); got != updater.SourceGitHub {
 		t.Fatalf("explicit GitHub source = %q", got)
 	}
 

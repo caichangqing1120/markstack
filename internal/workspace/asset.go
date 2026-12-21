@@ -19,6 +19,7 @@ const maxAssetBytes = 20 << 20
 var (
 	ErrAssetTooLarge        = errors.New("local image is too large")
 	ErrAssetContentConflict = errors.New("image asset already exists with different content")
+	ErrAssetChanged         = errors.New("local image changed while being read")
 )
 
 func PNGAssetPath(data []byte) string {
@@ -146,74 +147,216 @@ func writePNGAsset(documentPath, savedLocation string, data []byte, beforeOpen f
 }
 
 func ReadAsset(workspaceRoot, documentPath, savedLocation, relative string) ([]byte, error) {
-	return readAsset(workspaceRoot, documentPath, savedLocation, relative, maxAssetBytes, nil)
+	data, _, err := readAsset(workspaceRoot, documentPath, savedLocation, relative, maxAssetBytes, nil)
+	return data, err
+}
+
+// ReadAssetWithPath reads a relative asset and reports the verified absolute
+// path it resolved to.
+func ReadAssetWithPath(workspaceRoot, documentPath, savedLocation, relative string) ([]byte, string, error) {
+	data, resolved, _, err := readAssetWithInfo(workspaceRoot, documentPath, savedLocation, relative, maxAssetBytes, nil)
+	return data, resolved, err
+}
+
+// ReadAssetWithInfo reads a relative asset and returns the opened handle's
+// file identity together with the bytes it supplied.
+func ReadAssetWithInfo(workspaceRoot, documentPath, savedLocation, relative string) ([]byte, string, os.FileInfo, error) {
+	return readAssetWithInfo(workspaceRoot, documentPath, savedLocation, relative, maxAssetBytes, nil)
 }
 
 // ProbeAsset applies the same path and file identity checks without loading
 // image contents. Batch repair uses it to skip working relative references.
 func ProbeAsset(workspaceRoot, documentPath, savedLocation, relative string) error {
-	_, err := readAsset(workspaceRoot, documentPath, savedLocation, relative, 0, nil)
+	_, _, _, err := readAssetWithInfo(workspaceRoot, documentPath, savedLocation, relative, 0, nil)
 	return err
 }
 
-func readAsset(workspaceRoot, documentPath, savedLocation, relative string, limit int64, beforeOpen func()) ([]byte, error) {
-	if relative == "" || path.IsAbs(relative) || path.Clean(relative) != relative || strings.ContainsAny(relative, "\\:") {
-		return nil, ErrOutsideWorkspace
-	}
-	for _, character := range relative {
-		if unicode.IsControl(character) {
-			return nil, ErrOutsideWorkspace
+// ProbeAssetWithPath applies the same checks as ProbeAsset and returns the
+// verified absolute path without reading image contents.
+func ProbeAssetWithPath(workspaceRoot, documentPath, savedLocation, relative string) (string, error) {
+	_, resolved, _, err := readAssetWithInfo(workspaceRoot, documentPath, savedLocation, relative, 0, nil)
+	return resolved, err
+}
+
+// ProbeAssetWithPathInfo applies the same checks as ProbeAssetWithPath and also
+// returns the verified handle identity.
+func ProbeAssetWithPathInfo(workspaceRoot, documentPath, savedLocation, relative string) (string, os.FileInfo, error) {
+	_, resolved, info, err := readAssetWithInfo(workspaceRoot, documentPath, savedLocation, relative, 0, nil)
+	return resolved, info, err
+}
+
+// AssetProbe is the zero-byte identity result for one document-relative asset.
+type AssetProbe struct {
+	Resolved string
+	Info     os.FileInfo
+	Err      error
+}
+
+// ProbeAssetsWithPath applies the same path and file identity checks as
+// ProbeAssetWithPath to a batch of references. The document authority and the
+// asset root handle are validated once for the batch, so a cold render frame
+// spends one root walk instead of one per image. Every file still passes the
+// unchanged per-component symlink walk and open/SameFile identity check.
+func ProbeAssetsWithPath(workspaceRoot, documentPath, savedLocation string, relatives []string) []AssetProbe {
+	results := make([]AssetProbe, len(relatives))
+	pending := 0
+	for i, relative := range relatives {
+		if !validRelativeAsset(relative) {
+			results[i].Err = ErrOutsideWorkspace
+			continue
 		}
+		pending++
 	}
+	if pending == 0 {
+		return results
+	}
+	scope, err := newAssetScope(workspaceRoot, documentPath, savedLocation)
+	if err != nil {
+		for i := range results {
+			if results[i].Err == nil {
+				results[i].Err = err
+			}
+		}
+		return results
+	}
+	root, err := scope.open()
+	if err != nil {
+		for i := range results {
+			if results[i].Err == nil {
+				results[i].Err = err
+			}
+		}
+		return results
+	}
+	defer root.Close()
+	for i, relative := range relatives {
+		if results[i].Err != nil {
+			continue
+		}
+		confined, err := scope.confine(relative)
+		if err != nil {
+			results[i].Err = err
+			continue
+		}
+		info, err := probeRootAsset(root, confined)
+		if err != nil {
+			results[i].Err = err
+			continue
+		}
+		results[i].Resolved = filepath.Join(scope.boundary, confined)
+		results[i].Info = info
+	}
+	return results
+}
+
+// assetScope is the document authority shared by every relative asset probed
+// for one document revision.
+type assetScope struct {
+	directory    string
+	boundary     string
+	boundaryInfo os.FileInfo
+}
+
+func newAssetScope(workspaceRoot, documentPath, savedLocation string) (assetScope, error) {
 	currentLocation, err := CanonicalLocation(documentPath)
 	if err != nil || savedLocation == "" || currentLocation != savedLocation {
-		return nil, ErrOutsideWorkspace
+		return assetScope{}, ErrOutsideWorkspace
 	}
 	info, err := os.Lstat(documentPath)
 	if err != nil || !info.Mode().IsRegular() {
-		return nil, ErrOutsideWorkspace
+		return assetScope{}, ErrOutsideWorkspace
 	}
 	documentDirectory := filepath.Dir(savedLocation)
 	if !filepath.IsAbs(documentDirectory) {
-		return nil, ErrOutsideWorkspace
+		return assetScope{}, ErrOutsideWorkspace
 	}
 	boundary := documentDirectory
 	if workspaceRoot != "" {
 		canonicalRoot, err := filepath.EvalSymlinks(workspaceRoot)
 		if err != nil {
-			return nil, err
+			return assetScope{}, err
 		}
 		if within, err := filepath.Rel(canonicalRoot, documentDirectory); err == nil && within != ".." && !strings.HasPrefix(within, ".."+string(filepath.Separator)) {
 			boundary = canonicalRoot
 		}
 	}
-	target := filepath.Join(documentDirectory, filepath.FromSlash(relative))
-	confined, err := filepath.Rel(boundary, target)
-	if err != nil || confined == ".." || strings.HasPrefix(confined, ".."+string(filepath.Separator)) {
-		return nil, ErrOutsideWorkspace
-	}
 	boundaryInfo, err := os.Lstat(boundary)
 	if err != nil || !boundaryInfo.IsDir() || boundaryInfo.Mode()&os.ModeSymlink != 0 {
-		return nil, ErrOutsideWorkspace
+		return assetScope{}, ErrOutsideWorkspace
 	}
-	if beforeOpen != nil {
-		beforeOpen()
+	return assetScope{directory: documentDirectory, boundary: boundary, boundaryInfo: boundaryInfo}, nil
+}
+
+func (scope assetScope) confine(relative string) (string, error) {
+	target := filepath.Join(scope.directory, filepath.FromSlash(relative))
+	confined, err := filepath.Rel(scope.boundary, target)
+	if err != nil || confined == ".." || strings.HasPrefix(confined, ".."+string(filepath.Separator)) {
+		return "", ErrOutsideWorkspace
 	}
-	root, err := openAssetRoot(boundary)
+	return confined, nil
+}
+
+func (scope assetScope) open() (*os.Root, error) {
+	root, err := openAssetRoot(scope.boundary)
 	if err != nil {
 		return nil, err
 	}
-	defer root.Close()
 	opened, err := root.Open(".")
 	if err != nil {
+		root.Close()
 		return nil, ErrOutsideWorkspace
 	}
 	openedInfo, err := opened.Stat()
 	opened.Close()
-	if err != nil || !os.SameFile(boundaryInfo, openedInfo) {
+	if err != nil || !os.SameFile(scope.boundaryInfo, openedInfo) {
+		root.Close()
 		return nil, ErrOutsideWorkspace
 	}
-	return readRootAsset(root, confined, limit)
+	return root, nil
+}
+
+func validRelativeAsset(relative string) bool {
+	if relative == "" || path.IsAbs(relative) || path.Clean(relative) != relative || strings.ContainsAny(relative, "\\:") {
+		return false
+	}
+	for _, character := range relative {
+		if unicode.IsControl(character) {
+			return false
+		}
+	}
+	return true
+}
+
+func readAsset(workspaceRoot, documentPath, savedLocation, relative string, limit int64, beforeOpen func()) ([]byte, string, error) {
+	data, resolved, _, err := readAssetWithInfo(workspaceRoot, documentPath, savedLocation, relative, limit, beforeOpen)
+	return data, resolved, err
+}
+
+func readAssetWithInfo(workspaceRoot, documentPath, savedLocation, relative string, limit int64, beforeOpen func()) ([]byte, string, os.FileInfo, error) {
+	if !validRelativeAsset(relative) {
+		return nil, "", nil, ErrOutsideWorkspace
+	}
+	scope, err := newAssetScope(workspaceRoot, documentPath, savedLocation)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	confined, err := scope.confine(relative)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	if beforeOpen != nil {
+		beforeOpen()
+	}
+	root, err := scope.open()
+	if err != nil {
+		return nil, "", nil, err
+	}
+	defer root.Close()
+	data, info, err := walkRootAsset(root, confined, limit)
+	if err != nil {
+		return nil, "", nil, err
+	}
+	return data, filepath.Join(scope.boundary, confined), info, nil
 }
 
 // Hidden folders are accepted only for image paths. Reject sensitive metadata,

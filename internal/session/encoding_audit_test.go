@@ -176,7 +176,7 @@ func BenchmarkLegacyEncodingLineConversion(b *testing.B) {
 			}
 			b.ResetTimer()
 			for range b.N {
-				d := &Document{Editor: text.NewEditor(decoded.Text), saved: decoded.Text, snapshot: workspace.Snapshot{Bytes: raw, Text: decoded.Text, Encoding: decoded.Encoding, Newline: "\r\n"}}
+				d := &Document{Editor: newEditor(decoded.Text), saved: decoded.Text, snapshot: workspace.Snapshot{Bytes: raw, Text: decoded.Text, Encoding: decoded.Encoding, Newline: "\r\n"}}
 				d.initializeEncoding(workspace.NewSourceMap(decoded))
 				if changed, err := d.ConvertLineEndings("\n"); err != nil || !changed {
 					b.Fatalf("changed=%v err=%v", changed, err)
@@ -366,7 +366,7 @@ func TestApplyPatchesAndSaveRejectsUndeliverableBatchBeforeWrite(t *testing.T) {
 		patches[i] = Patch{Start: at, End: at + 1, Text: "b"}
 	}
 	err := s.ApplyPatchesAndSave(s.Active, patches, text.Range{}, text.Range{})
-	if !errors.Is(err, text.ErrUndoBudget) {
+	if !errors.Is(err, ErrUndoBudget) {
 		t.Fatalf("expected safe preflight refusal, got %v", err)
 	}
 	assertDiskBytes(t, path, raw)

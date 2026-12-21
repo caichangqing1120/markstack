@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+	"markstack/cmd/markstack/editoradapter"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownsyntax"
@@ -166,7 +167,7 @@ func (state *model) formatContext() formatContext {
 	current := state.session.Current()
 	source := current.Text()
 	context := formatContext{document: current, source: source, view: formatViewTarget{index: -1, cell: -1}}
-	context.selected = directedCodeSelection(current.Editor)
+	context.selected = directedCodeSelection(editoradapter.Native(current.Editor))
 	if state.stats.source == source && state.stats.lines != 0 {
 		context.caret = state.stats.byteAt(current.Editor.Caret())
 	} else {

@@ -6,7 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/vivaui/viva/text"
+	"markstack/internal/grapheme"
 )
 
 type Affinity uint8
@@ -67,7 +67,7 @@ func (s Selection) Validate(source string) error {
 	}
 	anchor, head := s.Anchor == 0, s.Head == 0
 	for at := 0; at < len(source) && (!anchor || !head); {
-		at = text.NextGraphemeBoundary(source, at)
+		at = grapheme.Next(source, at)
 		anchor = anchor || at == s.Anchor
 		head = head || at == s.Head
 	}
@@ -150,7 +150,7 @@ func localGraphemeBoundary(source string, pos int) bool {
 		}
 	}
 	for at := start; at < pos; {
-		at = text.NextGraphemeBoundary(source, at)
+		at = grapheme.Next(source, at)
 		if at == pos {
 			return true
 		}

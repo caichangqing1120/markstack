@@ -4,11 +4,11 @@ import (
 	"crypto/rand"
 	"strings"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/icons"
 	"markstack/internal/syncbackup"
@@ -61,7 +61,7 @@ type syncForm struct {
 	syncAIConfig        bool
 	syncWorkspace       bool
 	syncMediaAndRich    bool
-	fields              map[gfx.ID]*app.TextInput
+	fields              map[gfx.ID]*vivaapp.TextInput
 	feedback            string
 	generatedPassphrase string
 	generatedFeedback   toastState
@@ -80,7 +80,7 @@ func (state *syncState) initSyncForm() {
 		syncAIConfig:     cfg.SyncAIConfig,
 		syncWorkspace:    cfg.SyncWorkspace,
 		syncMediaAndRich: cfg.SyncMediaAndRich,
-		fields:           make(map[gfx.ID]*app.TextInput),
+		fields:           make(map[gfx.ID]*vivaapp.TextInput),
 		feedback:         state.feedback,
 	}
 	for id, value := range map[gfx.ID]string{
@@ -99,7 +99,7 @@ func (state *syncState) initSyncForm() {
 		syncGitBranchID:   cfg.GitBranch,
 		syncGitTokenID:    sec.GitToken,
 	} {
-		form.fields[id] = &app.TextInput{Editor: text.NewEditor(value)}
+		form.fields[id] = &vivaapp.TextInput{Editor: text.NewEditor(value)}
 	}
 	if state.loadErr != nil {
 		form.feedback = state.loadErr.Error()

@@ -4,9 +4,9 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/editing"
 	"markstack/internal/editorcore"
@@ -110,22 +110,22 @@ func (state *model) projectCrossStyleComposition(from, to int, marked string) {
 	state.parsed, state.compositionPreview = state.compositionPreview, state.parsed
 }
 
-func (state *model) onRenderedTextEvent(event app.TextEvent) (app.TextState, error) {
+func (state *model) onRenderedTextEvent(event vivaapp.TextEvent) (vivaapp.TextState, error) {
 	return applyRenderedTextEvent(state, event, true)
 }
 
-func applyRenderedTextEvent(state *model, event app.TextEvent, automaticPaste bool) (app.TextState, error) {
-	state.stopPreviewGlide()
-	if event.Kind == app.TextCommandEvent && (event.Command == app.TextMoveWordRight || event.Command == app.TextMoveLineEnd) && state.aiCtrl().ghostSuggestionValid() {
+func applyRenderedTextEvent(state *model, event vivaapp.TextEvent, automaticPaste bool) (vivaapp.TextState, error) {
+	state.viewport.Stop()
+	if event.Kind == vivaapp.TextCommandEvent && (event.Command == vivaapp.TextMoveWordRight || event.Command == vivaapp.TextMoveLineEnd) && state.aiCtrl().ghostSuggestionValid() {
 		if state.aiCtrl().acceptAIGhost(true) {
 			return state.rich.m2TextResult(), nil
 		}
 	}
-	if event.Kind == app.TextCommandEvent && event.Command == app.TextSelectAll && expandSelectAllRendered(state, state.rich.input) {
-		return app.TextState{Redraw: true}, nil
+	if event.Kind == vivaapp.TextCommandEvent && event.Command == vivaapp.TextSelectAll && expandSelectAllRendered(state, state.rich.input) {
+		return vivaapp.TextState{Redraw: true}, nil
 	}
 	rich := &state.rich
-	if rich.revealState.active == nil && rich.input != nil && event.Kind == app.TextInsert && event.HasReplacement && strings.HasPrefix(event.Text, " ") && rich.input.Selection() == (text.Range{}) {
+	if rich.revealState.active == nil && rich.input != nil && event.Kind == vivaapp.TextInsert && event.HasReplacement && strings.HasPrefix(event.Text, " ") && rich.input.Selection() == (text.Range{}) {
 		// Native replacement ranges name the old Visible surface. Map them once
 		// before installing the explicit source-prefix editor.
 		replacement, valid := inlineSourceSelection(rich.source, rich.block, text.Range{Start: event.Replacement.Start, End: event.Replacement.End})
@@ -134,7 +134,7 @@ func applyRenderedTextEvent(state *model, event app.TextEvent, automaticPaste bo
 		}
 		if rich.revealState.active != nil {
 			p := rich.revealState.active
-			event.Replacement = app.TextRange{Start: utf8.RuneCountInString(p.value[:p.viewAt(replacement.Anchor)]), End: utf8.RuneCountInString(p.value[:p.viewAt(replacement.Head)])}
+			event.Replacement = vivaapp.TextRange{Start: utf8.RuneCountInString(p.value[:p.viewAt(replacement.Anchor)]), End: utf8.RuneCountInString(p.value[:p.viewAt(replacement.Head)])}
 		}
 	}
 	if rich.revealState.live != nil {
@@ -151,11 +151,11 @@ func applyRenderedTextEvent(state *model, event app.TextEvent, automaticPaste bo
 		return result, nil
 	}
 	if rich.input == nil {
-		return app.TextState{}, nil
+		return vivaapp.TextState{}, nil
 	}
 	// Visible-text typing keeps the upstream non-breaking leading spaces.
 	// Explicit source-prefix reveal still edits literal source spaces.
-	if !rich.virtual && (event.Kind == app.TextInsert || event.Kind == app.TextPaste) && strings.HasPrefix(event.Text, " ") {
+	if !rich.virtual && (event.Kind == vivaapp.TextInsert || event.Kind == vivaapp.TextPaste) && strings.HasPrefix(event.Text, " ") {
 		switch rich.block.Kind {
 		case markdownedit.Heading, markdownedit.Paragraph, markdownedit.Quote, markdownedit.ListItem:
 			start := rich.input.Selection().Start
@@ -177,7 +177,7 @@ func applyRenderedTextEvent(state *model, event app.TextEvent, automaticPaste bo
 		state.invalidator.Invalidate()
 		return state.rich.m2TextResult(), nil
 	}
-	if state.slash.documentID != 0 && event.Kind == app.TextCommandEvent && event.Command == app.TextInsertNewline {
+	if state.slash.documentID != 0 && event.Kind == vivaapp.TextCommandEvent && event.Command == vivaapp.TextInsertNewline {
 		if result := state.onSlashKey(gfx.KeyEvent{Key: gfx.KeyEnter, Target: richInputID}); result.Handled {
 			state.focusRequest = result.Focus
 			return state.rich.m2TextResult(), nil
@@ -197,7 +197,7 @@ func applyRenderedTextEvent(state *model, event app.TextEvent, automaticPaste bo
 			}
 		}
 	}
-	if event.Kind == app.TextCommandEvent && event.Command == app.TextInsertNewline {
+	if event.Kind == vivaapp.TextCommandEvent && event.Command == vivaapp.TextInsertNewline {
 		if _, composing := rich.input.Composition(); !composing {
 			if result := state.enterM2Marker(); result.Handled {
 				state.focusRequest = result.Focus
@@ -211,7 +211,7 @@ func applyRenderedTextEvent(state *model, event app.TextEvent, automaticPaste bo
 			}
 		}
 	}
-	if event.Kind == app.TextCancelComposition {
+	if event.Kind == vivaapp.TextCancelComposition {
 		// The input method cancelled: CancelComposition restores the text and
 		// selection the marked string replaced, so this is not an edit and must
 		// leave no composition-only state behind.
@@ -220,14 +220,14 @@ func applyRenderedTextEvent(state *model, event app.TextEvent, automaticPaste bo
 		rich.imeState = renderedIMEState{}
 		rich.compositionStart = text.Range{}
 		state.invalidator.Invalidate()
-		return app.TextStateOf(rich.input), nil
+		return vivaapp.TextStateOf(rich.input), nil
 	}
 	if rich.linkTail.continuePending {
 		selection := rich.input.Selection()
-		if event.Kind == app.TextSetSelection && (event.Selection.Start != selection.Start || event.Selection.End != selection.End) {
+		if event.Kind == vivaapp.TextSetSelection && (event.Selection.Start != selection.Start || event.Selection.End != selection.End) {
 			rich.linkTail.continuePending = false
 			rich.linkTail.continueSourceEnd = 0
-		} else if (event.Kind == app.TextInsert || event.Kind == app.TextPaste || event.Kind == app.TextSetMarked && event.Text != "") && !event.HasReplacement {
+		} else if (event.Kind == vivaapp.TextInsert || event.Kind == vivaapp.TextPaste || event.Kind == vivaapp.TextSetMarked && event.Text != "") && !event.HasReplacement {
 			if current := state.session.Current(); current != nil && max(selection.Start, selection.End) == rich.linkTail.continueCaret && rich.source == current.Text() {
 				rich.input.MoveTo(rich.linkTail.continueCaret, false)
 				rich.linkTail.outside = rich.linkTail.continueSourceEnd > 0 || rich.block.StandaloneLink() && rich.linkTail.continueCaret == rich.input.RuneCount()
@@ -242,13 +242,13 @@ func applyRenderedTextEvent(state *model, event app.TextEvent, automaticPaste bo
 			boundary = rich.linkTail.continueCaret
 		}
 		switch event.Kind {
-		case app.TextSetSelection:
+		case vivaapp.TextSetSelection:
 			if _, composing := rich.input.Composition(); !composing &&
 				(!rich.caretState.fromPointer || event.Selection.Start != boundary || event.Selection.End != boundary) {
 				rich.linkTail.outside = false
 				rich.linkTail.continueSourceEnd = 0
 			}
-		case app.TextInsert, app.TextPaste:
+		case vivaapp.TextInsert, vivaapp.TextPaste:
 			if _, composing := rich.input.Composition(); !composing {
 				selection := rich.input.Selection()
 				start, end := selection.Start, selection.End
@@ -260,34 +260,34 @@ func applyRenderedTextEvent(state *model, event app.TextEvent, automaticPaste bo
 					rich.linkTail.continueSourceEnd = 0
 				}
 			}
-		case app.TextCommandEvent:
+		case vivaapp.TextCommandEvent:
 			rich.linkTail.outside = false
 			rich.linkTail.continueSourceEnd = 0
 		}
 	}
 	// A platform may echo a collapsed selection when an IME gains focus.
 	// Its visible offset cannot distinguish the two sides of a closing marker.
-	if event.Kind == app.TextSetSelection && (event.Selection.Start != rich.caretState.exitCaret || event.Selection.End != rich.caretState.exitCaret) {
+	if event.Kind == vivaapp.TextSetSelection && (event.Selection.Start != rich.caretState.exitCaret || event.Selection.End != rich.caretState.exitCaret) {
 		rich.caretState.inlineExit = 0
 	}
-	if event.Kind != app.TextSetSelection || !rich.caretState.fromPointer || rich.caretByte < 0 || rich.caretByte > len(value) ||
+	if event.Kind != vivaapp.TextSetSelection || !rich.caretState.fromPointer || rich.caretByte < 0 || rich.caretByte > len(value) ||
 		event.Selection.End != utf8.RuneCountInString(value[:rich.caretByte]) {
 		rich.caretState.upstream = false
 	}
 	rich.caretState.fromPointer, rich.wrapCache.goalActive = false, false
-	if event.Kind == app.TextPasteNoText {
+	if event.Kind == vivaapp.TextPasteNoText {
 		current := state.session.Current()
-		sel, ok := state.markdownCommandSelection(app.TextEvent{})
+		sel, ok := state.markdownCommandSelection(vivaapp.TextEvent{})
 		if current == nil || !ok {
-			return app.TextStateOf(rich.input), nil
+			return vivaapp.TextStateOf(rich.input), nil
 		}
 		start, end := sel.Range()
 		state.rememberCurrentView(true)
 		if err := state.pasteMarkdownClipboardImage(current, start, end, true); err != nil {
 			state.message = err.Error()
-			return app.TextStateOf(rich.input), nil
+			return vivaapp.TextStateOf(rich.input), nil
 		}
-		result := app.TextStateOf(rich.input)
+		result := vivaapp.TextStateOf(rich.input)
 		result.Redraw = true
 		if state.imageHost.paste != nil {
 			state.invalidator.Invalidate()
@@ -297,7 +297,7 @@ func applyRenderedTextEvent(state *model, event app.TextEvent, automaticPaste bo
 		state.parseEditableMarkdown(current.Text())
 		state.focusRequest = renderedModeID
 		state.invalidator.Invalidate()
-		return app.TextState{Redraw: true}, nil
+		return vivaapp.TextState{Redraw: true}, nil
 	}
 	if result, handled := (activeSurfaceController{state: state}).unwrapRenderedInline(event); handled {
 		state.invalidator.Invalidate()
@@ -307,31 +307,31 @@ func applyRenderedTextEvent(state *model, event app.TextEvent, automaticPaste bo
 		state.invalidator.Invalidate()
 		return state.rich.m2TextResult(), nil
 	}
-	if event.Kind == app.TextCommandEvent && event.Command == app.TextDeleteBackward {
+	if event.Kind == vivaapp.TextCommandEvent && event.Command == vivaapp.TextDeleteBackward {
 		if result := state.mergeRenderedParagraph(); result.Handled {
 			state.focusRequest = result.Focus
 			state.invalidator.Invalidate()
 			if result.Focus == renderedSelectionID || state.rich.input == nil {
-				return app.TextState{Redraw: true}, nil
+				return vivaapp.TextState{Redraw: true}, nil
 			}
 			next := renderedInputState(state.rich.input)
 			next.Redraw = true
 			return next, nil
 		}
 	}
-	if event.Kind == app.TextCommandEvent && event.Command == app.TextDeleteForward {
+	if event.Kind == vivaapp.TextCommandEvent && event.Command == vivaapp.TextDeleteForward {
 		if result, handled := state.mergeRenderedForward(); handled {
 			state.focusRequest = result.Focus
 			state.invalidator.Invalidate()
 			if result.Focus == renderedSelectionID || state.rich.input == nil {
-				return app.TextState{Redraw: true}, nil
+				return vivaapp.TextState{Redraw: true}, nil
 			}
 			next := renderedInputState(state.rich.input)
 			next.Redraw = true
 			return next, nil
 		}
 	}
-	if event.Kind == app.TextCommandEvent && !state.rich.richComposing() {
+	if event.Kind == vivaapp.TextCommandEvent && !state.rich.richComposing() {
 		if next, handled := state.handleRichHorizontalTextCommand(event.Command); handled {
 			return next, nil
 		}
@@ -340,13 +340,13 @@ func applyRenderedTextEvent(state *model, event app.TextEvent, automaticPaste bo
 
 	if composing {
 		if event.HasReplacement && event.Replacement.Start == marked.Start && event.Replacement.End == marked.End &&
-			(event.Kind == app.TextSetMarked || event.Kind == app.TextInsert || event.Kind == app.TextPaste) {
+			(event.Kind == vivaapp.TextSetMarked || event.Kind == vivaapp.TextInsert || event.Kind == vivaapp.TextPaste) {
 			event.HasReplacement = false
 		}
 		// IMEs can submit a single opening quote after temporarily replacing
 		// a selection with preedit. Restore the original range before the
 		// ordinary pair transaction validates it against committed Markdown.
-		if event.Kind == app.TextInsert && !event.HasReplacement && punctuationPairs[event.Text] != "" &&
+		if event.Kind == vivaapp.TextInsert && !event.HasReplacement && punctuationPairs[event.Text] != "" &&
 			state.preferences.AutoPairs && !state.preferences.DisableSelectionWrap &&
 			rich.compositionStart.Start != rich.compositionStart.End && rich.input.CancelComposition() {
 			rich.input.SetSelection(rich.compositionStart)
@@ -354,18 +354,18 @@ func applyRenderedTextEvent(state *model, event app.TextEvent, automaticPaste bo
 			rich.compositionStart = text.Range{}
 			composing = false
 		}
-		if event.Kind == app.TextPaste {
-			event.Kind = app.TextInsert
+		if event.Kind == vivaapp.TextPaste {
+			event.Kind = vivaapp.TextInsert
 		}
 	}
-	if event.Kind == app.TextSetMarked && !composing {
+	if event.Kind == vivaapp.TextSetMarked && !composing {
 		rich.compositionStart = rich.input.Selection()
 		if event.HasReplacement {
 			rich.compositionStart = text.Range{Start: event.Replacement.Start, End: event.Replacement.End}
 		}
 		rich.imeState.compositionEdit = false
 	}
-	if event.Kind == app.TextCommandEvent && event.Command == app.TextUndo && composing {
+	if event.Kind == vivaapp.TextCommandEvent && event.Command == vivaapp.TextUndo && composing {
 		if rich.imeState.compositionEdit {
 			event.Apply(rich.input)
 		} else {
@@ -374,18 +374,18 @@ func applyRenderedTextEvent(state *model, event app.TextEvent, automaticPaste bo
 		rich.imeState.pendingCross = false
 		rich.imeState.compositionSelection = nil
 		rich.imeState.pendingView = nil
-		return app.TextStateOf(rich.input), nil
+		return vivaapp.TextStateOf(rich.input), nil
 	}
-	if event.Kind == app.TextCommandEvent && !composing && (event.Command == app.TextUndo || event.Command == app.TextRedo) {
+	if event.Kind == vivaapp.TextCommandEvent && !composing && (event.Command == vivaapp.TextUndo || event.Command == vivaapp.TextRedo) {
 		state.historyReveal = true
 		current := state.session.Current()
 		if current == nil || current.ID != rich.documentID {
-			return app.TextStateOf(rich.input), nil
+			return vivaapp.TextStateOf(rich.input), nil
 		}
 		return state.stepSourceHistory(event.Command, false), nil
 	}
 	smartPunctReplaced := false
-	if event.Kind == app.TextInsert && len(event.Text) == 1 && !event.HasReplacement && !composing &&
+	if event.Kind == vivaapp.TextInsert && len(event.Text) == 1 && !event.HasReplacement && !composing &&
 		state.preferences.SmartPunctuation && !rich.block.IsCard() && !rich.virtualBlock.literal && state.slash.documentID == 0 {
 		sel := rich.input.Selection()
 		if sel.Start == sel.End {
@@ -398,7 +398,7 @@ func applyRenderedTextEvent(state *model, event app.TextEvent, automaticPaste bo
 			lineBefore := curVal[lineStart:caretByte]
 			trimmed := strings.TrimLeft(lineBefore, " \t")
 			hrPending := event.Text == "-" && (trimmed == "-" || trimmed == "--")
-			if !hrPending && !smartPunctBlockedInLine(lineBefore) && !richBlockInsideCode(rich, caretByte) {
+			if !hrPending && !editorcore.SmartPunctBlockedInLine(lineBefore) && !richBlockInsideCode(rich, caretByte) {
 				res := editorcore.TransformSmartPunct(lineBefore, event.Text, state.chineseUI())
 				if res.Matched {
 					delRunes := utf8.RuneCountInString(lineBefore[len(lineBefore)-res.DeleteBeforeBytes:])
@@ -412,7 +412,7 @@ func applyRenderedTextEvent(state *model, event app.TextEvent, automaticPaste bo
 							sel = rich.input.Selection()
 						}
 						event.HasReplacement = true
-						event.Replacement = app.TextRange{Start: sel.Start - delRunes, End: sel.Start}
+						event.Replacement = vivaapp.TextRange{Start: sel.Start - delRunes, End: sel.Start}
 						smartPunctReplaced = true
 					}
 					event.Text = res.Insert
@@ -429,7 +429,7 @@ func applyRenderedTextEvent(state *model, event app.TextEvent, automaticPaste bo
 			return state.rich.m2TextResult(), nil
 		}
 	}
-	if !rich.virtual && !composing && (event.Kind == app.TextInsert || event.Kind == app.TextPaste || event.Kind == app.TextSetMarked || event.Kind == app.TextCommandEvent && (event.Command == app.TextDeleteBackward || event.Command == app.TextDeleteForward)) {
+	if !rich.virtual && !composing && (event.Kind == vivaapp.TextInsert || event.Kind == vivaapp.TextPaste || event.Kind == vivaapp.TextSetMarked || event.Kind == vivaapp.TextCommandEvent && (event.Command == vivaapp.TextDeleteBackward || event.Command == vivaapp.TextDeleteForward)) {
 		selection := rich.input.Selection()
 		start, end := selection.Start, selection.End
 		if event.HasReplacement {
@@ -439,14 +439,14 @@ func applyRenderedTextEvent(state *model, event app.TextEvent, automaticPaste bo
 		startByte, endByte := byteOffsetOfRune(value, start), byteOffsetOfRune(value, end)
 		crossEdit := !markdownedit.EditableRange(rich.block, startByte, endByte)
 		if !crossEdit && startByte < endByte && event.Text == "" &&
-			(event.Kind == app.TextPaste || event.Kind == app.TextCommandEvent) {
+			(event.Kind == vivaapp.TextPaste || event.Kind == vivaapp.TextCommandEvent) {
 			_, err := markdownedit.RemoveInlineToken([]byte(rich.source), rich.block, startByte, endByte)
 			crossEdit = err == nil
 		}
-		outside := rich.atInlineExit() && start == selection.Start && end == selection.End && event.Kind != app.TextCommandEvent
+		outside := rich.atInlineExit() && start == selection.Start && end == selection.End && event.Kind != vivaapp.TextCommandEvent
 		if crossEdit || outside {
 			replacement := event.Text
-			if event.Kind == app.TextCommandEvent {
+			if event.Kind == vivaapp.TextCommandEvent {
 				replacement = ""
 			}
 			var patchErr error
@@ -455,14 +455,14 @@ func applyRenderedTextEvent(state *model, event app.TextEvent, automaticPaste bo
 			}
 			if outside || patchErr != nil {
 				if sel, ok := state.markdownCommandSelection(event); ok {
-					if event.Kind == app.TextSetMarked {
+					if event.Kind == vivaapp.TextSetMarked {
 						target := state.captureViewTarget(state.session.Current())
 						target.InputSelection = rich.compositionStart
 						rich.imeState.pendingView = &target
 						rich.imeState.compositionSelection = &sel
 						rich.imeState.compositionEdit = true
 						event.Apply(rich.input)
-						return app.TextStateOf(rich.input), nil
+						return vivaapp.TextStateOf(rich.input), nil
 					}
 					r := command.InsertText([]byte(rich.source), sel, replacement, state.session.Current().Newline())
 					expected := rich.block.Visible[:startByte] + replacement + rich.block.Visible[endByte:]
@@ -473,7 +473,7 @@ func applyRenderedTextEvent(state *model, event app.TextEvent, automaticPaste bo
 						r.Sel = editing.TextSelection(at, at)
 					}
 					applyMarkdownCommandWithSelection(state, sel, r, false)
-					if r.Err == nil && event.Kind == app.TextInsert && state.rich.active && state.rich.input != nil && state.rich.input.String() == expected {
+					if r.Err == nil && event.Kind == vivaapp.TextInsert && state.rich.active && state.rich.input != nil && state.rich.input.String() == expected {
 						checkTypedSlash(state)
 					}
 					if moveInside && r.Err == nil && state.rich.active {
@@ -481,7 +481,7 @@ func applyRenderedTextEvent(state *model, event app.TextEvent, automaticPaste bo
 					}
 					return renderedInputState(state.rich.input), nil
 				}
-				return app.TextStateOf(rich.input), nil
+				return vivaapp.TextStateOf(rich.input), nil
 			}
 			rich.input.BreakUndoGroup()
 			rich.imeState.pendingCross = true
@@ -489,7 +489,7 @@ func applyRenderedTextEvent(state *model, event app.TextEvent, automaticPaste bo
 
 		}
 	}
-	if !composing && (event.Kind == app.TextInsert || event.Kind == app.TextPaste || event.Kind == app.TextSetMarked || event.Kind == app.TextCommandEvent && (event.Command == app.TextDeleteBackward || event.Command == app.TextDeleteForward)) {
+	if !composing && (event.Kind == vivaapp.TextInsert || event.Kind == vivaapp.TextPaste || event.Kind == vivaapp.TextSetMarked || event.Kind == vivaapp.TextCommandEvent && (event.Command == vivaapp.TextDeleteBackward || event.Command == vivaapp.TextDeleteForward)) {
 		target := state.captureViewTarget(state.session.Current())
 		if event.HasReplacement && !smartPunctReplaced {
 			target.InputSelection = text.Range{Start: event.Replacement.Start, End: event.Replacement.End}
@@ -509,7 +509,7 @@ func applyRenderedTextEvent(state *model, event app.TextEvent, automaticPaste bo
 		beforeSelection = rich.compositionStart
 	}
 	event.Apply(rich.input)
-	if !composing && rich.input != nil && (event.Kind == app.TextSetSelection || event.Kind == app.TextCommandEvent && liveSelectionMoveCommand(event.Command)) {
+	if !composing && rich.input != nil && (event.Kind == vivaapp.TextSetSelection || event.Kind == vivaapp.TextCommandEvent && liveSelectionMoveCommand(event.Command)) {
 		if _, stillComposing := rich.input.Composition(); !stillComposing && (activeSurfaceController{state: state}).maybeEnterLiveMath() {
 			return renderedInputState(state.rich.input), nil
 		}
@@ -533,7 +533,7 @@ func applyRenderedTextEvent(state *model, event app.TextEvent, automaticPaste bo
 				if r.Err != nil {
 					state.refuseRenderedInput(before, value)
 					state.message = state.commandErrorText(r.Err)
-					return app.TextStateOf(state.rich.input), nil
+					return vivaapp.TextStateOf(state.rich.input), nil
 				}
 				applyMarkdownCommandWithSelection(state, sel, r, false)
 				return renderedInputState(state.rich.input), nil
@@ -542,18 +542,18 @@ func applyRenderedTextEvent(state *model, event app.TextEvent, automaticPaste bo
 	}
 
 	if previous != rich.input.String() {
-		if composing || event.Kind == app.TextSetMarked {
+		if composing || event.Kind == vivaapp.TextSetMarked {
 			rich.imeState.compositionEdit = true
 		}
 	}
-	if event.Kind != app.TextCommandEvent || event.Command != app.TextUndo && event.Command != app.TextRedo {
-		if event.Kind == app.TextInsert && !composing {
+	if event.Kind != vivaapp.TextCommandEvent || event.Command != vivaapp.TextUndo && event.Command != vivaapp.TextRedo {
+		if event.Kind == vivaapp.TextInsert && !composing {
 			checkTypedSlash(state)
 		}
 		state.checkWikiLinkTrigger()
 		state.aiCtrl().onEditorTypingForGhost()
 		if _, pending := rich.input.Composition(); !pending && (previous != rich.input.String() || composing && rich.block.Visible != rich.input.String()) {
-			if !composing && event.Kind == app.TextInsert && state.updateM2Typing(beforeSelection.End) {
+			if !composing && event.Kind == vivaapp.TextInsert && state.updateM2Typing(beforeSelection.End) {
 				return state.rich.m2TextResult(), nil
 			}
 			if composing && commitMarkdownComposition(state, beforeSelection) {
@@ -568,15 +568,15 @@ func applyRenderedTextEvent(state *model, event app.TextEvent, automaticPaste bo
 				return renderedInputState(state.rich.input), nil
 			}
 		}
-		return app.TextStateOf(rich.input), nil
+		return vivaapp.TextStateOf(rich.input), nil
 	}
 	return state.stepSourceHistory(event.Command, false), nil
 }
 
 // Retain heading-delete behavior through the command/ApplyPatches pipeline.
-func (state *model) deleteRenderedHeading(event app.TextEvent) bool {
+func (state *model) deleteRenderedHeading(event vivaapp.TextEvent) bool {
 	rich := &state.rich
-	if event.Kind != app.TextCommandEvent || event.Command != app.TextDeleteBackward && event.Command != app.TextDeleteForward || rich.virtual || rich.block.Kind != markdownedit.Heading || rich.input == nil {
+	if event.Kind != vivaapp.TextCommandEvent || event.Command != vivaapp.TextDeleteBackward && event.Command != vivaapp.TextDeleteForward || rich.virtual || rich.block.Kind != markdownedit.Heading || rich.input == nil {
 		return false
 	}
 	sel, ok := state.markdownCommandSelection(event)
@@ -586,9 +586,9 @@ func (state *model) deleteRenderedHeading(event app.TextEvent) bool {
 	selection := rich.input.Selection()
 	runes := rich.input.RuneCount()
 	all := selection.Start == 0 && selection.End == runes
-	lastBackward := runes == 1 && selection.Start == 1 && selection.End == 1 && event.Command == app.TextDeleteBackward
-	lastForward := runes == 1 && selection.Start == 0 && selection.End == 0 && event.Command == app.TextDeleteForward
-	atStart := selection.Start == 0 && selection.End == 0 && event.Command == app.TextDeleteBackward
+	lastBackward := runes == 1 && selection.Start == 1 && selection.End == 1 && event.Command == vivaapp.TextDeleteBackward
+	lastForward := runes == 1 && selection.Start == 0 && selection.End == 0 && event.Command == vivaapp.TextDeleteForward
+	atStart := selection.Start == 0 && selection.End == 0 && event.Command == vivaapp.TextDeleteBackward
 	if !all && !lastBackward && !lastForward && !atStart {
 		return false
 	}

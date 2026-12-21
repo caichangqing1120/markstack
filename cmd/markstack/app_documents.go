@@ -2,12 +2,14 @@ package main
 
 import (
 	"errors"
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
+	"markstack/internal/assetledger"
 	"markstack/internal/session"
+	"markstack/internal/viewportmotion"
 	"markstack/internal/workspace"
 	"path/filepath"
 	"slices"
@@ -18,8 +20,8 @@ func (state *model) openFolder() {
 	if !state.prepareDocumentNavigation() {
 		return
 	}
-	root, err := app.OpenDirectory(app.OpenDirectoryOptions{Title: state.local("选择工作区", "Choose workspace")})
-	if errors.Is(err, app.ErrCanceled) {
+	root, err := vivaapp.OpenDirectory(vivaapp.OpenDirectoryOptions{Title: state.local("选择工作区", "Choose workspace")})
+	if errors.Is(err, vivaapp.ErrCanceled) {
 		return
 	}
 	if err != nil {
@@ -39,8 +41,8 @@ func (state *model) openFiles() {
 	if !state.prepareDocumentNavigation() {
 		return
 	}
-	paths, err := app.OpenFiles(app.OpenFileOptions{Title: state.local("打开文档", "Open document")})
-	if errors.Is(err, app.ErrCanceled) {
+	paths, err := vivaapp.OpenFiles(vivaapp.OpenFileOptions{Title: state.local("打开文档", "Open document")})
+	if errors.Is(err, vivaapp.ErrCanceled) {
 		return
 	}
 	if err != nil {
@@ -60,10 +62,10 @@ func openFileResult(state *model, path string) (bool, error) {
 }
 
 func (state *model) saveActive(choosePath bool) {
-	state.saveActiveWithPicker(choosePath, app.SaveFile)
+	state.saveActiveWithPicker(choosePath, vivaapp.SaveFile)
 }
 
-func (state *model) saveActiveWithPicker(choosePath bool, saveFile func(app.SaveFileOptions) (string, error)) {
+func (state *model) saveActiveWithPicker(choosePath bool, saveFile func(vivaapp.SaveFileOptions) (string, error)) {
 	current := state.session.Current()
 	if current == nil {
 		return
@@ -83,17 +85,17 @@ func (state *model) saveActiveWithPicker(choosePath bool, saveFile func(app.Save
 	if !state.flushCardDraft() {
 		return
 	}
-	if choosePath && current.Path != "" && len(state.media.pendingImageRenames[current.ID]) > 0 {
+	if choosePath && current.Path != "" && len(state.media.renames.Pending[current.ID]) > 0 {
 		state.message = state.local("当前文档包含未保存的图片重命名，请先保存或撤销后再另存为", "Save or undo pending image renames before Save As")
 		return
 	}
 	path := ""
 	if choosePath || current.Path == "" {
 		var err error
-		path, err = saveFile(app.SaveFileOptions{
+		path, err = saveFile(vivaapp.SaveFileOptions{
 			Title: state.local("保存文档", "Save document"), SuggestedName: current.Title, DefaultExtension: saveExtension(current),
 		})
-		if errors.Is(err, app.ErrCanceled) {
+		if errors.Is(err, vivaapp.ErrCanceled) {
 			return
 		}
 		if err != nil {
@@ -109,8 +111,8 @@ func (state *model) saveActiveWithPicker(choosePath bool, saveFile func(app.Save
 			state.observeDisk(current, true)
 		}
 	} else {
-		if state.chrome.encodingFailureID == current.ID {
-			state.chrome.encodingFailureID = 0
+		if state.chrome.view.EncodingFailureID == current.ID {
+			state.chrome.view.EncodingFailureID = 0
 		}
 		state.media.commitPendingImageRenames(state.session.Current().ID)
 		state.persistence.recordLocalSnapshot(state.session.Current())
@@ -126,10 +128,10 @@ func (state *model) saveActiveWithPicker(choosePath bool, saveFile func(app.Save
 }
 
 func (state *model) resolve(decision session.Decision) {
-	state.resolveWithSavePicker(decision, app.SaveFile)
+	state.resolveWithSavePicker(decision, vivaapp.SaveFile)
 }
 
-func (state *model) resolveWithSavePicker(decision session.Decision, saveFile func(app.SaveFileOptions) (string, error)) {
+func (state *model) resolveWithSavePicker(decision session.Decision, saveFile func(vivaapp.SaveFileOptions) (string, error)) {
 	confirmation := state.session.Pending()
 	if confirmation == nil {
 		return
@@ -147,10 +149,10 @@ func (state *model) resolveWithSavePicker(decision session.Decision, saveFile fu
 	path := ""
 	if decision == session.Save && confirmation.Document.Path == "" {
 		var err error
-		path, err = saveFile(app.SaveFileOptions{
+		path, err = saveFile(vivaapp.SaveFileOptions{
 			Title: state.local("保存文档", "Save document"), SuggestedName: confirmation.Document.Title, DefaultExtension: saveExtension(confirmation.Document),
 		})
-		if errors.Is(err, app.ErrCanceled) {
+		if errors.Is(err, vivaapp.ErrCanceled) {
 			return
 		}
 		if err != nil {
@@ -174,10 +176,10 @@ func (state *model) resolveWithSavePicker(decision session.Decision, saveFile fu
 		state.recordRecentFile(confirmation.Document.Path)
 	}
 	if decision == session.Discard {
-		state.media.deferredImageRollbacks = append(state.media.deferredImageRollbacks, confirmation.Document)
+		state.media.renames.DeferredRollbacks = append(state.media.renames.DeferredRollbacks, confirmation.Document)
 	}
 	if decision == session.Cancel {
-		state.media.deferredImageRollbacks = nil
+		state.media.renames.DeferredRollbacks = nil
 		state.allowClose = nil
 		state.persistence.quitDiscarded = false
 		state.persistence.sessionWriter.markDirty()
@@ -195,11 +197,13 @@ func (state *model) resolveWithSavePicker(decision session.Decision, saveFile fu
 	if !completed {
 		return
 	}
-	if len(state.media.deferredImageRollbacks) > 0 {
-		for _, doc := range state.media.deferredImageRollbacks {
-			state.media.rollbackPendingImageRenames(previousRoot, doc)
+	if len(state.media.renames.DeferredRollbacks) > 0 {
+		for _, item := range state.media.renames.DeferredRollbacks {
+			if doc, ok := item.(*session.Document); ok && doc != nil {
+				state.media.renames.RollbackPending(previousRoot, assetledger.RollbackDocument{ID: doc.ID, Path: doc.Path, SavedLocation: doc.SavedLocation()})
+			}
 		}
-		state.media.deferredImageRollbacks = nil
+		state.media.renames.DeferredRollbacks = nil
 	}
 	if confirmation.Action == session.SwitchWorkspace {
 		finishWorkspaceSwitch(state, previousRoot, false)
@@ -281,26 +285,26 @@ func (state *model) resetDocumentView() {
 	state.media.imageInspector = imageInspectorState{}
 	(activeSurfaceController{state: state}).DeactivateAll()
 	state.html = richHTMLView{}
-	state.readingSelection.Clear()
-	state.readingDragging = false
-	state.readingSource, state.readingDocumentID = "", 0
+	state.reading.Selection.Clear()
+	state.reading.Dragging = false
+	state.reading.Source, state.reading.DocumentID = "", 0
 	state.chrome.headingMenuOpen = false
 	state.chrome.formatMenu = markdownMenu{}
 	state.chrome.linkOpen, state.sourceLink = false, sourceLinkSelection{}
-	state.chrome.quietChrome = false
+	state.chrome.view.QuietChrome = false
 	state.chrome.docTitleMenuOpen = false
 	state.chrome.inPaperTOCPopover = false
 	state.slash = slashMenu{}
 	state.gutter = gutterState{hoverBlock: -1, menuBlock: -1, dragBlock: -1}
 	state.find.open = false
 	state.find.matches = nil
-	state.find.ends = nil
+	state.find.engine.Ends = nil
 	state.find.visual = nil
-	state.find.document = 0
-	state.find.deferred = false
-	state.find.positionDeferred = false
+	state.find.engine.Document = 0
+	state.find.engine.Deferred = false
+	state.find.engine.PositionDeferred = false
 	state.previewScroll = 0
-	state.stopPreviewGlide()
+	state.viewport.Stop()
 	state.writing = writingMotion{}
 	state.sourceShift = 0
 	state.anchor = scrollMotion{}
@@ -310,9 +314,9 @@ func (state *model) resetDocumentView() {
 			state.sourceLocation = nil
 		}
 	}
-	state.pendingAnchor = -1
-	state.pendingSourceAnchor = -1
-	state.sourceAnchor = scrollMotion{}
+	state.viewport.PendingAnchor = -1
+	state.viewport.PendingSourceAnchor = -1
+	state.viewport.SourceAnchor = viewportmotion.Motion{}
 	state.linkPress = ""
 	state.previewLinkHits = nil
 	state.historyReveal = false
@@ -322,30 +326,30 @@ func (state *model) resetDocumentView() {
 			state.mode = renderedMode
 		} else if current.ReadOnly() || current.Kind == workspace.CodeKind || current.Kind == workspace.PlainKind {
 			if state.mode != editMode {
-				if !state.chrome.forcedSourceMode {
-					state.chrome.preferredMarkdownMode = state.mode
-					state.chrome.hasPreferredMarkdownMode = true
+				if !state.chrome.view.ForcedSourceMode {
+					state.chrome.view.PreferredMarkdownMode = state.mode
+					state.chrome.view.HasPreferredMarkdownMode = true
 				}
-				state.chrome.forcedSourceMode = true
+				state.chrome.view.ForcedSourceMode = true
 				state.mode = editMode
 			}
-		} else if current.Kind == workspace.MarkdownKind && state.chrome.forcedSourceMode {
-			state.chrome.forcedSourceMode = false
-			if state.chrome.hasPreferredMarkdownMode && state.cmdReg().canUseViewMode(state.chrome.preferredMarkdownMode) {
-				state.mode = state.chrome.preferredMarkdownMode
+		} else if current.Kind == workspace.MarkdownKind && state.chrome.view.ForcedSourceMode {
+			state.chrome.view.ForcedSourceMode = false
+			if state.chrome.view.HasPreferredMarkdownMode && state.cmdReg().canUseViewMode(state.chrome.view.PreferredMarkdownMode) {
+				state.mode = state.chrome.view.PreferredMarkdownMode
 			}
 		} else if current.Kind == workspace.RichHTMLKind {
 			if state.mode == splitMode {
-				if !state.chrome.forcedSourceMode {
-					state.chrome.preferredMarkdownMode = splitMode
-					state.chrome.hasPreferredMarkdownMode = true
+				if !state.chrome.view.ForcedSourceMode {
+					state.chrome.view.PreferredMarkdownMode = splitMode
+					state.chrome.view.HasPreferredMarkdownMode = true
 				}
-				state.chrome.forcedSourceMode = true
+				state.chrome.view.ForcedSourceMode = true
 				state.mode = renderedMode
-			} else if state.chrome.forcedSourceMode {
-				if state.chrome.hasPreferredMarkdownMode && state.chrome.preferredMarkdownMode == readMode {
+			} else if state.chrome.view.ForcedSourceMode {
+				if state.chrome.view.HasPreferredMarkdownMode && state.chrome.view.PreferredMarkdownMode == readMode {
 					state.mode = readMode
-					state.chrome.forcedSourceMode = false
+					state.chrome.view.ForcedSourceMode = false
 				} else {
 					state.mode = renderedMode
 				}

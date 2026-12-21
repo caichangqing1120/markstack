@@ -240,10 +240,11 @@ func (c *checker) image(ref markdownmedia.ImageReference, checked map[string]err
 	if c.Image == nil {
 		return
 	}
-	err, seen := checked[ref.Destination]
+	key := markdownmedia.LocalImageKey(ref.Destination)
+	err, seen := checked[key]
 	if !seen {
 		err = c.Image(ref.Destination)
-		checked[ref.Destination] = err
+		checked[key] = err
 	}
 	switch {
 	case errors.Is(err, fs.ErrNotExist):

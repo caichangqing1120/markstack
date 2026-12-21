@@ -25,6 +25,10 @@ type SourceSliceEdit struct {
 var (
 	ErrNewlineMismatch = errors.New("replacement must use the document's newline")
 	ErrSourceTooLarge  = errors.New("source edit exceeds the document size limit")
+	// ErrCompositionPending is returned when a save or patch arrives before an
+	// active text composition commits. It lives here so GUI-free packages can
+	// match it without importing session.
+	ErrCompositionPending = errors.New("finish text composition before saving")
 )
 
 // MaterializeSourceSliceEdits verifies all source provenance and new text before

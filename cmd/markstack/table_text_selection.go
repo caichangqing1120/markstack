@@ -3,11 +3,11 @@ package main
 import (
 	"unicode/utf8"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
@@ -17,7 +17,7 @@ type tableTextSelection struct {
 	block        markdownedit.Block
 	anchor, head markdownedit.TablePoint
 	input        *text.Editor
-	native       app.TextInput
+	native       vivaapp.TextInput
 }
 
 type tableSelectionDrag struct {
@@ -149,7 +149,7 @@ func selectTableTextRange(state *model, index int, block markdownedit.Block, anc
 
 // The native input owns only the replacement draft. Until composition commits,
 // the selected cells and source transaction remain unchanged.
-func tableSelectionTextInput(state *model) *app.TextInput {
+func tableSelectionTextInput(state *model) *vivaapp.TextInput {
 	current, selection := state.session.Current(), &state.selection
 	part := selection.tableText
 	if state.mode != renderedMode || current == nil || current.ReadOnly() || !selection.active || part == nil || !selection.editable || selection.documentID != current.ID || selection.source != current.Text() {
@@ -160,7 +160,7 @@ func tableSelectionTextInput(state *model) *app.TextInput {
 		part.input.SetSelection(text.Range{End: part.input.RuneCount()})
 	}
 	part.native.Editor = nil
-	part.native.State = app.TextStateOf(part.input)
+	part.native.State = vivaapp.TextStateOf(part.input)
 	part.native.HideNativeOverlays = true
 	part.native.NavigationKeys = true
 	part.native.CopyOverride = true
@@ -371,7 +371,7 @@ func onTableTextSelectionKey(state *model, event gfx.KeyEvent) gfx.EventResult {
 	if part.input != nil {
 		if _, composing := part.input.Composition(); composing {
 			if event.Key == gfx.KeyEscape {
-				state.onTableSelectionTextEvent(app.TextEvent{Kind: app.TextCancelComposition})
+				state.onTableSelectionTextEvent(vivaapp.TextEvent{Kind: vivaapp.TextCancelComposition})
 			}
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedSelectionID}
 		}
@@ -427,7 +427,7 @@ func onTableTextSelectionKey(state *model, event gfx.KeyEvent) gfx.EventResult {
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedSelectionID}
 }
 
-func snapTableCellTextEvent(state *model, event app.TextEvent, beforeCaret int) {
+func snapTableCellTextEvent(state *model, event vivaapp.TextEvent, beforeCaret int) {
 	table := &state.table
 	if table.input == nil || table.tableComposing() || table.input.String() != table.cell.Visible {
 		return
@@ -504,57 +504,57 @@ func paintTableSelectionDraft(state *model, canvas *gfx.Canvas, palette colors) 
 	canvas.Fill(ui.Rect{X: band.X, Y: band.Y + band.Height - 1, Width: width, Height: 1}, palette.accent)
 }
 
-func (state *model) onTableSelectionTextEvent(event app.TextEvent) (app.TextState, error) {
+func (state *model) onTableSelectionTextEvent(event vivaapp.TextEvent) (vivaapp.TextState, error) {
 	part := state.selection.tableText
 	if tableSelectionTextInput(state) == nil || part == nil || part.input == nil {
-		return app.TextState{}, nil
+		return vivaapp.TextState{}, nil
 	}
 	input := part.input
 	_, composing := input.Composition()
 	wasComposing := composing
-	if event.Kind == app.TextCommandEvent && !composing {
+	if event.Kind == vivaapp.TextCommandEvent && !composing {
 		switch event.Command {
-		case app.TextSelectAll:
+		case vivaapp.TextSelectAll:
 			selectAllRenderedDocumentIf(state, true)
-			return app.TextState{Redraw: true}, nil
-		case app.TextMoveLeft, app.TextMoveRight, app.TextMoveLeftAndModifySelection, app.TextMoveRightAndModifySelection:
+			return vivaapp.TextState{Redraw: true}, nil
+		case vivaapp.TextMoveLeft, vivaapp.TextMoveRight, vivaapp.TextMoveLeftAndModifySelection, vivaapp.TextMoveRightAndModifySelection:
 			key, modifiers := gfx.KeyLeft, gfx.Modifiers(0)
-			if event.Command == app.TextMoveRight || event.Command == app.TextMoveRightAndModifySelection {
+			if event.Command == vivaapp.TextMoveRight || event.Command == vivaapp.TextMoveRightAndModifySelection {
 				key = gfx.KeyRight
 			}
-			if event.Command == app.TextMoveLeftAndModifySelection || event.Command == app.TextMoveRightAndModifySelection {
+			if event.Command == vivaapp.TextMoveLeftAndModifySelection || event.Command == vivaapp.TextMoveRightAndModifySelection {
 				modifiers = gfx.ModifierShift
 			}
 			onTableTextSelectionKey(state, gfx.KeyEvent{Target: renderedSelectionID, Key: key, Modifiers: modifiers})
-			return app.TextState{Redraw: true}, nil
-		case app.TextUndo, app.TextRedo:
+			return vivaapp.TextState{Redraw: true}, nil
+		case vivaapp.TextUndo, vivaapp.TextRedo:
 			return state.stepSourceHistory(event.Command, false), nil
-		case app.TextDeleteBackward, app.TextDeleteForward:
+		case vivaapp.TextDeleteBackward, vivaapp.TextDeleteForward:
 			state.applyRenderedSelectionCommand("", false)
-			return app.TextState{Redraw: true}, nil
-		case app.TextInsertNewline:
+			return vivaapp.TextState{Redraw: true}, nil
+		case vivaapp.TextInsertNewline:
 			addRowAfterTableSelection(state)
-			return app.TextState{Redraw: true}, nil
-		case app.TextInsertLineBreak:
+			return vivaapp.TextState{Redraw: true}, nil
+		case vivaapp.TextInsertLineBreak:
 			state.applyRenderedSelectionCommand("\n", false)
-			return app.TextState{Redraw: true}, nil
+			return vivaapp.TextState{Redraw: true}, nil
 		default:
-			return app.TextStateOf(input), nil
+			return vivaapp.TextStateOf(input), nil
 		}
 	}
-	if event.Kind == app.TextPaste || event.Kind == app.TextInsert {
+	if event.Kind == vivaapp.TextPaste || event.Kind == vivaapp.TextInsert {
 		event.Text = normalizeRenderedClipboard(event.Text)
 	}
 	event.Apply(input)
 	_, composing = input.Composition()
-	if !composing && event.Kind != app.TextCancelComposition && (event.Kind == app.TextInsert || event.Kind == app.TextPaste || event.Kind == app.TextUnmark && wasComposing) {
+	if !composing && event.Kind != vivaapp.TextCancelComposition && (event.Kind == vivaapp.TextInsert || event.Kind == vivaapp.TextPaste || event.Kind == vivaapp.TextUnmark && wasComposing) {
 		value := input.String()
 		nativeSelection := directedCodeSelection(input)
 		part.input = nil
 		applyTableSelectionReplacement(state, value, &nativeSelection)
-		return app.TextState{Redraw: true}, nil
+		return vivaapp.TextState{Redraw: true}, nil
 	}
-	next := app.TextStateOf(input)
+	next := vivaapp.TextStateOf(input)
 	next.Redraw = true
 	return next, nil
 }
@@ -605,11 +605,11 @@ func applyTableSelectionReplacement(state *model, inserted string, nativeSelecti
 	return applyMarkdownCommandWithSelection(state, selection.sourceSelection, r, false)
 }
 
-func extendTableTextCommand(state *model, command app.TextCommand) bool {
+func extendTableTextCommand(state *model, command vivaapp.TextCommand) bool {
 	key := gfx.KeyLeft
 	switch command {
-	case app.TextMoveLeftAndModifySelection:
-	case app.TextMoveRightAndModifySelection:
+	case vivaapp.TextMoveLeftAndModifySelection:
+	case vivaapp.TextMoveRightAndModifySelection:
 		key = gfx.KeyRight
 	default:
 		return false

@@ -32,6 +32,21 @@ func benchmarkDecodePixels(data []byte) (imagecodec.Pixels, error) {
 	return imagecodec.Pixels{Width: width, Height: height, Stride: width * 4, Pix: make([]byte, 4)}, nil
 }
 
+// B10 budgets: the spec requires the host cold frame under 2.0 ms and allows
+// CI runners a 5.0 ms anti-flake budget. The benchmark fails when the measured
+// frame exceeds the applicable budget instead of silently reporting the number.
+const (
+	b10LocalBudget = 2 * time.Millisecond
+	b10CIBudget    = 5 * time.Millisecond
+)
+
+func benchmarkB10Budget() time.Duration {
+	if os.Getenv("CI") != "" {
+		return b10CIBudget
+	}
+	return b10LocalBudget
+}
+
 // B10 measures a cold UI frame, including parsing, zero-byte security probes,
 // lazy pool creation with production defaults, submission and placeholder
 // layout. Real background decoders run normally. Setup, waiting for the
@@ -99,5 +114,14 @@ func BenchmarkMarkdownImageViewportScrollAsync(b *testing.B) {
 		}
 		state.shutdownBackground()
 		clearPreviewImageTargetCache(&state.media)
+	}
+	// Calibration runs with tiny iteration counts are warmup noise. The final
+	// run carries the measured budget check.
+	b.StopTimer()
+	if b.N >= 16 {
+		perOp := b.Elapsed() / time.Duration(b.N)
+		if budget := benchmarkB10Budget(); perOp > budget {
+			b.Fatalf("cold image frame %v/op exceeds B10 budget %v (CI budget %v)", perOp, budget, b10CIBudget)
+		}
 	}
 }

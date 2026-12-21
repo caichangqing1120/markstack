@@ -374,7 +374,7 @@ func TestExplicitLineEndingConversionRefusesUnretainedUndo(t *testing.T) {
 		}
 		before, choice, selection := d.Text(), d.Newline(), d.Editor.Selection()
 		undo, redo := d.Editor.CanUndo(), d.Editor.CanRedo()
-		if changed, err := d.ConvertLineEndings("\r\n"); changed || !errors.Is(err, text.ErrUndoBudget) || d.Text() != before || d.Newline() != choice || d.Editor.Selection() != selection || d.Editor.CanUndo() != undo || d.Editor.CanRedo() != redo {
+		if changed, err := d.ConvertLineEndings("\r\n"); changed || !errors.Is(err, ErrUndoBudget) || d.Text() != before || d.Newline() != choice || d.Editor.Selection() != selection || d.Editor.CanUndo() != undo || d.Editor.CanRedo() != redo {
 			t.Fatalf("budget refusal mutated draft: changed=%v err=%v", changed, err)
 		}
 		got, err := os.ReadFile(path)

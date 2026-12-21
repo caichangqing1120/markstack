@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"markstack/internal/editproposal"
+	"markstack/internal/mcpbridge"
+	"markstack/internal/portablemode"
 	"markstack/internal/workspace"
 )
 
@@ -66,7 +68,7 @@ func TestPortableRoutesAllPersistentPaths(t *testing.T) {
 	for _, key := range []string{"MARKSTACK_SETTINGS_PATH", "MARKSTACK_SESSION_PATH", "MARKSTACK_RECOVERY_PATH", "MARKSTACK_RECENT_PATH", "MARKSTACK_SNAPSHOTS_DIR", "MARKSTACK_AI_CONFIG_PATH", "MARKSTACK_IMAGEHOST_PATH", "MARKSTACK_SYNC_CONFIG_PATH", "MARKSTACK_MCP_RUNTIME_PATH", "MARKSTACK_REMOTE_IMAGE_CACHE"} {
 		t.Setenv(key, "")
 	}
-	applyPortableEnvironmentIfPresent("")
+	portablemode.ApplyEnvironmentIfPresent("")
 	for _, key := range []string{"MARKSTACK_SYNC_CONFIG_PATH", "MARKSTACK_MCP_RUNTIME_PATH", "MARKSTACK_REMOTE_IMAGE_CACHE"} {
 		if !strings.HasPrefix(os.Getenv(key), dir+string(filepath.Separator)) {
 			t.Errorf("%s escaped portable dir", key)
@@ -222,7 +224,7 @@ func TestWorkspaceReadRejectsReplacedAndGrowingFiles(t *testing.T) {
 	if err := root.Rename("new.md", "note.md"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readWorkspaceFileVersion(root, "note.md", expected); err == nil {
+	if _, err := mcpbridge.ReadWorkspaceFileVersion(root, "note.md", expected); err == nil {
 		t.Error("replaced file passed old stat validation")
 	}
 	expected, err = root.Lstat("note.md")
@@ -232,7 +234,7 @@ func TestWorkspaceReadRejectsReplacedAndGrowingFiles(t *testing.T) {
 	if err := os.Truncate(path, workspace.MaxDocumentSize+1); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := readWorkspaceFileVersion(root, "note.md", expected); err == nil {
+	if _, err := mcpbridge.ReadWorkspaceFileVersion(root, "note.md", expected); err == nil {
 		t.Error("growing file bypassed size bound")
 	}
 }

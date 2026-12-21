@@ -373,10 +373,10 @@ func (review *publicationRepair) paintList(s *model, p *publicationPanel, c *gfx
 				detail = local("需手动调整", "Needs review")
 				detailInk = pal.warning
 			case issue.Kind == "diagram-text":
-				detail = diagramPoints(issue.DiagramPt) + " → " + diagramPoints(review.trial.result.diagrams[issue.Block].pt)
+				detail = publication.DiagramPoints(issue.DiagramPt) + " → " + publication.DiagramPoints(review.trial.result.diagrams[issue.Block].Pt)
 				m := review.trial.result.diagrams[issue.Block]
-				if m.last > m.first {
-					detail += fmt.Sprintf(local(" · %d 页", " · %d pages"), m.last-m.first+1)
+				if m.Last > m.First {
+					detail += fmt.Sprintf(local(" · %d 页", " · %d pages"), m.Last-m.First+1)
 				}
 				detailInk = pal.success
 			case issue.Kind == "wide-table":

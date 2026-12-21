@@ -492,11 +492,10 @@ func TestTyporaSourceRoundTripEndsWhenLeftAnotherWay(t *testing.T) {
 	if state.mode != renderedMode {
 		t.Fatalf("after leaving by the menu the toggle returned to %v", state.mode)
 	}
-	memory := &state.chrome.sourceReturn
 	closed := &session.Document{}
-	memory.remember(closed, splitMode)
-	memory.keepOnly(state.session.Tabs)
-	if _, ok := memory.lookup(closed); ok {
+	state.chrome.view.RememberSourceReturn(closed, splitMode)
+	state.chrome.view.KeepSourceReturn(openDocumentKeys(state.session.Tabs))
+	if _, ok := state.chrome.view.SourceReturnMode(closed); ok {
 		t.Fatal("a closed document kept its record")
 	}
 }

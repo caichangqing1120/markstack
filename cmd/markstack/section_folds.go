@@ -12,6 +12,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"markstack/internal/markdownedit"
 	"markstack/internal/session"
+	"markstack/internal/viewportmotion"
 	"markstack/internal/workspace"
 )
 
@@ -126,7 +127,7 @@ func selectedLongRange(s *model) (int, int) {
 	if s.mode == renderedMode && (s.rich.active || s.codeBlock.active || s.table.active || s.selection.active) {
 		return s.captureViewTarget(doc).Selection.Range()
 	}
-	if s.mode == readMode && !s.readingSelection.Empty() && s.readingSelectionValid() {
+	if s.mode == readMode && !s.reading.Selection.Empty() && readingSelectionValid(&s.reading, s.mode, s.session.Current()) {
 		sel := s.readingHighlight()
 		if sel.first >= 0 && sel.last < len(s.parsed.Blocks) {
 			start, end, _ := s.preview.embeds.SourceRange(s.parsed.Blocks[sel.first].Start, s.parsed.Blocks[sel.last].End)
@@ -203,10 +204,10 @@ func toggleSectionFold(s *model, index int) bool {
 			d.Editor.MoveTo(panel.entries[index].Rune, false)
 			s.deactivateRenderedView(d)
 			s.codeBlock, s.table = codeBlockEditor{}, tableEditor{}
-			s.readingSelection.Clear()
-			s.readingDragging = false
-			s.pendingAnchor, s.pendingSourceAnchor = -1, -1
-			s.anchor, s.sourceAnchor = scrollMotion{}, scrollMotion{}
+			s.reading.Selection.Clear()
+			s.reading.Dragging = false
+			s.viewport.PendingAnchor, s.viewport.PendingSourceAnchor = -1, -1
+			s.anchor, s.viewport.SourceAnchor = scrollMotion{}, viewportmotion.Motion{}
 		}
 		pos.Folded = slices.Insert(pos.Folded, i, span.heading)
 	}
@@ -248,12 +249,12 @@ func revealExperienceOffset(s *model, offset int) bool {
 	expandSectionRange(s, offset, offset)
 	caret := d.Editor.RuneIndex(offset)
 	d.Editor.MoveTo(caret, false)
-	s.anchor, s.sourceAnchor = scrollMotion{}, scrollMotion{}
+	s.anchor, s.viewport.SourceAnchor = scrollMotion{}, viewportmotion.Motion{}
 	if s.mode == editMode || s.mode == splitMode {
-		s.pendingSourceAnchor = caret
+		s.viewport.PendingSourceAnchor = caret
 		s.focusRequest = sourceID
 		if s.mode == splitMode {
-			s.pendingAnchor = offset
+			s.viewport.PendingAnchor = offset
 		}
 		s.invalidator.Invalidate()
 		return true
@@ -348,11 +349,11 @@ func prepareDocumentFolds(s *model) {
 	if s.pendingCompositionFocus().IsZero() {
 		a, b := selectedLongRange(s)
 		expandSectionRange(s, a, b)
-		if s.pendingAnchor >= 0 {
-			expandSectionRange(s, s.pendingAnchor, s.pendingAnchor)
+		if s.viewport.PendingAnchor >= 0 {
+			expandSectionRange(s, s.viewport.PendingAnchor, s.viewport.PendingAnchor)
 		}
-		if s.pendingSourceAnchor >= 0 {
-			at := v.editor.ByteOffset(min(s.pendingSourceAnchor, v.editor.RuneCount()))
+		if s.viewport.PendingSourceAnchor >= 0 {
+			at := v.editor.ByteOffset(min(s.viewport.PendingSourceAnchor, v.editor.RuneCount()))
 			expandSectionRange(s, at, at)
 		}
 	}

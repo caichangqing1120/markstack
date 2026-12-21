@@ -2,10 +2,10 @@ package main
 
 import (
 	"errors"
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
 	"markstack/internal/session"
@@ -284,7 +284,7 @@ func (state *model) formatInline(command formatCommand) {
 					context:   &linkFormatCtx,
 					tableCell: linkCtx,
 				}
-				if clipVal, err := app.ClipboardText(); err == nil {
+				if clipVal, err := vivaapp.ClipboardText(); err == nil {
 					dest := strings.TrimSpace(clipVal)
 					lower := strings.ToLower(dest)
 					if (strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")) && markdownedit.SafeLinkURL(dest) {
@@ -333,7 +333,7 @@ func (state *model) formatInline(command formatCommand) {
 			start, end = context.caret, context.caret
 		}
 		value, err := pickMarkdownImageMarkup(state, context.document, start, end, "", "", state.mode == renderedMode)
-		if err != nil && !errors.Is(err, app.ErrCanceled) {
+		if err != nil && !errors.Is(err, vivaapp.ErrCanceled) {
 			state.message = err.Error()
 		}
 		if err == nil && value != "" {

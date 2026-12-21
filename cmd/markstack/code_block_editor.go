@@ -1,12 +1,12 @@
 package main
 
 import (
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
@@ -25,11 +25,11 @@ type codeBlockEditor struct {
 	block              markdownedit.Block
 	input              *text.Editor
 	pendingBefore      *text.Range
-	textInput          app.TextInput
+	textInput          vivaapp.TextInput
 	view               components.CodeEditor
 	highlights         codeBlockLineHighlights
 	languageInput      *text.Editor
-	languageText       app.TextInput
+	languageText       vivaapp.TextInput
 	languageQuery      string
 	languageOptions    []string
 	languagePopover    ui.Rect
@@ -127,38 +127,38 @@ func (state *model) refuseCodeBlockInput(beforeSelection *text.Range) {
 	state.invalidator.Invalidate()
 }
 
-func (state *model) onCodeBlockTextEvent(event app.TextEvent) (app.TextState, error) {
-	state.stopPreviewGlide()
-	if event.Kind == app.TextPaste {
+func (state *model) onCodeBlockTextEvent(event vivaapp.TextEvent) (vivaapp.TextState, error) {
+	state.viewport.Stop()
+	if event.Kind == vivaapp.TextPaste {
 		event.Text = normalizeRenderedClipboard(event.Text)
 	}
 	input := state.codeBlock.input
 	if input == nil {
-		return app.TextState{}, nil
+		return vivaapp.TextState{}, nil
 	}
-	if event.Kind == app.TextCommandEvent && event.Command == app.TextSelectAll {
+	if event.Kind == vivaapp.TextCommandEvent && event.Command == vivaapp.TextSelectAll {
 		state.selectFencedCode()
-		return app.TextStateOf(input), nil
+		return vivaapp.TextStateOf(input), nil
 	}
 	state.codeBlock.emptySelected = false
-	if event.Kind == app.TextCommandEvent && (event.Command == app.TextUndo || event.Command == app.TextRedo) {
+	if event.Kind == vivaapp.TextCommandEvent && (event.Command == vivaapp.TextUndo || event.Command == vivaapp.TextRedo) {
 		if _, composing := input.Composition(); composing {
-			return app.TextStateOf(input), nil
+			return vivaapp.TextStateOf(input), nil
 		}
 		state.historyReveal = true
 		return state.stepCodeBlockHistory(event.Command), nil
 	}
-	if event.Kind == app.TextCommandEvent && !state.codeBlock.codeBlockComposing() {
+	if event.Kind == vivaapp.TextCommandEvent && !state.codeBlock.codeBlockComposing() {
 		if next, handled := state.handleCodeBlockHorizontalTextCommand(event.Command); handled {
 			return next, nil
 		}
 		switch event.Command {
-		case app.TextInsertNewline:
+		case vivaapp.TextInsertNewline:
 			state.insertCodeNewline()
 			return renderedInputState(state.codeBlock.input), nil
-		case app.TextDeleteBackward, app.TextDeleteForward,
-			app.TextDeleteWordBackward, app.TextDeleteWordForward,
-			app.TextDeleteToLineStart, app.TextDeleteToLineEnd:
+		case vivaapp.TextDeleteBackward, vivaapp.TextDeleteForward,
+			vivaapp.TextDeleteWordBackward, vivaapp.TextDeleteWordForward,
+			vivaapp.TextDeleteToLineStart, vivaapp.TextDeleteToLineEnd:
 			if result := state.deleteCodeBlockOnDelete(); result.Handled {
 				next := renderedInputState(state.codeBlock.input)
 				next.Redraw = result.Repaint
@@ -168,13 +168,13 @@ func (state *model) onCodeBlockTextEvent(event app.TextEvent) (app.TextState, er
 	}
 	if _, composing := input.Composition(); !composing && input.CommittedString() == state.codeBlock.block.Code.Visible {
 		before := directedCodeSelection(input)
-		if event.HasReplacement && event.Replacement != (app.TextRange{Start: input.Selection().Start, End: input.Selection().End}) {
+		if event.HasReplacement && event.Replacement != (vivaapp.TextRange{Start: input.Selection().Start, End: input.Selection().End}) {
 			before = text.Range{Start: event.Replacement.Start, End: event.Replacement.End}
 		}
 		state.codeBlock.pendingBefore = &before
 	}
 	event.Apply(input)
-	return app.TextStateOf(input), nil
+	return vivaapp.TextStateOf(input), nil
 }
 
 func (state *model) selectFencedCode() gfx.EventResult {

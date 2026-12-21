@@ -10,8 +10,8 @@ import (
 
 	"markstack/assets"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+	"markstack/cmd/markstack/vivaapp"
 )
 
 func platformCodeFace(base string) gfx.MonoFace {
@@ -31,7 +31,7 @@ func registerBundledFonts() func() {
 	releases := registerFontFamily(bundledCodeFamily, assets.BundledCodeFonts())
 	if len(releases) > 0 {
 		markdownCodeFace = platformCodeFace(bundledCodeFamily)
-	} else if family := firstInstalledFamily(app.FontFamilies(), installedCodeFamilies...); family != "" {
+	} else if family := firstInstalledFamily(vivaapp.FontFamilies(), installedCodeFamilies...); family != "" {
 		markdownCodeFace = platformCodeFace(family)
 	}
 	releases = append(releases, registerFontFamily(openSansFamily, assets.BundledOpenSansFonts())...)
@@ -49,7 +49,7 @@ func registerBundledFonts() func() {
 func registerFontFamily(name string, files [][]byte) []func() {
 	var releases []func()
 	for i, data := range files {
-		family, release, err := app.RegisterFont(data)
+		family, release, err := vivaapp.RegisterFont(data)
 		if err != nil {
 			log.Printf("register %s: %v", name, err)
 		} else if !strings.EqualFold(family, name) {

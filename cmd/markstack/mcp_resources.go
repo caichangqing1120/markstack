@@ -57,13 +57,13 @@ func (c mcpCoordinator) resourcesEnabled() bool {
 
 func (c mcpCoordinator) syncResources() {
 	state := c.state
-	if state.mcp.clientManager == nil {
+	if state.mcp.runtime.ClientManager == nil {
 		if !c.resourcesEnabled() {
 			return
 		}
-		state.mcp.clientManager = new(mcpclient.Manager)
+		state.mcp.runtime.ClientManager = new(mcpclient.Manager)
 	}
-	state.mcp.clientManager.Sync(state.ai.config.MCPServers)
+	state.mcp.runtime.ClientManager.Sync(state.ai.config.MCPServers)
 }
 
 func streamAIProposal(ctx context.Context, cfg aiclient.Config, manager *mcpclient.Manager, references []mcpResourceRef, req aiclient.ChatRequest, onDelta func(string)) error {
@@ -142,7 +142,7 @@ func (c mcpCoordinator) openPicker(target aiTarget, bar *aiPromptBar, focus gfx.
 	picker := &mcpResourcePicker{target: target, bar: bar, returnFocus: focus, cancel: cancel, loading: true}
 	state.mcp.picker = picker
 	state.invalidator.Invalidate()
-	manager := state.mcp.clientManager
+	manager := state.mcp.runtime.ClientManager
 	if !state.aiCtrl().startAIMCPWork(func(lifetime context.Context) {
 		stop := context.AfterFunc(lifetime, cancel)
 		defer stop()
@@ -231,7 +231,7 @@ func (c mcpCoordinator) chooseResource(picker *mcpResourcePicker, index int) {
 		c.toggleReference(refs, item, name)
 		return
 	}
-	manager := state.mcp.clientManager
+	manager := state.mcp.runtime.ClientManager
 	c.closePicker()
 	state.aiCtrl().startAIMCPWork(func(ctx context.Context) {
 		content, err := manager.ReadResource(ctx, item.ServerID, item.URI)

@@ -4,6 +4,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 
+	"markstack/cmd/markstack/editoradapter"
 	"markstack/internal/session"
 )
 
@@ -21,7 +22,7 @@ func (state *model) fileMenuEditor(target gfx.ID) *text.Editor {
 		return nil
 	}
 	if target == sourceID && (state.mode == editMode || state.mode == splitMode) {
-		return current.Editor
+		return editoradapter.Native(current.Editor)
 	}
 	if state.mode != renderedMode {
 		return nil
@@ -53,7 +54,7 @@ func (state *model) rememberFileMenuEditingFocus(target gfx.ID) {
 	}
 	state.chrome.fileMenuReturnFocus = fileMenuEditingFocus{}
 	if editor := state.fileMenuEditor(target); editor != nil {
-		state.chrome.fileMenuReturnFocus = fileMenuEditingFocus{state.session.Current(), state.mode, target, editor, state.session.Current().Editor}
+		state.chrome.fileMenuReturnFocus = fileMenuEditingFocus{state.session.Current(), state.mode, target, editor, editoradapter.Native(state.session.Current().Editor)}
 	}
 }
 
@@ -72,7 +73,7 @@ func (state *model) saveFromFileMenu(choosePath bool) {
 func (state *model) runFileMenuEditingAction(action func()) {
 	previous := state.chrome.fileMenuReturnFocus
 	action()
-	if previous.editor != nil && state.session.Current() == previous.document && state.session.Current().Editor == previous.source && state.mode == previous.mode && state.fileMenuEditor(previous.target) == previous.editor {
+	if previous.editor != nil && state.session.Current() == previous.document && editoradapter.Native(state.session.Current().Editor) == previous.source && state.mode == previous.mode && state.fileMenuEditor(previous.target) == previous.editor {
 		state.focusRequest = previous.target
 		state.invalidator.Invalidate()
 	}

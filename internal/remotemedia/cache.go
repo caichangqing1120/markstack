@@ -72,20 +72,20 @@ type job struct {
 }
 
 type Cache struct {
-	mu          sync.Mutex
-	entries     map[string]*entry
-	clock       uint64
-	pixelBytes  int64
-	closed      bool
-	ctx         context.Context
-	cancel      context.CancelFunc
-	jobs        chan job
-	wg          sync.WaitGroup
-	closeOnce   sync.Once
-	changed     func()
-	fetch       func(context.Context, string) ([]byte, error)
-	limits      cacheLimits
-	initialized chan struct{}
+	mu              sync.Mutex
+	entries         map[string]*entry
+	clock           uint64
+	pixelBytes      int64
+	closed          bool
+	ctx             context.Context
+	cancel          context.CancelFunc
+	jobs            chan job
+	wg              sync.WaitGroup
+	closeOnce       sync.Once
+	changed         func()
+	fetch           func(context.Context, string) ([]byte, error)
+	limits          cacheLimits
+	initialized     chan struct{}
 	diskMu          sync.Mutex
 	root            *os.Root
 	disk            map[string]diskEntry
@@ -363,6 +363,31 @@ func (cache *Cache) ReadCached(raw string) ([]byte, error) {
 	return data, nil
 }
 
+// CachedMeta returns the verified disk-cache digest and byte size for raw
+// using only the in-memory disk index. It performs zero disk reads and returns
+// ok=false when the image is not cached or the cache is closed.
+func (cache *Cache) CachedMeta(raw string) (digest string, size int64, ok bool) {
+	key, _, err := imageKey(raw)
+	if err != nil {
+		return "", 0, false
+	}
+	select {
+	case <-cache.initialized:
+	case <-cache.ctx.Done():
+		return "", 0, false
+	}
+	cache.diskMu.Lock()
+	defer cache.diskMu.Unlock()
+	if cache.ctx.Err() != nil {
+		return "", 0, false
+	}
+	entry, exists := cache.disk[key]
+	if !exists || entry.Size <= 0 || !validKey(entry.Digest) {
+		return "", 0, false
+	}
+	return entry.Digest, entry.Size, true
+}
+
 func (cache *Cache) Close() {
 	cache.closeOnce.Do(func() {
 		cache.mu.Lock()
@@ -452,6 +477,10 @@ func (cache *Cache) scan() {
 	}
 }
 
+// CacheReadHook, when non-nil, observes remote image cache content reads at
+// the disk boundary with the number of bytes returned before any error.
+var CacheReadHook func(bytesRead int)
+
 func readRegular(root *os.Root, name string, limit int64) ([]byte, error) {
 	info, err := root.Lstat(name)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > limit {
@@ -467,6 +496,9 @@ func readRegular(root *os.Root, name string, limit int64) ([]byte, error) {
 		return nil, ErrNotCached
 	}
 	data, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if CacheReadHook != nil {
+		CacheReadHook(len(data))
+	}
 	if err != nil || int64(len(data)) > limit {
 		return nil, ErrNotCached
 	}

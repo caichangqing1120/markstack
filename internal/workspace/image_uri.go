@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"net/url"
+	"os"
 	"path"
 	"path/filepath"
 	"runtime"
@@ -40,7 +41,14 @@ func FileImagePath(value string) (string, error) {
 }
 
 func ReadFileImage(documentPath, savedLocation, uri string, roots []string) ([]byte, string, error) {
-	return fileImage(documentPath, savedLocation, uri, roots, maxAssetBytes)
+	data, resolved, _, err := ReadFileImageWithInfo(documentPath, savedLocation, uri, roots)
+	return data, resolved, err
+}
+
+// ReadFileImageWithInfo reads a file URI image and returns the opened handle's
+// file identity together with the bytes it supplied.
+func ReadFileImageWithInfo(documentPath, savedLocation, uri string, roots []string) ([]byte, string, os.FileInfo, error) {
+	return fileImageWithInfo(documentPath, savedLocation, uri, roots, maxAssetBytes)
 }
 
 func ProbeFileImage(documentPath, savedLocation, uri string, roots []string) error {
@@ -48,15 +56,34 @@ func ProbeFileImage(documentPath, savedLocation, uri string, roots []string) err
 	return err
 }
 
+// ProbeFileImageWithPath applies the same checks as ProbeFileImage and returns
+// the verified absolute path without reading image contents.
+func ProbeFileImageWithPath(documentPath, savedLocation, uri string, roots []string) (string, error) {
+	_, resolved, err := fileImage(documentPath, savedLocation, uri, roots, 0)
+	return resolved, err
+}
+
+// ProbeFileImageWithPathInfo applies the same checks as ProbeFileImageWithPath
+// and also returns the verified handle identity.
+func ProbeFileImageWithPathInfo(documentPath, savedLocation, uri string, roots []string) (string, os.FileInfo, error) {
+	_, resolved, info, err := fileImageWithInfo(documentPath, savedLocation, uri, roots, 0)
+	return resolved, info, err
+}
+
 func fileImage(documentPath, savedLocation, uri string, roots []string, limit int64) ([]byte, string, error) {
+	data, resolved, _, err := fileImageWithInfo(documentPath, savedLocation, uri, roots, limit)
+	return data, resolved, err
+}
+
+func fileImageWithInfo(documentPath, savedLocation, uri string, roots []string, limit int64) ([]byte, string, os.FileInfo, error) {
 	target, err := FileImagePath(uri)
 	if err != nil {
-		return nil, "", err
+		return nil, "", nil, err
 	}
 	if err := boundAssetDocument(documentPath, savedLocation); err != nil {
-		return nil, "", err
+		return nil, "", nil, err
 	}
-	return readAuthorizedTarget(target, append([]string{filepath.Dir(savedLocation)}, roots...), limit)
+	return readAuthorizedTargetWithInfo(target, append([]string{filepath.Dir(savedLocation)}, roots...), limit)
 }
 
 // FileImageReference identifies references for the workspace media audit, even

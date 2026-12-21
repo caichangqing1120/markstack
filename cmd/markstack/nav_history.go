@@ -129,7 +129,7 @@ func (state *model) applyNavPoint(pt navPoint) bool {
 	runeTotal := doc.Editor.RuneCount()
 	caret := max(0, min(pt.caret, runeTotal))
 	doc.Editor.MoveTo(caret, false)
-	state.pendingSourceAnchor = caret
+	state.viewport.PendingSourceAnchor = caret
 	state.previewScroll = max(0, pt.previewScroll)
 	if state.mode == editMode || state.mode == splitMode {
 		state.focusRequest = sourceID

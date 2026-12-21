@@ -5,7 +5,6 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/keymap"
 )
 
@@ -18,12 +17,12 @@ func TestBareTabOnSharedListRoundTrips(t *testing.T) {
 		for _, style := range Styles() {
 			all := Overrides{}.WithStyle(style)
 			for _, action := range tabActions {
-				one, err := Overrides{}.WithStyle(style).Bind(action, keymap.Chord{Key: gfx.KeyTab})
+				one, err := Overrides{}.WithStyle(style).Bind(action, keymap.Chord{Key: keyTab})
 				if err != nil {
 					t.Fatalf("%s/%d: bind Tab to %s: %v", sample.name, style, action.ID(), err)
 				}
 				roundTrip(t, one)
-				if all, err = all.Bind(action, keymap.Chord{Key: gfx.KeyTab}); err != nil {
+				if all, err = all.Bind(action, keymap.Chord{Key: keyTab}); err != nil {
 					t.Fatalf("%s/%d: bind Tab to %s with the others: %v", sample.name, style, action.ID(), err)
 				}
 			}
@@ -56,9 +55,9 @@ func TestRecordingTakesInheritedKeyOfPausedYieldingAction(t *testing.T) {
 		action Action
 		chord  keymap.Chord
 	}{
-		{PastePlain, keymap.Chord{Modifiers: gfx.ModifierControl | gfx.ModifierShift, Char: 'v'}},
-		{InterfaceReset, keymap.Chord{Modifiers: gfx.ModifierControl | gfx.ModifierAlt, Char: '0'}},
-		{FontReset, keymap.Chord{Modifiers: gfx.ModifierControl | gfx.ModifierAlt | gfx.ModifierShift, Char: '0'}},
+		{PastePlain, keymap.Chord{Modifiers: modControl | modShift, Char: 'v'}},
+		{InterfaceReset, keymap.Chord{Modifiers: modControl | modAlt, Char: '0'}},
+		{FontReset, keymap.Chord{Modifiers: modControl | modAlt | modShift, Char: '0'}},
 	}
 	for _, sample := range samples {
 		var paused Overrides
@@ -81,16 +80,16 @@ func TestRecordingTakesInheritedKeyOfPausedYieldingAction(t *testing.T) {
 	// CopyPlain's key stays reserved before the exemption applies.
 	var paused Overrides
 	_ = json.Unmarshal([]byte(`{"format.copy_plain":"primary+ctrl+i"}`), &paused)
-	if _, err := paused.Bind(FormatBold, keymap.Chord{Modifiers: gfx.ModifierControl | gfx.ModifierShift, Char: 'c'}); !errors.Is(err, ErrReservedChord) {
+	if _, err := paused.Bind(FormatBold, keymap.Chord{Modifiers: modControl | modShift, Char: 'c'}); !errors.Is(err, ErrReservedChord) {
 		t.Fatalf("Ctrl+Shift+C = %v, want reserved", err)
 	}
 	// An active user binding of a yielding action still blocks.
-	active, err := Overrides{}.Bind(PastePlain, keymap.Chord{Modifiers: gfx.ModifierControl | gfx.ModifierAlt, Char: 'k'})
+	active, err := Overrides{}.Bind(PastePlain, keymap.Chord{Modifiers: modControl | modAlt, Char: 'k'})
 	if err != nil {
 		t.Fatal(err)
 	}
 	var conflict *ConflictError
-	if _, err := active.Bind(FormatBold, keymap.Chord{Modifiers: gfx.ModifierControl | gfx.ModifierAlt, Char: 'k'}); !errors.As(err, &conflict) {
+	if _, err := active.Bind(FormatBold, keymap.Chord{Modifiers: modControl | modAlt, Char: 'k'}); !errors.As(err, &conflict) {
 		t.Fatalf("taking an active user key = %v", err)
 	}
 }
@@ -98,13 +97,13 @@ func TestRecordingTakesInheritedKeyOfPausedYieldingAction(t *testing.T) {
 func TestQueriesReturnCopies(t *testing.T) {
 	onPlatform(t, PlatformOther)
 	var bindings Overrides
-	bindings.Chords(FormatBold)[0] = keymap.Chord{Key: gfx.KeyF3}
-	bindings.StyleChords(FormatBold)[0] = keymap.Chord{Key: gfx.KeyF3}
+	bindings.Chords(FormatBold)[0] = keymap.Chord{Key: keyF3}
+	bindings.StyleChords(FormatBold)[0] = keymap.Chord{Key: keyF3}
 	typora := Overrides{}.WithStyle(StyleTypora)
 	if yielded := typora.Yielded(FontIncrease); len(yielded) > 0 {
 		yielded[0].By = FormatBold
 	}
-	if got := (Overrides{}).Chords(FormatBold); got[0] == (keymap.Chord{Key: gfx.KeyF3}) {
+	if got := (Overrides{}).Chords(FormatBold); got[0] == (keymap.Chord{Key: keyF3}) {
 		t.Fatal("changing a returned slice changed the shared table")
 	}
 	for _, yielded := range typora.Yielded(FontIncrease) {
@@ -124,7 +123,7 @@ func TestStoredTextIsKeptUntilRecordedAgain(t *testing.T) {
 	if string(encoded) != `{"format.highlight":"shift+ctrl+E"}` {
 		t.Fatalf("stored text changed: %s", encoded)
 	}
-	if loaded.ResolveChord(keymap.Chord{Modifiers: gfx.ModifierControl | gfx.ModifierShift, Char: 'e'}, ContextRich) != FormatHighlight {
+	if loaded.ResolveChord(keymap.Chord{Modifiers: modControl | modShift, Char: 'e'}, ContextRich) != FormatHighlight {
 		t.Fatal("the kept text does not dispatch")
 	}
 	var canonical Overrides
@@ -132,7 +131,7 @@ func TestStoredTextIsKeptUntilRecordedAgain(t *testing.T) {
 	if !canonical.SameBindings(loaded) {
 		t.Fatal("two spellings of one chord are not the same binding")
 	}
-	recorded, err := loaded.Bind(FormatHighlight, keymap.Chord{Modifiers: gfx.ModifierControl | gfx.ModifierAlt, Char: 'k'})
+	recorded, err := loaded.Bind(FormatHighlight, keymap.Chord{Modifiers: modControl | modAlt, Char: 'k'})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +150,7 @@ func TestSuspensionShowsRecordedChord(t *testing.T) {
 	_ = json.Unmarshal([]byte(`{"format.italic":"primary+ctrl+i"}`), &loaded)
 	suspension, _ := loaded.Suspended(FormatItalic)
 	chord, platform := suspension.Recorded()
-	if platform != PlatformDarwin || chord != (keymap.Chord{Modifiers: gfx.ModifierMeta | gfx.ModifierControl, Char: 'i'}) {
+	if platform != PlatformDarwin || chord != (keymap.Chord{Modifiers: modMeta | modControl, Char: 'i'}) {
 		t.Fatalf("recorded = %+v on %v", chord, platform)
 	}
 }

@@ -10,11 +10,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/imagehost"
 	"markstack/internal/secrets"
@@ -74,7 +74,7 @@ type imageHostForm struct {
 	credentialMode    string
 	method            string
 	pathStyle         bool
-	fields            map[gfx.ID]*app.TextInput
+	fields            map[gfx.ID]*vivaapp.TextInput
 	feedback          string
 	scan              panelScan[struct{}]
 }
@@ -115,7 +115,7 @@ func (state *model) initImageHostForm() {
 		data, _ := json.Marshal(cfg.HTTP.Headers)
 		headers = string(data)
 	}
-	form := &imageHostForm{local: cfg.Local, autoLocalFallback: cfg.AutoLocalFallback, previewTime: time.Now(), mode: cfg.Mode, credentialMode: cfg.CredentialMode, method: cfg.HTTP.Method, pathStyle: cfg.S3.PathStyle, fields: make(map[gfx.ID]*app.TextInput)}
+	form := &imageHostForm{local: cfg.Local, autoLocalFallback: cfg.AutoLocalFallback, previewTime: time.Now(), mode: cfg.Mode, credentialMode: cfg.CredentialMode, method: cfg.HTTP.Method, pathStyle: cfg.S3.PathStyle, fields: make(map[gfx.ID]*vivaapp.TextInput)}
 	form.local.AuthorizedRoots = append([]string(nil), cfg.Local.AuthorizedRoots...)
 	for id, value := range map[gfx.ID]string{
 		imageHostHTTPEndpoint: cfg.HTTP.Endpoint, imageHostHTTPFileField: cfg.HTTP.FileField,
@@ -126,7 +126,7 @@ func (state *model) initImageHostForm() {
 		imageHostS3PublicBase: cfg.S3.PublicBaseURL,
 		imageHostCustomDirID:  cfg.Local.CustomDirectory,
 	} {
-		form.fields[id] = &app.TextInput{Editor: text.NewEditor(value)}
+		form.fields[id] = &vivaapp.TextInput{Editor: text.NewEditor(value)}
 	}
 	if err := state.imageHost.loadErr; err != nil {
 		form.feedback = state.imageHostErrorText(err)
@@ -404,8 +404,8 @@ func (view settingsView) paintImageHost(bounds ui.Rect) {
 		view.segments(view.row(card, 3, "", 288), string(naming), options[3:], !busy, func(value string) { form.local.Naming = imagehost.MediaNaming(value) })
 		field(imageHostCustomDirID, 4, local("自定义目录", "Custom directory"), "images/", false)
 		view.button(imageHostAuthorizeID, local("选择并授权文件夹", "Choose and authorize folder"), view.row(card, 5, local("绝对目录授权", "Absolute directory access"), 260), false, !busy && layout == imagehost.LayoutCustom, func() {
-			selected, err := app.OpenDirectory(app.OpenDirectoryOptions{Title: local("授权图片保存与读取文件夹", "Authorize image storage and reading")})
-			if errors.Is(err, app.ErrCanceled) {
+			selected, err := vivaapp.OpenDirectory(vivaapp.OpenDirectoryOptions{Title: local("授权图片保存与读取文件夹", "Authorize image storage and reading")})
+			if errors.Is(err, vivaapp.ErrCanceled) {
 				return
 			}
 			if err != nil {

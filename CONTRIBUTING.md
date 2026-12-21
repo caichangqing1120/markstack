@@ -42,3 +42,17 @@ bash scripts/package.sh --no-sign
 - 使用 `go tool viva update-keygen` 离线生成密钥。公钥放入 GitHub 仓库变量 `MARKSTACK_UPDATE_PUBLIC_KEY`，私钥放入 `VIVA_UPDATE_KEY` Secret；不要提交密钥文件。升级客户端固定已发布构建内的公钥，不可直接替换为不兼容的新密钥。
 - macOS 发布要求 Developer ID 签名和公证，配置 `APPLE_CERTIFICATE`（Base64 `.p12`）、`APPLE_CERTIFICATE_PASSWORD`、`APPLE_API_KEY_P8`（`.p8` 文件内容）、`APPLE_API_KEY_ID`、`APPLE_API_ISSUER`；有多个签名身份时设置 `APPLE_SIGNING_IDENTITY`。Windows 可设置 `WINDOWS_CERTIFICATE`（Base64 `.pfx`）、`WINDOWS_CERTIFICATE_PASSWORD` 和可选 `WINDOWS_TIMESTAMP_URL`。
 - 发布工作流测试后构建 `amd64` / `arm64` 的 macOS ZIP、Windows NSIS/ZIP、Linux tar.gz/DEB。上一稳定版有对应包时生成补丁，超过全量包 60% 时跳过。`latest.json`、分离签名及 `SHA256SUMS` 随正式包发布；更新源签名有效期为一年，长期不发新版需另行刷新更新源。开发构建默认不带更新地址、公钥或任何私钥。
+
+## 模块化分层与反巨型文件规范（CI 硬门禁）
+
+1. **薄壳与纯领域分层**：`cmd/markstack` 只保留窗口宿主、事件分发、画布绘制与薄面板协调；状态机、解析、排版、导出、检索、同步、MCP 与缓存服务应建于 `internal/<domain>`。除 `internal/icons` 外，`internal/*` 包禁止导入 `cmd/markstack` 或 `vivaui/viva/{gfx,ui,app,text}`，也不要用隐藏状态的结构体或 `*model` 闭包包装器规避指标。
+2. **生产文件行数预算**：新建手写生产 `.go` 文件 `≤ 500` 行（建议 `150–450` 行）；全仓手写生产文件上限 `800` 行（仅豁免 2 个纯静态数据表），到 `700` 行预警线即按职责拆分或下沉 `internal/*`。
+3. **测试文件拆分规范**：新建 `*_test.go` 文件 `≤ 600` 行，全仓单测试文件上限 `1500` 行；新特性回归放进独立测试文件，不往历史大测试文件堆砌。
+4. **八维 Ratchet 收口门禁**：
+
+```sh
+bash scripts/ratchet.sh
+node .github/scripts/repository-policy.cjs
+```
+
+`bash scripts/ratchet.sh` 联合检查字段、方法、总例程、展平字段、生产/测试单文件行数、`cmd/markstack` 文件数与总行数，以及相对 `newFileBaseCommit` 新建生产文件 `<= 500` 行、新建测试文件 `<= 600` 行；基线提交不可达时会直接报错退出（CI 需 `fetch-depth: 0`）。

@@ -9,6 +9,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 
+	"markstack/cmd/markstack/editoradapter"
 	"markstack/internal/markdownedit"
 	"markstack/internal/session"
 )
@@ -120,7 +121,7 @@ func TestRenderedFencedCodeReverseIndentKeepsEarlierUndo(test *testing.T) {
 	original := opening + "ab\ncd\n" + tail + closing
 	state := model{session: session.New(), mode: renderedMode}
 	current := state.session.Current()
-	current.Editor = text.NewEditor(original)
+	current.Editor = editoradapter.New(original)
 	if err := current.EditRange(len(opening), len(opening), "X"); err != nil {
 		test.Fatal(err)
 	}
@@ -154,7 +155,7 @@ func TestRenderedFencedCodeIndentCanUndoLongSelectedLine(test *testing.T) {
 	original := opening + line + "\n" + closing
 	state := model{session: session.New(), mode: renderedMode}
 	current := state.session.Current()
-	current.Editor = text.NewEditor(original)
+	current.Editor = editoradapter.New(original)
 	block := markdownedit.Parse([]byte(original))[0]
 	if !block.Code.Editable {
 		test.Fatal("long fenced code is not editable")

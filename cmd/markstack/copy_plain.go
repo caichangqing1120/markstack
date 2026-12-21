@@ -3,10 +3,10 @@ package main
 import (
 	"strings"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/markdownedit"
 	"markstack/internal/workspace"
@@ -55,11 +55,11 @@ func documentPlainText(state *model) string {
 	}
 	current := state.session.Current()
 	if state.mode == readMode {
-		if state.readingSelectionValid() {
-			if !state.readingSelection.Empty() {
-				return state.readingSelectedText()
+		if readingSelectionValid(&state.reading, state.mode, state.session.Current()) {
+			if !state.reading.Selection.Empty() {
+				return state.preview.readingSelectedText(&state.reading, &state.parsed)
 			}
-			if row := state.readingSelection.Focus.Surface; row >= 0 && row < len(state.parsed.Blocks) {
+			if row := state.reading.Selection.Focus.Surface; row >= 0 && row < len(state.parsed.Blocks) {
 				return renderedPlain(&state.parsed, row)
 			}
 		}
@@ -134,7 +134,7 @@ func copyPlain(state *model, value string) gfx.EventResult {
 	if value == "" || !state.pendingCompositionFocus().IsZero() {
 		return result
 	}
-	if err := app.SetClipboardText(value); err != nil {
+	if err := vivaapp.SetClipboardText(value); err != nil {
 		state.message = err.Error()
 		return result
 	}

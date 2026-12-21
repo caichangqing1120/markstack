@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
@@ -207,7 +207,7 @@ func (state *model) cachedToolbarFormatState() (int, activeFormatState) {
 					out.bullet = true
 				}
 			}
-			if sel, ok := state.markdownCommandSelection(app.TextEvent{}); ok {
+			if sel, ok := state.markdownCommandSelection(vivaapp.TextEvent{}); ok {
 				if sel.Anchor == sel.Head {
 					caretByte = sel.Head
 				} else {

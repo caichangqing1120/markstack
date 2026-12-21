@@ -1,11 +1,11 @@
 package main
 
 import (
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
 	"markstack/internal/session"
@@ -260,7 +260,7 @@ func (state *codeBlockEditor) indentSelectedCodeLines(backward bool, tabSize int
 	input.SetSelection(text.Range{Start: newStart, End: newEnd})
 }
 
-func (state *model) stepCodeBlockHistory(command app.TextCommand) app.TextState {
+func (state *model) stepCodeBlockHistory(command vivaapp.TextCommand) vivaapp.TextState {
 	current := state.session.Current()
 	if current == nil || state.codeBlock.documentID != current.ID || state.codeBlock.source != current.Text() {
 		return renderedInputState(state.codeBlock.input)

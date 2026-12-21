@@ -6,8 +6,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/vivaui/viva/text"
-
 	"markstack/internal/workspace"
 )
 
@@ -116,10 +114,10 @@ func TestQuitRechecksApprovedDocumentState(test *testing.T) {
 				case "commit":
 					first.Editor.Insert(" changed")
 				case "editor":
-					first.Editor = text.NewEditor("replacement draft")
+					first.Editor = newEditor("replacement draft")
 				case "document":
 					replacement := *first
-					replacement.Editor = text.NewEditor("replacement draft")
+					replacement.Editor = newEditor("replacement draft")
 					first = &replacement
 					state.Tabs[0] = first
 				}

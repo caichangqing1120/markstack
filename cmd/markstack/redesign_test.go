@@ -530,11 +530,11 @@ func TestRedesignInPaperTOCAndNarrowFloatingPopover(t *testing.T) {
 	}
 	// Clicking hide chevron collapses rail; footer [目录] restores it.
 	clickID(t, driver, inPaperTOCHideID)
-	if !state.chrome.inPaperTOCHidden || m3HasHit(driver, inPaperTOCRows.At(0)) {
+	if !state.chrome.view.InPaperTOCHidden || m3HasHit(driver, inPaperTOCRows.At(0)) {
 		t.Fatal("inPaperTOCHideID did not hide in-paper TOC rail")
 	}
 	clickID(t, driver, statusTOCToggleID)
-	if state.chrome.inPaperTOCHidden || !m3HasHit(driver, inPaperTOCRows.At(0)) {
+	if state.chrome.view.InPaperTOCHidden || !m3HasHit(driver, inPaperTOCRows.At(0)) {
 		t.Fatal("footer statusTOCToggleID did not restore in-paper TOC rail")
 	}
 

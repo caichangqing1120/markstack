@@ -70,7 +70,7 @@ func TestLabsGatingDefaultOffAndOptInOn(t *testing.T) {
 	state.ai.config.ServerEnabled = true
 	state.ai.config.ServerPort = 0
 	state.ai.config.MCPServers = []aiclient.MCPServerConfig{{Name: "ext", Enabled: true}}
-	state.mcp.started = true
+	state.mcp.runtime.Started = true
 
 	// 1. Default OFF state: all 5 features hidden from menu, palette, settings, and no side effects.
 	if state.preferences.Labs != (session.LabsFlags{}) {
@@ -105,7 +105,7 @@ func TestLabsGatingDefaultOffAndOptInOn(t *testing.T) {
 
 	// MCP OFF: applyMCPServer binds no port, settingsMCP redirects to settingsLabs.
 	state.mcpCoord().applyServer(0, true)
-	if state.mcp.server != nil {
+	if state.mcp.runtime.Server != nil {
 		t.Fatal("MCP HTTP server started while Labs.MCPServer is off")
 	}
 	state.openSettingsSection(settingsMCP)
@@ -203,9 +203,9 @@ func TestLabsGatingDefaultOffAndOptInOn(t *testing.T) {
 	off := state.preferences
 	off.Labs = session.LabsFlags{}
 	state.changeSettings(off)
-	if state.mcp.server != nil || state.panels.focusTimer.running || state.panels.vaultGraph.open || state.panels.manuscriptBinder.auditRunning || state.panels.manuscriptBinder.auditHasReport {
+	if state.mcp.runtime.Server != nil || state.panels.focusTimer.running || state.panels.vaultGraph.open || state.panels.manuscriptBinder.auditRunning || state.panels.manuscriptBinder.auditHasReport {
 		t.Fatalf("disabling Labs failed to clean up: mcp=%v timer=%v graph=%v auditRun=%v auditReport=%v",
-			state.mcp.server != nil, state.panels.focusTimer.running, state.panels.vaultGraph.open,
+			state.mcp.runtime.Server != nil, state.panels.focusTimer.running, state.panels.vaultGraph.open,
 			state.panels.manuscriptBinder.auditRunning, state.panels.manuscriptBinder.auditHasReport)
 	}
 }

@@ -13,9 +13,11 @@ import (
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/internal/editorcore"
 	"markstack/internal/editproposal"
 	"markstack/internal/historydiff"
 	"markstack/internal/icons"
+	"markstack/internal/mcpbridge"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -135,7 +137,7 @@ func (state *model) applySingleChangesetFile(item changesetFileItem) error {
 		return workspace.ErrOutsideWorkspace
 	}
 	defer root.Close()
-	if err := changesetSafePath(root, clean); err != nil {
+	if err := mcpbridge.ChangesetSafePath(root, clean); err != nil {
 		return err
 	}
 
@@ -190,10 +192,10 @@ func (state *model) applySingleChangesetFile(item changesetFileItem) error {
 			if len(item.sourcePatches) != 0 {
 				patches = make([]session.Patch, len(item.sourcePatches))
 				for i, patch := range item.sourcePatches {
-					patches[i] = session.Patch{Start: patch.Start, End: patch.End, Text: normalizeMarkdownNewlines(patch.Text, tab.Newline())}
+					patches[i] = session.Patch{Start: patch.Start, End: patch.End, Text: editorcore.NormalizeMarkdownNewlines(patch.Text, tab.Newline())}
 				}
 			} else {
-				normalizedProposed := normalizeMarkdownNewlines(cleanProposed, tab.Newline())
+				normalizedProposed := editorcore.NormalizeMarkdownNewlines(cleanProposed, tab.Newline())
 				patches = []session.Patch{{Start: 0, End: len(before), Text: normalizedProposed}}
 			}
 			if patchErr := tab.ApplyPatches(patches, beforeSel, text.Range{}); patchErr != nil {
@@ -217,17 +219,17 @@ func (state *model) applySingleChangesetFile(item changesetFileItem) error {
 			}
 		}
 		if info, statErr := root.Lstat(clean); statErr == nil {
-			if prevBytes, readErr := readWorkspaceFileVersion(root, clean, info); readErr == nil {
+			if prevBytes, readErr := mcpbridge.ReadWorkspaceFileVersion(root, clean, info); readErr == nil {
 				_, _ = state.persistence.snapshots.RecordWithReason(fullDest, prevBytes, session.SnapshotReasonBeforeRestore)
 			}
 		}
-		normalizedProposed := normalizeMarkdownNewlines(cleanProposed, tab.Newline())
+		normalizedProposed := editorcore.NormalizeMarkdownNewlines(cleanProposed, tab.Newline())
 		beforeSel := tab.Editor.Selection()
 		patches := []session.Patch{{Start: 0, End: len(before), Text: normalizedProposed}}
 		if len(item.sourcePatches) != 0 {
 			patches = make([]session.Patch, len(item.sourcePatches))
 			for i, patch := range item.sourcePatches {
-				patches[i] = session.Patch{Start: patch.Start, End: patch.End, Text: normalizeMarkdownNewlines(patch.Text, tab.Newline())}
+				patches[i] = session.Patch{Start: patch.Start, End: patch.End, Text: editorcore.NormalizeMarkdownNewlines(patch.Text, tab.Newline())}
 			}
 		}
 		if saveErr := state.session.ApplyPatchesAndSave(openIdx, patches, beforeSel, text.Range{}); saveErr != nil {
@@ -276,7 +278,7 @@ func (state *model) applySingleChangesetFile(item changesetFileItem) error {
 		return workspace.ErrConflict
 	}
 	_, _ = state.persistence.snapshots.RecordWithReason(fullDest, snap.Bytes, session.SnapshotReasonBeforeRestore)
-	normalizedProposed := normalizeMarkdownNewlines(cleanProposed, snap.Newline)
+	normalizedProposed := editorcore.NormalizeMarkdownNewlines(cleanProposed, snap.Newline)
 	patches := item.sourcePatches
 	if len(patches) == 0 {
 		patches = []workspace.TextPatch{{Start: 0, End: len(snap.Text), Text: normalizedProposed}}
@@ -292,7 +294,7 @@ func (state *model) applySingleChangesetFile(item changesetFileItem) error {
 }
 
 func writeAtomicChangesetNewFile(root *os.Root, relative string, data []byte) error {
-	temporary := filepath.Join(filepath.Dir(relative), ".markstack-cs-"+newMCPRequestID())
+	temporary := filepath.Join(filepath.Dir(relative), ".markstack-cs-"+mcpbridge.NewRequestID())
 	file, err := root.OpenFile(temporary, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 	if err != nil {
 		return err
@@ -569,23 +571,3 @@ func (state *model) paintChangesetModal(canvas *gfx.Canvas, palette colors, view
 }
 
 // Reject symlink components before reading open buffers or creating parents.
-func changesetSafePath(root *os.Root, relative string) error {
-	if !filepath.IsLocal(relative) {
-		return os.ErrPermission
-	}
-	path := "."
-	for _, component := range strings.Split(filepath.ToSlash(relative), "/") {
-		path = filepath.Join(path, component)
-		info, err := root.Lstat(path)
-		if errors.Is(err, os.ErrNotExist) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if info.Mode()&os.ModeSymlink != 0 {
-			return os.ErrPermission
-		}
-	}
-	return nil
-}

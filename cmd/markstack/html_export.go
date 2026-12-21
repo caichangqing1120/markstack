@@ -3,9 +3,10 @@ package main
 import (
 	"context"
 
-	"github.com/vivaui/viva/app"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/exporthtml"
+	"markstack/internal/exporttemplate"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -16,10 +17,10 @@ type htmlExportSnapshot struct {
 }
 
 func (state *model) exportActiveHTML() {
-	state.exportHTMLWithPicker(app.SaveFile)
+	state.exportHTMLWithPicker(vivaapp.SaveFile)
 }
 
-func (state *model) exportHTMLWithPicker(pick func(app.SaveFileOptions) (string, error)) {
+func (state *model) exportHTMLWithPicker(pick func(vivaapp.SaveFileOptions) (string, error)) {
 	runDocumentExport(state, pick, documentExportSpec{
 		allowRichHTML:  true,
 		expandBibTeX:   true,
@@ -45,7 +46,7 @@ func (state *model) exportHTMLWithPicker(pick func(app.SaveFileOptions) (string,
 			snap := req.payload.(htmlExportSnapshot)
 			opts := snap.opts
 			opts.Theme = cloneThemeSnapshot(opts.Theme)
-			template, loadErr := loadHTMLTemplate(snap.template)
+			template, loadErr := exporttemplate.LoadHTMLTemplate(snap.template)
 			if loadErr != nil {
 				return nil, "", loadErr
 			}

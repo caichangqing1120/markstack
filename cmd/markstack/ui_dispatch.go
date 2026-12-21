@@ -8,8 +8,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/text"
+	"markstack/cmd/markstack/editoradapter"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -160,8 +161,8 @@ func (state *model) dispatchUIAsync(ctx context.Context, task func()) error {
 	return nil
 }
 
-func (state *uiRuntimeState) uiTextHandler(handler func(app.TextEvent) (app.TextState, error)) func(app.TextEvent) (app.TextState, error) {
-	return func(event app.TextEvent) (app.TextState, error) {
+func (state *uiRuntimeState) uiTextHandler(handler func(vivaapp.TextEvent) (vivaapp.TextState, error)) func(vivaapp.TextEvent) (vivaapp.TextState, error) {
+	return func(event vivaapp.TextEvent) (vivaapp.TextState, error) {
 		defer state.enterUI()()
 		return handler(event)
 	}
@@ -229,7 +230,7 @@ func (state *model) syncDocumentGenerations() {
 	}
 	current := make(map[int]documentIdentity, len(state.session.Tabs))
 	for _, document := range state.session.Tabs {
-		current[document.ID] = documentIdentity{document, document.Editor, document.Path}
+		current[document.ID] = documentIdentity{document, editoradapter.Native(document.Editor), document.Path}
 	}
 	previous := state.runtime.docIdentities
 	state.runtime.docIdentities = current
@@ -296,8 +297,8 @@ func (state *model) shutdownBackground() {
 		state.ai.cancelBackground()
 	}
 	state.mcp.stopMCPServer()
-	if state.mcp.clientManager != nil {
-		state.mcp.clientManager.Shutdown()
+	if state.mcp.runtime.ClientManager != nil {
+		state.mcp.runtime.ClientManager.Shutdown()
 	}
 	state.ai.workers.Wait()
 	state.ai.replay, state.ai.bar, state.mcp.picker = nil, nil, nil

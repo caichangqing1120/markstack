@@ -7,6 +7,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 
+	"markstack/cmd/markstack/editoradapter"
 	"markstack/internal/markdownedit"
 )
 
@@ -161,7 +162,7 @@ func TestH86SurfaceControllerComposingAcrossEveryInputSurface(t *testing.T) {
 		want gfx.ID
 		set  func(state *model, editor *text.Editor)
 	}{
-		{"source", sourceID, func(state *model, editor *text.Editor) { state.session.Current().Editor = editor }},
+		{"source", sourceID, func(state *model, editor *text.Editor) { state.session.Current().Editor = editoradapter.Wrap(editor) }},
 		{"rich", richInputID, func(state *model, editor *text.Editor) {
 			state.rich = renderedEditor{active: true, documentID: state.session.Current().ID, source: state.session.Current().Text(), input: editor, block: markdownedit.Block{Kind: markdownedit.Paragraph, Visible: "段落内容", Editable: true}}
 		}},

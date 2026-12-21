@@ -46,7 +46,7 @@ func TestViewSelectionFollowsNativeHistoryAndBranches(t *testing.T) {
 	if _, ok := d.ViewSelection(); ok {
 		t.Fatal("cleared history retained old metadata")
 	}
-	d.Editor = text.NewEditor("different")
+	d.Editor = newEditor("different")
 	if _, ok := d.ViewSelection(); ok {
 		t.Fatal("replacement editor inherited metadata")
 	}
@@ -172,7 +172,7 @@ func TestViewTargetEditorIdentityAndAmbiguousFingerprint(t *testing.T) {
 		t.Fatal(err)
 	}
 	d.RememberViewTarget(ViewTarget{Selection: editing.TextSelection(3, 3), Index: 9, Cell: -1}, false)
-	d.Editor = text.NewEditor("abc")
+	d.Editor = newEditor("abc")
 	if _, ok := d.ViewTarget(false); ok {
 		t.Fatal("replacement editor inherited a prior view")
 	}

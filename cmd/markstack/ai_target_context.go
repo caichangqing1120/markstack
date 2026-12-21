@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 
+	"markstack/internal/aicontext"
 	"markstack/internal/markdownedit"
 )
 
@@ -45,19 +46,19 @@ func (ctrl aiController) aiPromptContext(target aiTarget) (string, []int) {
 	if target.end-target.start > 800 && options[0] == 0 {
 		options = []int{1, 5, 7, 0}
 	}
-	var stack []aiDocHeading
-	for _, heading := range extractAIHeadings(source) {
-		if heading.start > target.start {
+	var stack []aicontext.Heading
+	for _, heading := range aicontext.ExtractHeadings(source) {
+		if heading.Start > target.start {
 			break
 		}
-		for len(stack) > 0 && stack[len(stack)-1].level >= heading.level {
+		for len(stack) > 0 && stack[len(stack)-1].Level >= heading.Level {
 			stack = stack[:len(stack)-1]
 		}
 		stack = append(stack, heading)
 	}
 	var labels []string
 	for _, heading := range stack {
-		labels = append(labels, boundedProposalLabel(heading.title))
+		labels = append(labels, boundedProposalLabel(heading.Title))
 	}
 	labels = append(labels, kind)
 	return strings.Join(labels, " › "), options

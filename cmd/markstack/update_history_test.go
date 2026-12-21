@@ -57,7 +57,7 @@ func TestUpdateCenterSourceChangeCancelsStaleHistoryAndAllowsRetry(t *testing.T)
 	startUpdateHistory(state)
 	old := <-service.requests
 	state.preferences.UpdateSource = updater.SourceCNB
-	syncUpdateServiceSource(state)
+	state.updates.syncSource(&state.preferences, !state.chineseUI())
 	if old.ctx.Err() == nil {
 		t.Fatal("source change did not cancel the old history request")
 	}

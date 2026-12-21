@@ -1,8 +1,8 @@
 package main
 
 import (
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/text"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
 	"markstack/internal/richedit"
 	htmlcommand "markstack/internal/richedit/command"
@@ -159,7 +159,7 @@ func (state *model) restoreHTMLSelection(s editing.Selection) {
 		}
 	}
 }
-func (state *model) stepHTMLHistory(undo bool) app.TextState {
+func (state *model) stepHTMLHistory(undo bool) vivaapp.TextState {
 	state.html.listExit = nil
 	d := state.session.Current()
 	changed := false

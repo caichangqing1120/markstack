@@ -40,7 +40,7 @@ func (state *model) onRenderedContextKey(event gfx.KeyEvent) gfx.EventResult {
 		case codeInputID:
 			context = keybindings.ContextCode
 		}
-		forwardShortcut = state.preferences.Shortcuts.Resolve(event, context) != keybindings.None
+		forwardShortcut = state.preferences.Shortcuts.Resolve(keybindingsEvent(event), context) != keybindings.None
 	}
 	if forwardShortcut {
 		target := menu.target

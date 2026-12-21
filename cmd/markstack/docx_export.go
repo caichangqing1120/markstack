@@ -3,10 +3,11 @@ package main
 import (
 	"context"
 
-	"github.com/vivaui/viva/app"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/exportdocx"
 	"markstack/internal/exporthtml"
+	"markstack/internal/exporttemplate"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -17,10 +18,10 @@ type docxExportSnapshot struct {
 }
 
 func (state *model) exportActiveDOCX() {
-	state.exportDOCXWithPicker(app.SaveFile)
+	state.exportDOCXWithPicker(vivaapp.SaveFile)
 }
 
-func (state *model) exportDOCXWithPicker(pick func(app.SaveFileOptions) (string, error)) {
+func (state *model) exportDOCXWithPicker(pick func(vivaapp.SaveFileOptions) (string, error)) {
 	runDocumentExport(state, pick, documentExportSpec{
 		allowRichHTML:  true,
 		expandBibTeX:   true,
@@ -46,7 +47,7 @@ func (state *model) exportDOCXWithPicker(pick func(app.SaveFileOptions) (string,
 			if req.docKind == workspace.RichHTMLKind {
 				render = exportdocx.RenderRichHTMLWithOptions
 			}
-			ref, err := loadWordTemplate(snap.template)
+			ref, err := exporttemplate.LoadWordTemplate(snap.template)
 			if err != nil {
 				return nil, "", err
 			}

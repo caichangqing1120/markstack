@@ -1,13 +1,14 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/editoradapter"
 	"markstack/internal/aiclient"
 	"markstack/internal/editproposal"
+	"markstack/internal/mcpbridge"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 	"strings"
@@ -17,7 +18,7 @@ import (
 
 const proposalPreviewLines = 120
 
-var errProposalRequiresMarkdown = errors.New("proposals require a Markdown document")
+var errProposalRequiresMarkdown = mcpbridge.ErrProposalRequiresMarkdown
 
 type proposalAction int
 
@@ -286,7 +287,7 @@ func (ctrl aiController) currentProposal() (editproposal.Proposal, *proposalRevi
 	if current == nil {
 		return editproposal.Proposal{}, nil
 	}
-	if identity, tracked := ctrl.state.runtime.docIdentities[current.ID]; tracked && identity != (documentIdentity{current, current.Editor, current.Path}) {
+	if identity, tracked := ctrl.state.runtime.docIdentities[current.ID]; tracked && identity != (documentIdentity{current, editoradapter.Native(current.Editor), current.Path}) {
 		ctrl.state.syncDocumentGenerations()
 	}
 	if proposal, ok := ctrl.state.proposals.queue.Active(current.ID); ok {

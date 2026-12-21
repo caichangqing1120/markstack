@@ -3,193 +3,42 @@ package main
 import (
 	"context"
 	"errors"
-	"github.com/vivaui/viva/app"
+	"log"
+	"os"
+	"runtime"
+	"strings"
+	"time"
+
 	"github.com/vivaui/viva/app/singleinstance"
-	"github.com/vivaui/viva/base"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
-	"log"
 	"markstack/assets"
+	"markstack/cmd/markstack/editoradapter"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/aiclient"
 	"markstack/internal/buildinfo"
+	"markstack/internal/chromestate"
+	"markstack/internal/editorcore"
 	"markstack/internal/i18n"
 	"markstack/internal/mcpserver"
+	"markstack/internal/onboarding"
+	"markstack/internal/portablemode"
 	"markstack/internal/session"
 	"markstack/internal/updater"
+	"markstack/internal/viewportmotion"
 	"markstack/internal/workspace"
-	"net/url"
-	"os"
-	"path/filepath"
-	"runtime"
-	"strings"
-	"time"
 )
 
-var (
-	controlTree         = gfx.Tree{}
-	page                = controlTree.Feature("markstack")
-	fileRows            = controlTree.Sub(page, controlTree.Name("files"))
-	rootSelectID        = controlTree.ID(page, "workspace-root-select")
-	fileNewID           = controlTree.ID(page, "file-tree-new-file")
-	folderNewID         = controlTree.ID(page, "file-tree-new-folder")
-	treeOpenRootID      = controlTree.ID(page, "file-tree-open-root")
-	treeRenameID        = controlTree.ID(page, "file-tree-rename")
-	treeTrashID         = controlTree.ID(page, "file-tree-trash")
-	treeNameID          = controlTree.ID(page, "file-tree-name")
-	treeApplyID         = controlTree.ID(page, "file-tree-apply")
-	treeCancelID        = controlTree.ID(page, "file-tree-cancel")
-	treeTrashApproveID  = controlTree.ID(page, "file-tree-trash-approve")
-	treeTrashCancelID   = controlTree.ID(page, "file-tree-trash-cancel")
-	treeTrashScope      = controlTree.ID(page, "file-tree-trash-scope")
-	treeTrashBackdropID = controlTree.ID(page, "file-tree-trash-backdrop")
-	folderRows          = controlTree.Sub(page, controlTree.Name("folders"))
-	workspaceResultRows = controlTree.Sub(page, controlTree.Name("workspace-results"))
-	tabRows             = controlTree.Sub(page, controlTree.Name("tabs"))
-	tabClose            = controlTree.Sub(page, controlTree.Name("tab-close"))
-	outlineRows         = controlTree.Sub(page, controlTree.Name("outline"))
-	previewLinks        = controlTree.Sub(page, controlTree.Name("preview-links"))
-	previewImages       = controlTree.Sub(page, controlTree.Name("preview-images"))
-	previewInlineImages = controlTree.Sub(page, controlTree.Name("preview-inline-images"))
-	imageScope          = controlTree.ID(page, "image-scope")
-	imageBackdropID     = controlTree.ID(page, "image-backdrop")
-	imageCanvasID       = controlTree.ID(page, "image-canvas")
-	imageZoomInID       = controlTree.ID(page, "image-zoom-in")
-	imageZoomOutID      = controlTree.ID(page, "image-zoom-out")
-	imageFitID          = controlTree.ID(page, "image-fit")
-	imageCloseID        = controlTree.ID(page, "image-close")
-	renderedRows        = controlTree.Sub(page, controlTree.Name("rendered-rows"))
-	htmlLeafRows        = controlTree.Sub(page, controlTree.Name("html-leaves"))
-	htmlBlocks          = controlTree.Sub(page, controlTree.Name("html-blocks"))
-	htmlLinks           = controlTree.Sub(page, controlTree.Name("html-links"))
-	htmlImages          = controlTree.Sub(page, controlTree.Name("html-images"))
-	htmlInputID         = controlTree.ID(page, "html-input")
-	taskChecks          = controlTree.Sub(page, controlTree.Name("task-checks"))
-	renderedSelectionID = controlTree.ID(page, "rendered-selection")
-	readingRows         = controlTree.Sub(page, controlTree.Name("reading-rows"))
-	renderedTrailingID  = controlTree.ID(page, "rendered-trailing")
-	headingLevels       = controlTree.Sub(page, controlTree.Name("heading-levels"))
-	blockFormats        = controlTree.Sub(page, controlTree.Name("block-formats"))
-	headingMenuID       = controlTree.ID(page, "heading-menu")
-	boldBlockID         = controlTree.ID(page, "bold-block")
-	italicBlockID       = controlTree.ID(page, "italic-block")
-	strikeBlockID       = controlTree.ID(page, "strike-block")
-	linkBlockID         = controlTree.ID(page, "link-block")
-	linkInputID         = controlTree.ID(page, "link-input")
-	linkApplyID         = controlTree.ID(page, "link-apply")
-	linkCancelID        = controlTree.ID(page, "link-cancel")
-	findDocumentID      = controlTree.ID(page, "find-document")
-	findInputID         = controlTree.ID(page, "find-input")
-	replaceInputID      = controlTree.ID(page, "replace-input")
-	findPreviousID      = controlTree.ID(page, "find-previous")
-	findNextID          = controlTree.ID(page, "find-next")
-	findCloseID         = controlTree.ID(page, "find-close")
-	findCaseID          = controlTree.ID(page, "find-case")
-	findRegexID         = controlTree.ID(page, "find-regex")
-	findScopeID         = controlTree.ID(page, "find-scope")
-	replaceOneID        = controlTree.ID(page, "replace-one")
-	replaceAllID        = controlTree.ID(page, "replace-all")
-	fileMenuScope       = controlTree.ID(page, "file-menu-scope")
-	fileMenuID          = controlTree.ID(page, "file-menu")
-	fileMenuBackdropID  = controlTree.ID(page, "file-menu-backdrop")
-	menuNewID           = controlTree.ID(page, "menu-new")
-	recentMenuID        = controlTree.ID(page, "menu-recent")
-	recentScope         = controlTree.ID(page, "recent-scope")
-	recentBackdropID    = controlTree.ID(page, "recent-backdrop")
-	recentWorkspacesID  = controlTree.ID(page, "recent-workspaces")
-	recentFilesID       = controlTree.ID(page, "recent-files")
-	recentClearID       = controlTree.ID(page, "recent-clear")
-	recentPruneID       = controlTree.ID(page, "recent-prune")
-	recentCloseID       = controlTree.ID(page, "recent-close")
-	recentRows          = controlTree.Sub(page, controlTree.Name("recent-rows"))
-	recentRowRemoveIDs  = controlTree.Sub(page, controlTree.Name("recent-row-remove"))
-	noteTemplateID      = controlTree.ID(page, "note-template")
-	proposalTemplateID  = controlTree.ID(page, "proposal-template")
-	newRichHTMLID       = controlTree.ID(page, "new-rich-html")
-
-	openFolderID          = controlTree.ID(page, "open-folder")
-	openFileID            = controlTree.ID(page, "open-file")
-	newFileID             = controlTree.ID(page, "new")
-	topAutoSaveID         = controlTree.ID(page, "top-auto-save")
-	topSaveID             = controlTree.ID(page, "top-save")
-	topSaveAsID           = controlTree.ID(page, "top-save-as")
-	topFontDecreaseID     = controlTree.ID(page, "top-font-decrease")
-	topFontResetID        = controlTree.ID(page, "top-font-reset")
-	topFontIncreaseID     = controlTree.ID(page, "top-font-increase")
-	topExportMenuID       = controlTree.ID(page, "top-export-menu")
-	topExportPDFID        = controlTree.ID(page, "top-export-pdf")
-	topExportDOCXID       = controlTree.ID(page, "top-export-docx")
-	topExportHTMLID       = controlTree.ID(page, "top-export-html")
-	topExportTOCID        = controlTree.ID(page, "top-export-toc")
-	topExportSettingsID   = controlTree.ID(page, "top-export-settings")
-	statusModeID          = controlTree.ID(page, "status-mode")
-	saveID                = controlTree.ID(page, "save")
-	saveAsID              = controlTree.ID(page, "save-as")
-	menuExportHTMLID      = controlTree.ID(page, "menu-export-html")
-	menuExportPDFID       = controlTree.ID(page, "menu-export-pdf")
-	menuExportDOCXID      = controlTree.ID(page, "menu-export-docx")
-	menuSettingsID        = controlTree.ID(page, "menu-settings")
-	settingsToggleID      = controlTree.ID(page, "settings-toggle")
-	settingsScope         = controlTree.ID(page, "settings-scope")
-	settingsBackdropID    = controlTree.ID(page, "settings-backdrop")
-	settingsCloseID       = controlTree.ID(page, "settings-close")
-	appearanceLightID     = controlTree.ID(page, "appearance-light")
-	appearanceDarkID      = controlTree.ID(page, "appearance-dark")
-	sourceSizeDecreaseID  = controlTree.ID(page, "source-size-decrease")
-	sourceSizeIncreaseID  = controlTree.ID(page, "source-size-increase")
-	readingSizeDecreaseID = controlTree.ID(page, "reading-size-decrease")
-	readingSizeIncreaseID = controlTree.ID(page, "reading-size-increase")
-	readingStandardID     = controlTree.ID(page, "reading-standard")
-	readingSoftID         = controlTree.ID(page, "reading-soft")
-	autoSaveToggleID      = controlTree.ID(page, "auto-save-toggle")
-	editModeID            = controlTree.ID(page, "edit")
-	renderedModeID        = controlTree.ID(page, "rendered")
-	richInputID           = controlTree.ID(page, "rich-input")
-	codeInputID           = controlTree.ID(page, "code-input")
-	tableInputID          = controlTree.ID(page, "table-input")
-	renderedTableCells    = controlTree.Sub(page, controlTree.Name("rendered-table-cells"))
-	splitModeID           = controlTree.ID(page, "split")
-	readModeID            = controlTree.ID(page, "read")
-	outlineToggleID       = controlTree.ID(page, "outline-toggle")
-	sidebarToggleID       = controlTree.ID(page, "sidebar-toggle")
-	sidebarResizeID       = controlTree.ID(page, "sidebar-resize")
-	outlineResizeID       = controlTree.ID(page, "outline-resize")
-	themeToggleID         = controlTree.ID(page, "theme-toggle")
-	refreshID             = controlTree.ID(page, "refresh")
-	tabPreviousID         = controlTree.ID(page, "previous-tab")
-	tabNextID             = controlTree.ID(page, "next-tab")
-	searchID              = controlTree.ID(page, "search")
-	clearSearchID         = controlTree.ID(page, "clear-search")
-	workspaceOpenID       = controlTree.ID(page, "workspace-search-open")
-	workspaceBackID       = controlTree.ID(page, "workspace-search-back")
-	workspaceQueryID      = controlTree.ID(page, "workspace-search-query")
-	workspaceCaseID       = controlTree.ID(page, "workspace-search-case")
-	workspaceRegexID      = controlTree.ID(page, "workspace-search-regex")
-	workspaceOnlyID       = controlTree.ID(page, "workspace-search-markdown")
-	workspaceRunID        = controlTree.ID(page, "workspace-search-run")
-	workspaceStopID       = controlTree.ID(page, "workspace-search-stop")
-	sourceID              = controlTree.ID(page, "source")
-	confirmScope          = controlTree.ID(page, "confirm")
-	confirmBackdropID     = controlTree.ID(page, "confirm-backdrop")
-	saveConfirmID         = controlTree.ID(page, "confirm-save")
-	discardConfirmID      = controlTree.ID(page, "confirm-discard")
-	cancelConfirmID       = controlTree.ID(page, "confirm-cancel")
-)
-
-var (
-	sourceScrollbarID           = controlTree.ID(page, "source-scrollbar")
-	sourceHorizontalScrollbarID = controlTree.ID(page, "source-horizontal-scrollbar")
-)
-
-type viewMode uint8
+type viewMode = chromestate.ViewMode
 
 const (
-	editMode viewMode = iota
-	renderedMode
-	splitMode
-	readMode
+	editMode     viewMode = chromestate.ViewEdit
+	renderedMode viewMode = chromestate.ViewRendered
+	splitMode    viewMode = chromestate.ViewSplit
+	readMode     viewMode = chromestate.ViewRead
 )
 
 type outlineEntry struct {
@@ -217,23 +66,21 @@ type model struct {
 	aiChat               aiChatPanel
 	mcp                  mcpWorkspaceState
 	tags                 tagsPanel
-	systemEnglish        bool
-	systemLocale         i18n.Locale
 	updates              updatePanel
 	sidebar              bool
 	outline              bool
 	tree                 fileTreeController
 	search               *text.Editor
-	searchInput          app.TextInput
+	searchInput          vivaapp.TextInput
 	find                 findController
 	chrome               chromePopoverState
 	zen                  zenView
 	sourceLink           sourceLinkSelection
 	slash                slashMenu
-	textMenuLabels       app.TextMenuLabels
+	textMenuLabels       vivaapp.TextMenuLabels
 	renderedContext      renderedContextMenu
 	formatCache          formatBarCache
-	sourceInput          app.TextInput
+	sourceInput          vivaapp.TextInput
 	source               components.CodeEditor
 	codeHighlight        codeHighlightCache
 	preview              previewView
@@ -250,14 +97,11 @@ type model struct {
 	html                 richHTMLView
 	sourceLocation       *sourceLocation
 	selection            renderedSelection
-	readingSelection     base.TextSelection
-	readingDragging      bool
-	readingSource        string
-	readingDocumentID    int
+	reading              chromestate.ReadingSelection
 	parsed               markdown.Document
 	compositionPreview   markdown.Document
 	previewScroll        float32
-	wheel                previewWheel
+	viewport             viewportmotion.Controller
 	historyReveal        bool
 	sourceRect           ui.Rect
 	previewRect          ui.Rect
@@ -268,7 +112,7 @@ type model struct {
 	palette              commandPalette
 	toast                toastState
 	allowClose           func()
-	invalidator          app.Invalidator
+	invalidator          vivaapp.Invalidator
 	tabStart             int
 	focusRequest         gfx.ID
 	focusReset           bool
@@ -282,9 +126,6 @@ type model struct {
 	sourceScrollbarDrag  bool
 	focusRuns            []components.CodeEditorRun
 	anchor               scrollMotion
-	pendingAnchor        int
-	sourceAnchor         scrollMotion
-	pendingSourceAnchor  int
 	localLinks           localMarkdownLinks
 	previewLinkHits      []markdownLinkHit
 	linkPress            string
@@ -292,7 +133,6 @@ type model struct {
 	wikiLink             wikiLinkState
 	aux                  studioAux
 	cards                cardViewState
-	motion               uiMotionEngine
 	gutter               gutterState
 	quickCapture         quickCaptureState
 	lastPointerModifiers gfx.Modifiers
@@ -313,6 +153,7 @@ func newModel() *model {
 		ai:     aiWorkspaceState{config: aiclient.DefaultConfig()},
 		aiChat: aiChatPanel{includeDoc: true, autoFollow: true, editor: text.NewEditor("")},
 		search: text.NewEditor(""),
+		mode:   editMode,
 		find: findController{
 			editor:        text.NewEditor(""),
 			replaceEditor: text.NewEditor(""),
@@ -325,13 +166,12 @@ func newModel() *model {
 			collapsed: make(map[string]bool),
 			name:      text.NewEditor(""),
 		},
-		focusRequest:        sourceID,
-		workspaceSearch:     workspaceSearchState{queryEditor: text.NewEditor("")},
-		outlinePanel:        outlinePanel{filter: text.NewEditor("")},
-		pendingAnchor:       -1,
-		pendingSourceAnchor: -1,
-		gutter:              gutterState{hoverBlock: -1, menuBlock: -1, dragBlock: -1},
-		renderedContext:     renderedContextMenu{nativeTextMenu: runtime.GOOS == "darwin" || runtime.GOOS == "windows"},
+		focusRequest:    sourceID,
+		workspaceSearch: workspaceSearchState{queryEditor: text.NewEditor("")},
+		outlinePanel:    outlinePanel{filter: text.NewEditor("")},
+		viewport:        viewportmotion.Controller{PendingAnchor: -1, PendingSourceAnchor: -1},
+		gutter:          gutterState{hoverBlock: -1, menuBlock: -1, dragBlock: -1},
+		renderedContext: renderedContextMenu{nativeTextMenu: runtime.GOOS == "darwin" || runtime.GOOS == "windows"},
 	}
 }
 
@@ -342,24 +182,24 @@ func primaryModifier() gfx.Modifiers {
 	return gfx.ModifierControl
 }
 
-func newConfig(state *model) app.Config {
-	state.textMenuLabels = app.TextMenuLabels{
+func newConfig(state *model) vivaapp.Config {
+	state.textMenuLabels = vivaapp.TextMenuLabels{
 		Cut: state.local("剪切", "Cut"), Copy: state.local("复制", "Copy"),
 		Paste: state.local("粘贴", "Paste"), SelectAll: state.local("全选", "Select All"),
 	}
-	config := app.Config{
+	config := vivaapp.Config{
 		Tree: &controlTree, Title: currentWindowDocumentIdentity(state).Title, Class: buildinfo.AppID, Width: 1200, Height: 780,
 		MinWidth: 740, MinHeight: 500, Invalidator: &state.invalidator, Delivery: &state.runtime.delivery,
-		WindowMode: app.WindowCustomTitlebar, TitlebarHeight: topBarHeight,
+		WindowMode: vivaapp.WindowCustomTitlebar, TitlebarHeight: topBarHeight,
 		Icon:     assets.WindowIcon(),
 		TextMenu: &state.textMenuLabels,
-		WindowControls: func() app.WindowControlsStyle {
+		WindowControls: func() vivaapp.WindowControlsStyle {
 			_, palette := state.look()
-			return app.WindowControlsStyle{Foreground: palette.inkSecondary, Hover: palette.hover, Pressed: palette.pressed}
+			return vivaapp.WindowControlsStyle{Foreground: palette.inkSecondary, Hover: palette.hover, Pressed: palette.pressed}
 		},
-		WindowBorderColor: func() app.Color {
+		WindowBorderColor: func() vivaapp.Color {
 			_, palette := state.look()
-			return app.Color{Red: float64(palette.bar.Red), Green: float64(palette.bar.Green), Blue: float64(palette.bar.Blue), Alpha: float64(palette.bar.Alpha)}
+			return vivaapp.Color{Red: float64(palette.bar.Red), Green: float64(palette.bar.Green), Blue: float64(palette.bar.Blue), Alpha: float64(palette.bar.Alpha)}
 		},
 	}
 	config.Paint = func(canvas *gfx.Canvas, size gfx.Size) {
@@ -368,18 +208,18 @@ func newConfig(state *model) app.Config {
 		syncNativeWindowIdentity(state)
 	}
 	config.OnWake = state.drainAsync
-	onReadOnlyText := state.runtime.uiTextHandler(func(event app.TextEvent) (app.TextState, error) {
-		return applyReadOnlyTextEvent(state.session.Current().Editor, event), nil
+	onReadOnlyText := state.runtime.uiTextHandler(func(event vivaapp.TextEvent) (vivaapp.TextState, error) {
+		return applyReadOnlyTextEvent(editoradapter.Native(state.session.Current().Editor), event), nil
 	})
 	onMarkdownText := state.runtime.uiTextHandler(state.onMarkdownSourceTextEvent)
-	onPlainSourceText := state.runtime.uiTextHandler(func(event app.TextEvent) (app.TextState, error) {
+	onPlainSourceText := state.runtime.uiTextHandler(func(event vivaapp.TextEvent) (vivaapp.TextState, error) {
 		return handlePlainSourceTextEvent(state, event)
 	})
 	onRenderedText := state.runtime.uiTextHandler(state.onRenderedTextEvent)
 	onCodeText := state.runtime.uiTextHandler(state.onCodeBlockTextEvent)
 	onTableText := state.runtime.uiTextHandler(state.onTableCellTextEvent)
 	onHTMLText := state.runtime.uiTextHandler(state.onHTMLTextEvent)
-	config.TextInput = func(context app.TextInputContext) *app.TextInput {
+	config.TextInput = func(context vivaapp.TextInputContext) *vivaapp.TextInput {
 		if state.settingsOpen {
 			if context.ID == fontPickerSearchID && state.settings.fontPicker.open {
 				return &state.settings.fontPicker.input
@@ -417,7 +257,7 @@ func newConfig(state *model) app.Config {
 			}
 		case aiInputID:
 			if bar := state.aiCtrl().visibleAIBar(); bar != nil {
-				bar.input.State = app.TextStateOf(bar.editor)
+				bar.input.State = vivaapp.TextStateOf(bar.editor)
 				return &bar.input
 			}
 		case paletteInputID:
@@ -434,17 +274,17 @@ func newConfig(state *model) app.Config {
 			if current := state.session.Current(); current != nil {
 				if current.ReadOnly() {
 					state.sourceInput.Editor = nil
-					state.sourceInput.State = app.TextStateOf(current.Editor)
+					state.sourceInput.State = vivaapp.TextStateOf(editoradapter.Native(current.Editor))
 					state.sourceInput.OnEvent = onReadOnlyText
 					return &state.sourceInput
 				}
 				if current.Kind == workspace.MarkdownKind {
 					state.sourceInput.Editor = nil
-					state.sourceInput.State = app.TextStateOf(current.Editor)
+					state.sourceInput.State = vivaapp.TextStateOf(editoradapter.Native(current.Editor))
 					state.sourceInput.OnEvent = onMarkdownText
 				} else {
 					state.sourceInput.Editor = nil
-					state.sourceInput.State = app.TextStateOf(current.Editor)
+					state.sourceInput.State = vivaapp.TextStateOf(editoradapter.Native(current.Editor))
 					state.sourceInput.OnEvent = onPlainSourceText
 				}
 				return &state.sourceInput
@@ -495,7 +335,7 @@ func newConfig(state *model) app.Config {
 				return &state.find.input
 			}
 		case replaceInputID:
-			if state.find.open && documentReplaceAvailable(state) {
+			if state.find.open && documentReplaceAvailable(state.mode, state.session.Current()) {
 				state.find.replaceInput.Editor = state.find.replaceEditor
 				return &state.find.replaceInput
 			}
@@ -505,8 +345,8 @@ func newConfig(state *model) app.Config {
 				readOnly := loc.properties == nil && (loc.hasConflict(state) || cur == nil || cur.ReadOnly())
 				if readOnly {
 					loc.input.Editor = nil
-					loc.input.State = app.TextStateOf(loc.editor)
-					loc.input.OnEvent = state.runtime.uiTextHandler(func(event app.TextEvent) (app.TextState, error) {
+					loc.input.State = vivaapp.TextStateOf(loc.editor)
+					loc.input.OnEvent = state.runtime.uiTextHandler(func(event vivaapp.TextEvent) (vivaapp.TextState, error) {
 						return applyReadOnlyTextEvent(loc.editor, event), nil
 					})
 					return &loc.input
@@ -525,7 +365,7 @@ func newConfig(state *model) app.Config {
 				return &state.chrome.linkInput
 			}
 		case selectionColorInputID:
-			return selectionColorTextInput(state)
+			return state.chrome.selectionColor.textInput()
 		case imageNameID:
 			if state.media.imageInspector.open && state.media.imageInspector.rename != nil {
 				state.media.imageInspector.nameInput.Editor = state.media.imageInspector.rename
@@ -534,7 +374,7 @@ func newConfig(state *model) app.Config {
 		case richInputID:
 			if state.mode == renderedMode && state.rich.active {
 				state.rich.textInput.Editor = nil
-				state.rich.textInput.State = app.TextStateOf(state.rich.input)
+				state.rich.textInput.State = vivaapp.TextStateOf(state.rich.input)
 				state.rich.textInput.OnEvent = onRenderedText
 				state.bindRenderedCutPreflight(richInputID)
 				state.rich.textInput.HideNativeOverlays = true
@@ -543,7 +383,7 @@ func newConfig(state *model) app.Config {
 		case codeInputID:
 			if state.mode == renderedMode && state.codeBlock.active {
 				state.codeBlock.textInput.Editor = nil
-				state.codeBlock.textInput.State = app.TextStateOf(state.codeBlock.input)
+				state.codeBlock.textInput.State = vivaapp.TextStateOf(state.codeBlock.input)
 				state.codeBlock.textInput.OnEvent = onCodeText
 				state.bindRenderedCutPreflight(codeInputID)
 				state.codeBlock.textInput.HideNativeOverlays = true
@@ -557,7 +397,7 @@ func newConfig(state *model) app.Config {
 		case tableInputID:
 			if state.mode == renderedMode && state.table.active {
 				state.table.textInput.Editor = nil
-				state.table.textInput.State = app.TextStateOf(state.table.input)
+				state.table.textInput.State = vivaapp.TextStateOf(state.table.input)
 				state.table.textInput.OnEvent = onTableText
 				state.bindRenderedCutPreflight(tableInputID)
 				return &state.table.textInput
@@ -706,7 +546,7 @@ func (state *model) requestClose(allow func()) {
 }
 
 func runApp(state *model) error {
-	return app.RunApplication(func(application *app.Application) error {
+	return vivaapp.RunApplication(func(application *vivaapp.Application) error {
 		defer state.runtime.enterUI()()
 		state.runtime.uiHandleMu.Lock()
 		state.runtime.appHandle = application
@@ -728,7 +568,7 @@ func runApp(state *model) error {
 		window, err := application.OpenWindow(newConfig(state), &canvas)
 		if err == nil {
 			bindNativeWindow(state, window)
-			stopAppearanceWatch := app.WatchSystemAppearance(func() {
+			stopAppearanceWatch := vivaapp.WatchSystemAppearance(func() {
 				_ = state.dispatchUIAsync(context.Background(), func() {
 					state.dark = effectiveDarkMode(state)
 					state.applyNativeAppearance()
@@ -774,7 +614,7 @@ func runMain() error {
 		return err
 	}
 	if exe, err := os.Executable(); err == nil {
-		if _, _, err := applyPortableEnvironmentIfPresent(exe); err != nil {
+		if _, _, err := portablemode.ApplyEnvironmentIfPresent(exe); err != nil {
 			return err
 		}
 	}
@@ -811,12 +651,12 @@ func runMain() error {
 	if os.Getenv("VIVA_HEADLESS") != "1" {
 		unregisterFonts := registerBundledFonts()
 		defer unregisterFonts()
-		state.wheel.enabled = true
+		state.viewport.Enabled = true
 		state.mode = renderedMode
 		state.focusRequest = richInputID
 	}
-	state.systemLocale = i18n.Resolve(i18n.System, app.PreferredLanguages())
-	state.systemEnglish = state.systemLocale == i18n.English
+	state.chrome.locale.SetSystem(i18n.Resolve(i18n.System, vivaapp.PreferredLanguages()))
+	state.chrome.locale.SetSystemEnglish(state.chrome.locale.System() == i18n.English)
 	defer func() {
 		if err := state.stopSessionManifest(); err != nil {
 			log.Printf("session manifest: %v", err)
@@ -838,7 +678,7 @@ func runMain() error {
 				log.Print(state.message)
 			} else if firstRun && os.Getenv("VIVA_HEADLESS") != "1" {
 				next := state.preferences
-				applyFirstLaunchDefaults(&next)
+				onboarding.ApplyFirstLaunchDefaults(&next)
 				if applyErr := state.applyPreferences(next); applyErr != nil {
 					log.Printf("first-run preferences: %v", applyErr)
 				}
@@ -850,7 +690,7 @@ func runMain() error {
 		state.sync.loadSyncBackup()
 		state.mcpCoord().loadAIConfig()
 	}
-	state.configureUpdates()
+	configureUpdatePanel(&state.updates, state.settingsStore, &state.preferences, !state.chineseUI())
 	if recoveryEnabled() {
 		store, err := defaultRecoveryStore()
 		if err == nil {
@@ -900,7 +740,7 @@ func runMain() error {
 		}
 	} else if firstRun && os.Getenv("VIVA_HEADLESS") != "1" && os.Getenv("MARKSTACK_SKIP_STARTER_WORKSPACE") != "1" &&
 		state.session.Root == "" && len(state.session.RecoverySnapshot().Drafts) == 0 {
-		if docsDir, dirErr := defaultUserDocumentsDir(); dirErr == nil {
+		if docsDir, dirErr := onboarding.DefaultUserDocumentsDir(); dirErr == nil {
 			_, _, _ = initFirstLaunchStarterWorkspace(state, docsDir)
 		}
 	}
@@ -913,10 +753,10 @@ func runMain() error {
 	return err
 }
 
-func handlePlainSourceTextEvent(state *model, event app.TextEvent) (app.TextState, error) {
+func handlePlainSourceTextEvent(state *model, event vivaapp.TextEvent) (vivaapp.TextState, error) {
 	current := state.session.Current()
 	if current == nil {
-		return app.TextState{}, nil
+		return vivaapp.TextState{}, nil
 	}
 	current.Editor.EnableTentativeComposition()
 	defer func() {
@@ -925,152 +765,13 @@ func handlePlainSourceTextEvent(state *model, event app.TextEvent) (app.TextStat
 			state.message = err.Error()
 		}
 	}()
-	if !current.Composing() && event.Kind == app.TextCommandEvent && (event.Command == app.TextInsertNewline || event.Command == app.TextInsertLineBreak) {
+	if !current.Composing() && event.Kind == vivaapp.TextCommandEvent && (event.Command == vivaapp.TextInsertNewline || event.Command == vivaapp.TextInsertLineBreak) {
 		current.Editor.Insert(current.Newline())
-		return app.TextStateOf(current.Editor), nil
+		return vivaapp.TextStateOf(editoradapter.Native(current.Editor)), nil
 	}
-	if (event.Kind == app.TextInsert || event.Kind == app.TextPaste) && strings.ContainsAny(event.Text, "\r\n") {
-		event.Text = normalizeMarkdownNewlines(event.Text, current.Newline())
+	if (event.Kind == vivaapp.TextInsert || event.Kind == vivaapp.TextPaste) && strings.ContainsAny(event.Text, "\r\n") {
+		event.Text = editorcore.NormalizeMarkdownNewlines(event.Text, current.Newline())
 	}
-	event.Apply(current.Editor)
-	return app.TextStateOf(current.Editor), nil
-}
-
-func resolveAbsoluteCLIArgs(args []string) []string {
-	paths, newWindow := windowCLIArgs(args)
-	resolved := make([]string, 0, len(paths)+1)
-	if newWindow {
-		resolved = append(resolved, "--new-window")
-	}
-	for _, arg := range paths {
-		if abs, err := filepath.Abs(arg); err == nil {
-			resolved = append(resolved, abs)
-		} else {
-			resolved = append(resolved, arg)
-		}
-	}
-	return resolved
-}
-
-func windowCLIArgs(args []string) (paths []string, newWindow bool) {
-	pathsOnly := false
-	for _, arg := range args {
-		if !pathsOnly {
-			switch arg {
-			case "--":
-				pathsOnly = true
-				continue
-			case "--new-window":
-				newWindow = true
-				continue
-			}
-		}
-		if strings.HasPrefix(strings.ToLower(arg), "file:") {
-			hostname, _ := os.Hostname()
-			if uri, err := url.Parse(arg); err == nil && strings.EqualFold(uri.Scheme, "file") && uri.Opaque == "" && uri.User == nil && strings.HasPrefix(uri.Path, "/") && (uri.Host == "" || strings.EqualFold(uri.Host, "localhost") || hostname != "" && strings.EqualFold(uri.Host, hostname)) && uri.RawQuery == "" && uri.Fragment == "" && !strings.Contains(strings.ToLower(uri.EscapedPath()), "%2f") && !strings.Contains(strings.ToLower(uri.EscapedPath()), "%5c") {
-				arg = filepath.FromSlash(uri.Path)
-				if runtime.GOOS == "windows" && len(arg) > 2 && arg[0] == '\\' && arg[2] == ':' {
-					arg = arg[1:]
-				}
-			}
-		}
-		paths = append(paths, arg)
-	}
-	return paths, newWindow
-}
-
-func cliArgsHasDirectory(args []string) bool {
-	paths, _ := windowCLIArgs(args)
-	for _, arg := range paths {
-		target, err := filepath.Abs(arg)
-		if err != nil {
-			continue
-		}
-		if info, statErr := os.Stat(target); statErr == nil && info.IsDir() {
-			return true
-		}
-	}
-	return false
-}
-
-func openStartupCLIArgs(state *model, args []string) error {
-	paths, newWindow := windowCLIArgs(args)
-	var files []string
-	var workspaceDir string
-	for _, arg := range paths {
-		target, err := filepath.Abs(arg)
-		if err != nil {
-			return err
-		}
-		info, statErr := os.Stat(target)
-		if statErr == nil && info.IsDir() {
-			if workspaceDir == "" {
-				workspaceDir = target
-			}
-			continue
-		}
-		if statErr == nil && !info.IsDir() {
-			files = append(files, target)
-			continue
-		}
-		// Preserve historical RequestWorkspace error for missing single target.
-		if len(paths) == 1 {
-			workspaceDir = target
-		} else {
-			return statErr
-		}
-	}
-	if workspaceDir != "" {
-		changed, err := state.session.RequestWorkspace(workspaceDir)
-		if err != nil {
-			return err
-		}
-		if changed {
-			resetTreeForWorkspace(state)
-			state.recordRecentWorkspace(state.session.Root)
-		}
-	}
-	if len(files) > 0 {
-		if _, err := state.openDocumentsFrom(files, openFromExternal); err != nil {
-			return err
-		}
-	}
-	if newWindow {
-		if current := state.session.Current(); current.Path != "" || current.Dirty() || current.Text() != "" {
-			state.session.NewDocument()
-			state.resetDocumentView()
-		}
-	}
-	return nil
-}
-
-func openForwardedCLIArgs(state *model, args []string) {
-	state = activeWindowModel(state)
-	paths, newWindow := windowCLIArgs(args)
-	var files []string
-	for _, arg := range paths {
-		target, err := filepath.Abs(arg)
-		if err != nil {
-			continue
-		}
-		info, statErr := os.Stat(target)
-		if statErr != nil {
-			continue
-		}
-		if info.IsDir() {
-			switchWorkspaceRoot(state, target)
-		} else {
-			files = append(files, target)
-		}
-	}
-	if len(files) > 0 {
-		state.openDocumentsFrom(files, openFromExternal)
-	}
-	if newWindow {
-		if err := state.openNewEmptyWindow(); err != nil {
-			state.message = err.Error()
-		}
-	} else {
-		reopenNativeWindow(state)
-	}
+	event.Apply(editoradapter.Native(current.Editor))
+	return vivaapp.TextStateOf(editoradapter.Native(current.Editor)), nil
 }

@@ -285,7 +285,7 @@ func TestMCPHeadlessLifecycleAndUIUnavailable(t *testing.T) {
 	state.mcpCoord().loadAIConfig()
 	state.ai.config.ServerEnabled = true
 	state.mcpCoord().startConfiguredServer()
-	if state.ai.store != nil || state.mcp.server != nil || state.mcp.runtimePath != "" {
+	if state.ai.store != nil || state.mcp.runtime.Server != nil || state.mcp.runtime.RuntimePath != "" {
 		t.Fatal("headless startup used implicit config or TCP")
 	}
 	path := filepath.Join(t.TempDir(), "private", "runtime.json")

@@ -25,10 +25,12 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/aiclient"
+	"markstack/internal/editorcore"
 	"markstack/internal/editproposal"
 	"markstack/internal/exporthtml"
 	"markstack/internal/imagehost"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownmedia"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -115,23 +117,23 @@ func TestTrack4InlineTriggersAndSmartPunctAndNewlineNormalization(t *testing.T) 
 
 	// 2. SmartPunct source guards: frontmatter, fenced code, inline code, HTML tags.
 	fm := "---\ntitle: "
-	if !smartPunctBlockedInSource(fm, 4, len(fm)) {
+	if !editorcore.SmartPunctBlockedInSource(fm, 4, len(fm)) {
 		t.Fatal("expected frontmatter to block SmartPunct")
 	}
 	fenced := "```go\nvar s = "
-	if !smartPunctBlockedInSource(fenced, 6, len(fenced)) {
+	if !editorcore.SmartPunctBlockedInSource(fenced, 6, len(fenced)) {
 		t.Fatal("expected fenced code to block SmartPunct")
 	}
 	inline := "see `code "
-	if !smartPunctBlockedInSource(inline, 0, len(inline)) {
+	if !editorcore.SmartPunctBlockedInSource(inline, 0, len(inline)) {
 		t.Fatal("expected inline code to block SmartPunct")
 	}
 	htmlTag := `text <span class=`
-	if !smartPunctBlockedInSource(htmlTag, 0, len(htmlTag)) {
+	if !editorcore.SmartPunctBlockedInSource(htmlTag, 0, len(htmlTag)) {
 		t.Fatal("expected HTML tag to block SmartPunct")
 	}
 	prose := "normal prose "
-	if smartPunctBlockedInSource(prose, 0, len(prose)) {
+	if editorcore.SmartPunctBlockedInSource(prose, 0, len(prose)) {
 		t.Fatal("normal prose should allow SmartPunct")
 	}
 
@@ -498,9 +500,9 @@ func TestTrack4AIGraphLinksOffsetAndRetryAndGhostText(t *testing.T) {
 }
 
 func TestTrack4PanelsPerfHistoryRestoreStatsAndExtract(t *testing.T) {
-	// 1. containsASCIIFold matches case-insensitively without allocation.
-	if !containsASCIIFold("hello <IMG src='a.png'>", "<img") || containsASCIIFold("hello world", "<img") {
-		t.Fatal("containsASCIIFold mismatch")
+	// 1. ContainsImageSyntax matches case-insensitively without allocation.
+	if !markdownmedia.ContainsImageSyntax("hello <IMG src='a.png'>") || markdownmedia.ContainsImageSyntax("hello world") {
+		t.Fatal("ContainsImageSyntax mismatch")
 	}
 
 	// 2. graph_view localAttempted prevents repeated empty-graph scans.

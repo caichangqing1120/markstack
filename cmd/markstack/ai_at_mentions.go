@@ -10,6 +10,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/internal/aicontext"
 	"markstack/internal/workspace"
 )
 
@@ -438,7 +439,7 @@ func resolveVaultCapsulesForPrompt(root string, capsules []aiVaultCapsule, rawPr
 				textBody = sec
 			}
 		}
-		textBody = boundedUTF8Slice(strings.TrimSpace(textBody), 12<<10)
+		textBody = aicontext.BoundedUTF8Slice(strings.TrimSpace(textBody), 12<<10)
 		if textBody == "" {
 			continue
 		}
@@ -455,27 +456,27 @@ func resolveVaultCapsulesForPrompt(root string, capsules []aiVaultCapsule, rawPr
 			Path:     cap.Path,
 			Relative: cap.Relative,
 			Heading:  cap.Heading,
-			Snippet:  boundedUTF8Slice(textBody, 360),
+			Snippet:  aicontext.BoundedUTF8Slice(textBody, 360),
 		})
 	}
 	return strings.TrimSpace(buf.String()), snippets
 }
 
 func extractMarkdownSectionByHeading(source, targetHeading string) string {
-	headings := extractAIHeadings(source)
+	headings := aicontext.ExtractHeadings(source)
 	want := strings.ToLower(strings.TrimSpace(targetHeading))
 	for i, h := range headings {
-		if strings.ToLower(strings.TrimSpace(h.title)) != want {
+		if strings.ToLower(strings.TrimSpace(h.Title)) != want {
 			continue
 		}
 		secEnd := len(source)
 		for j := i + 1; j < len(headings); j++ {
-			if headings[j].level <= h.level {
-				secEnd = headings[j].start
+			if headings[j].Level <= h.Level {
+				secEnd = headings[j].Start
 				break
 			}
 		}
-		return source[h.start:secEnd]
+		return source[h.Start:secEnd]
 	}
 	return ""
 }

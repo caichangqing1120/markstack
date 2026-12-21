@@ -233,6 +233,42 @@ jobs:
           done
           bash scripts/build-update-feed.sh "$GITHUB_REF_NAME" dist \
             "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME" "${patches[@]}"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        if: "!startsWith(github.ref_name, 'beta-v')"
+        with:
+          node-version: '22'
+      - name: Generate and verify packaging manifests
+        if: "!startsWith(github.ref_name, 'beta-v')"
+        run: |
+          set -euo pipefail
+          source scripts/release-tag.sh
+          markstack_parse_release_tag "$GITHUB_REF_NAME"
+          [[ "$MARKSTACK_RELEASE_CHANNEL" == "stable" && -n "${MARKSTACK_RELEASE_VERSION:-}" ]]
+          stage="$RUNNER_TEMP/packaging-manifests"
+          rm -rf "$stage"
+          mkdir -p "$stage/packaging/homebrew" "$stage/packaging/scoop" "$stage/packaging/winget"
+          cp packaging/homebrew/markstack.rb "$stage/packaging/homebrew/markstack.rb"
+          cp packaging/scoop/markstack.json "$stage/packaging/scoop/markstack.json"
+          cp packaging/winget/caichangqing1120.MarkStack.yaml "$stage/packaging/winget/caichangqing1120.MarkStack.yaml"
+          node scripts/sync-packaging-manifests.mjs --version "$MARKSTACK_RELEASE_VERSION" --checksums dist/SHA256SUMS --root "$stage"
+          node scripts/sync-packaging-manifests.mjs --version "$MARKSTACK_RELEASE_VERSION" --checksums dist/SHA256SUMS --root "$stage" --check
+          cp "$stage/packaging/homebrew/markstack.rb" dist/markstack.rb
+          cp "$stage/packaging/scoop/markstack.json" dist/markstack.json
+          cp "$stage/packaging/winget/caichangqing1120.MarkStack.yaml" dist/caichangqing1120.MarkStack.yaml
+          (
+            cd dist
+            shasum -a 256 ./markstack.rb ./markstack.json ./caichangqing1120.MarkStack.yaml >> SHA256SUMS
+            shasum -a 256 -c SHA256SUMS
+          )
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: "!startsWith(github.ref_name, 'beta-v')"
+        with:
+          name: packaging-manifests
+          path: |
+            dist/markstack.rb
+            dist/markstack.json
+            dist/caichangqing1120.MarkStack.yaml
+          if-no-files-found: error
       - name: Publish verified assets on the existing tag
         env:
           GH_TOKEN: ${{ github.token }}

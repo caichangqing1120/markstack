@@ -6,9 +6,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/exportpdf"
 	"markstack/internal/icons"
 	"markstack/internal/imagehost"
@@ -59,7 +59,7 @@ func (p *publicationPanel) paint(s *model, c *gfx.Canvas, theme ui.Theme, pal co
 		return
 	}
 	c.Label(local("出版预览", "Publication preview"), ui.Rect{X: header.X, Y: header.Y, Width: 149, Height: 32}, gfx.TextStyle{Size: pal.textSize(15), Weight: gfx.WeightSemibold, Color: pal.ink})
-	targets := publicationTargetsList
+	targets := publication.Targets
 	if p.request.rich {
 		targets = targets[:3]
 	}
@@ -118,19 +118,19 @@ func (p *publicationPanel) paint(s *model, c *gfx.Canvas, theme ui.Theme, pal co
 	}
 	bottom := ui.Rect{X: box.X + 15, Y: body.Bottom() + 10, Width: box.Width - 30, Height: 32}
 	action := local("导出文件", "Export file")
-	if p.options.channel() {
+	if p.options.Channel() {
 		action = local("复制富文本", "Copy rich text")
 	}
 	if p.selection {
 		action = local("导出选区", "Export selection")
-		if p.options.channel() {
+		if p.options.Channel() {
 			action = local("复制选区", "Copy selection")
 		}
 	}
 	disabled := p.err != nil || p.scan.ready != nil || p.uploading.ready != nil
 	paintStyledButton(c, publicationSave, action, "", icons.FileDown, ui.Rect{X: bottom.Right() - 144, Y: bottom.Y, Width: 144, Height: 32}, btnPrimary, false, disabled, pal, func() {
-		if err := p.save(s, app.SaveFile); err != nil {
-			if !errors.Is(err, app.ErrCanceled) {
+		if err := p.save(s, vivaapp.SaveFile); err != nil {
+			if !errors.Is(err, vivaapp.ErrCanceled) {
 				p.message = err.Error()
 			}
 			return
@@ -162,7 +162,7 @@ func (p *publicationPanel) paint(s *model, c *gfx.Canvas, theme ui.Theme, pal co
 	if note == "" && p.options.Target == publication.DOCX {
 		note = local("近似预览，最终分页以 Word 为准", "Approximate preview. Check pagination in Word.")
 	}
-	if note == "" && p.options.channel() {
+	if note == "" && p.options.Channel() {
 		note = local("渠道模拟，实际样式以粘贴结果为准", "Channel preview. Check the pasted result.")
 	}
 	if note == "" && p.options.Target == publication.HTML {
@@ -199,7 +199,7 @@ func (p *publicationPanel) paintOptions(s *model, c *gfx.Canvas, pal colors, sid
 		y += min(float32(33), max(float32(29), side.Height/11.5))
 	}
 	defaults := local("跟随模板", "Template default")
-	if name := opts.templateName(); name != nil {
+	if name := opts.TemplateName(); name != nil {
 		title := *name
 		if title == "" {
 			title = local("内置默认", "Built-in")
@@ -209,13 +209,13 @@ func (p *publicationPanel) paintOptions(s *model, c *gfx.Canvas, pal colors, sid
 			for _, item := range s.preferences.ExportTemplates.Set(string(opts.Target)).Items {
 				names = append(names, item.Name)
 			}
-			*name = cycleChoice(names, *name)
+			*name = publication.CycleChoice(names, *name)
 		}, true)
 	}
 	if opts.Target == publication.PDF {
 		presets := map[string]string{"standard": local("标准", "Standard"), "compact": local("紧凑", "Compact"), "tech": local("技术", "Technical"), "academic": local("学术", "Academic"), "official": local("公文", "Official")}
-		line(1, local("版式", "Layout"), presets[opts.Preset], func() { opts.Preset = cycleChoice(proofPresets, opts.Preset) }, true)
-		line(2, local("纸张", "Paper"), opts.Paper, func() { opts.Paper = cycleChoice(proofPapers, opts.Paper) }, true)
+		line(1, local("版式", "Layout"), presets[opts.Preset], func() { opts.Preset = publication.CycleChoice(publication.ProofPresets, opts.Preset) }, true)
+		line(2, local("纸张", "Paper"), opts.Paper, func() { opts.Paper = publication.CycleChoice(publication.ProofPapers, opts.Paper) }, true)
 		margin, size := defaults, defaults
 		if opts.Margin != 0 {
 			margin = strconv.Itoa(opts.Margin) + " mm"
@@ -223,8 +223,8 @@ func (p *publicationPanel) paintOptions(s *model, c *gfx.Canvas, pal colors, sid
 		if opts.BodyPt != 0 {
 			size = strconv.Itoa(opts.BodyPt) + " pt"
 		}
-		line(3, local("页边距", "Margins"), margin, func() { opts.Margin = cycleChoice(proofMargins, opts.Margin) }, true)
-		line(4, local("正文字号", "Body size"), size, func() { opts.BodyPt = cycleChoice(proofSizes, opts.BodyPt) }, true)
+		line(3, local("页边距", "Margins"), margin, func() { opts.Margin = publication.CycleChoice(publication.ProofMargins, opts.Margin) }, true)
+		line(4, local("正文字号", "Body size"), size, func() { opts.BodyPt = publication.CycleChoice(publication.ProofSizes, opts.BodyPt) }, true)
 		modes := []string{local("单页", "Single page"), local("双页", "Two pages"), local("连续", "Continuous")}
 		line(5, local("视图", "View"), modes[opts.Mode], func() {
 			opts.Mode = (opts.Mode + 1) % len(modes)
@@ -236,16 +236,16 @@ func (p *publicationPanel) paintOptions(s *model, c *gfx.Canvas, pal colors, sid
 		}, false)
 	} else if opts.Target == publication.HTML {
 		caption := map[string]string{"": local("无衬线", "Sans serif"), "serif": local("衬线", "Serif"), "mono": local("等宽", "Monospace")}
-		line(6, local("正文字体", "Body font"), caption[opts.BodyFont], func() { opts.BodyFont = cycleChoice(proofFonts, opts.BodyFont) }, true)
-	} else if opts.channel() {
+		line(6, local("正文字体", "Body font"), caption[opts.BodyFont], func() { opts.BodyFont = publication.CycleChoice(publication.ProofFonts, opts.BodyFont) }, true)
+	} else if opts.Channel() {
 		widths := map[int]string{375: local("手机", "Phone"), 768: local("平板", "Tablet"), 1100: local("桌面", "Desktop")}
 		line(7, local("预览宽度", "Width"), fmt.Sprintf("%s · %d", widths[opts.Width], opts.Width), func() {
-			opts.Width = cycleChoice(proofWidths, opts.Width)
+			opts.Width = publication.CycleChoice(publication.ProofWidths, opts.Width)
 			p.width, p.scroll = 0, 0
 		}, false)
 		if opts.Target == publication.WeChat {
 			names := map[string]string{"wechat-blue": local("微信蓝", "WeChat blue"), "classic": local("经典", "Classic"), "editorial": local("杂志", "Editorial"), "dark-code": local("深色代码", "Dark code")}
-			line(8, local("复制样式", "Copy style"), names[string(opts.Theme)], func() { opts.Theme = cycleChoice(proofThemes, opts.Theme) }, true)
+			line(8, local("复制样式", "Copy style"), names[string(opts.Theme)], func() { opts.Theme = publication.CycleChoice(publication.ProofThemes, opts.Theme) }, true)
 		}
 	}
 	if p.request.source != p.request.original || p.selection {
@@ -327,9 +327,9 @@ func (p *publicationPanel) paintIssueRow(s *model, c *gfx.Canvas, pal colors, ro
 		label = fmt.Sprintf(s.local("%d 行代码过长", "%d long code lines"), issue.CodeLines)
 	}
 	if issue.Kind == "diagram-text" {
-		label = fmt.Sprintf(s.local("图表 %s · 建议拆分", "Diagram %s · Split diagram"), diagramPoints(issue.DiagramPt))
-		if p.result.diagrams[issue.Block].mode != "" && issue.Start >= 0 && (p.applied == nil || !p.applied.unresolved[issue.Block]) {
-			label = fmt.Sprintf(s.local("图表 %s · 可试排", "Diagram %s · Try reflow"), diagramPoints(issue.DiagramPt))
+		label = fmt.Sprintf(s.local("图表 %s · 建议拆分", "Diagram %s · Split diagram"), publication.DiagramPoints(issue.DiagramPt))
+		if p.result.diagrams[issue.Block].Mode != "" && issue.Start >= 0 && (p.applied == nil || !p.applied.unresolved[issue.Block]) {
+			label = fmt.Sprintf(s.local("图表 %s · 可试排", "Diagram %s · Try reflow"), publication.DiagramPoints(issue.DiagramPt))
 		}
 	}
 	name := fmt.Sprintf("L%d  %s", issue.Line, label)

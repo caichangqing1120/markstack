@@ -112,12 +112,12 @@ func (review *publicationRepair) paintGuidance(s *model, p *publicationPanel, c 
 	area := card.Inset(gfx.All(18))
 	caption := review.changes[review.active].name(s)
 	if issue.DiagramPt > 0 {
-		caption += " · " + diagramPoints(issue.DiagramPt)
+		caption += " · " + publication.DiagramPoints(issue.DiagramPt)
 	}
 	repairLabel(c, ui.Rect{X: area.X, Y: area.Y, Width: area.Width, Height: 30}, caption, pal.textSize(16), pal.ink, gfx.WeightSemibold)
 	advice := manualAdvice(s, issue)
 	if review.comparison != nil && review.comparison.trial.outsideProof(review.changes[review.active]) ||
-		issue.Kind == "diagram-text" && p.result.proof.Truncated && p.result.diagrams[issue.Block].pt == 0 {
+		issue.Kind == "diagram-text" && p.result.proof.Truncated && p.result.diagrams[issue.Block].Pt == 0 {
 		advice = local("超出预览范围，无法确认", "Beyond the preview · Unverified")
 	}
 	style := gfx.TextStyle{Size: pal.textSize(13), Color: pal.inkSecondary}

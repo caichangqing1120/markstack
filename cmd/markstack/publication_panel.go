@@ -10,12 +10,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/exporthtml"
+	"markstack/internal/exporttemplate"
 	"markstack/internal/publication"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
@@ -56,6 +57,7 @@ type publicationPanel struct {
 	status                                   publicationStatus
 	repair                                   *publicationRepair
 	applied                                  *appliedRepair
+	irCache                                  *publicationIRCache
 }
 
 type publicationStatus struct {
@@ -121,6 +123,7 @@ func (p *publicationPanel) start(s *model, r publicationRequest) {
 		}
 		r.receipt = p.receipt
 	}
+	r.irCache = p.irCache
 	p.request = r
 	p.err, p.wheel = nil, 0
 	p.result = publicationResult{}
@@ -138,7 +141,7 @@ func (p *publicationPanel) start(s *model, r publicationRequest) {
 }
 
 func (p *publicationPanel) buildManuscriptRequest(s *model, root, bookTitle string, chapters []workspace.BinderChapter, opts publicationSettings) (publicationRequest, error) {
-	if strings.TrimSpace(root) == "" || !opts.valid() {
+	if strings.TrimSpace(root) == "" || !opts.Valid() {
 		return publicationRequest{}, os.ErrInvalid
 	}
 	openBuffers := s.panels.manuscriptBinder.collectOpenBuffers(s)
@@ -169,15 +172,16 @@ func (p *publicationPanel) buildManuscriptRequest(s *model, root, bookTitle stri
 		options:            opts,
 		prefs:              s.preferences,
 		html:               htmlOutputOptions(s),
-		profile:            opts.template(s.preferences.ExportTemplates),
+		profile:            opts.Template(s.preferences.ExportTemplates),
 		locale:             s.effectiveLocale(),
 	}
-	if !opts.channel() && s.preferences.ExportCachedRemoteImages && strings.Contains(r.source, "://") {
+	if !opts.Channel() && s.preferences.ExportCachedRemoteImages && strings.Contains(r.source, "://") {
 		owner := ensureRemoteImages(s)
 		if owner.err != nil {
 			return publicationRequest{}, owner.err
 		}
 		r.cached = owner.cache.ReadCached
+		r.remoteMeta = owner.cache.CachedMeta
 	}
 	return r, nil
 }
@@ -241,6 +245,7 @@ func (p *publicationPanel) close(s *model, back bool) {
 	} else {
 		p.request = publicationRequest{}
 		p.receipt = nil
+		p.irCache = nil
 	}
 	p.status = publicationStatus{}
 	s.deferEditingFocus()
@@ -266,6 +271,9 @@ func (p *publicationPanel) drain(s *model) {
 	}
 	if r, ok := p.scan.receive(); ok {
 		p.result, p.err = r.data, r.err
+		if r.err == nil {
+			p.irCache = r.data.irCache
+		}
 		p.width = 0
 		p.page = min(p.page, max(0, len(p.result.proof.Pages)-1))
 		if p.options.Mode == 1 {
@@ -304,14 +312,14 @@ func (p *publicationPanel) verifySource(s *model) error {
 	return nil
 }
 
-func (p *publicationPanel) save(s *model, pick func(app.SaveFileOptions) (string, error)) error {
+func (p *publicationPanel) save(s *model, pick func(vivaapp.SaveFileOptions) (string, error)) error {
 	if p.repair != nil {
 		return workspace.ErrConflict
 	}
 	if err := p.verify(s); err != nil {
 		return err
 	}
-	if p.options.channel() {
+	if p.options.Channel() {
 		if !finishPublishCopy(s, exporthtml.PublishPreset(p.options.Target), p.result.clip, nil) {
 			return errors.New(s.message)
 		}
@@ -319,7 +327,7 @@ func (p *publicationPanel) save(s *model, pick func(app.SaveFileOptions) (string
 	}
 	ext := string(p.options.Target)
 	title := p.request.title
-	path, err := pick(app.SaveFileOptions{Title: s.local("保存预览结果", "Save preview output"), SuggestedName: strings.TrimSuffix(title, filepath.Ext(title)) + "." + ext, DefaultExtension: ext})
+	path, err := pick(vivaapp.SaveFileOptions{Title: s.local("保存预览结果", "Save preview output"), SuggestedName: strings.TrimSuffix(title, filepath.Ext(title)) + "." + ext, DefaultExtension: ext})
 	if err != nil {
 		return err
 	}
@@ -330,11 +338,11 @@ func (p *publicationPanel) save(s *model, pick func(app.SaveFileOptions) (string
 		return err
 	}
 	if path == "" {
-		return app.ErrCanceled
+		return vivaapp.ErrCanceled
 	}
 	dest, _ := os.Stat(path)
 	for _, tab := range s.session.Tabs {
-		if tab.Path != "" && (filepath.Clean(tab.Path) == filepath.Clean(path) || dest != nil && sameTemplateFile(dest, tab.Path)) {
+		if tab.Path != "" && (filepath.Clean(tab.Path) == filepath.Clean(path) || dest != nil && exporttemplate.SameTemplateFile(dest, tab.Path)) {
 			return workspace.ErrConflict
 		}
 	}

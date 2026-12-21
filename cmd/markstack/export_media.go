@@ -93,16 +93,43 @@ func prepareDocumentMedia(state *model, current *session.Document, source []byte
 	return access.prepare(source, cached)
 }
 
+// preparedMarkdownMedia is the projected Markdown source plus its alias loader
+// and alias-to-original-destination mapping for one export build.
+type preparedMarkdownMedia struct {
+	Source      []byte
+	Load        func(string) ([]byte, error)
+	AliasToDest map[string]string
+}
+
 // prepare runs against an immutable path snapshot, including when the
 // publication preview is built outside the event loop.
 func (access assetAccess) prepare(source []byte, cached func(string) ([]byte, error)) ([]byte, func(string) ([]byte, error), error) {
+	prep, err := access.prepareWithLoader(source, func(destination string) ([]byte, string, error) {
+		return readDocumentImageAt(access.root, access.path, access.saved, destination, access.roots)
+	}, cached)
+	if err != nil {
+		return nil, nil, err
+	}
+	return prep.Source, prep.Load, nil
+}
+
+// prepareWithLoader projects Markdown image references through an injected
+// local/remote loader so a single build shares the exact same bytes across
+// check, prepare and compile phases. AliasToDest maps synthesized aliases back
+// to their original reference destinations.
+func (access assetAccess) prepareWithLoader(
+	source []byte,
+	readLocal func(destination string) (data []byte, resolved string, err error),
+	cached func(destination string) ([]byte, error),
+) (preparedMarkdownMedia, error) {
 	aliases := make(map[string][]byte)
-	root, documentPath, location, roots := access.root, access.path, access.saved, access.roots
+	aliasToDest := make(map[string]string)
+	documentPath, location, roots := access.path, access.saved, access.roots
 	load := func(relative string) ([]byte, error) {
 		if data, ok := aliases[relative]; ok {
 			return data, nil
 		}
-		data, _, err := readDocumentImageAt(root, documentPath, location, relative, roots)
+		data, _, err := readLocal(relative)
 		return data, err
 	}
 	var patches []workspace.TextPatch
@@ -115,7 +142,7 @@ func (access assetAccess) prepare(source []byte, cached func(string) ([]byte, er
 			var err error
 			data, err = cached(reference.Destination)
 			if err != nil {
-				return nil, nil, err
+				return preparedMarkdownMedia{}, err
 			}
 		} else {
 			if documentPath == "" {
@@ -131,7 +158,7 @@ func (access assetAccess) prepare(source []byte, cached func(string) ([]byte, er
 			}
 			var resolved string
 			var err error
-			data, resolved, err = readDocumentImageAt(root, documentPath, location, reference.Destination, roots)
+			data, resolved, err = readLocal(reference.Destination)
 			if err != nil {
 				continue
 			}
@@ -150,13 +177,14 @@ func (access assetAccess) prepare(source []byte, cached func(string) ([]byte, er
 		}
 		alias := fmt.Sprintf("__markstack_media__/%x%s", sha256.Sum256(data), extension)
 		aliases[alias] = data
+		aliasToDest[alias] = reference.Destination
 		patches = append(patches, workspace.TextPatch(reference.Rename(alias)))
 	}
 	if len(patches) == 0 {
-		return source, load, nil
+		return preparedMarkdownMedia{Source: source, Load: load, AliasToDest: aliasToDest}, nil
 	}
-	if err := orderAssetPatches(patches, len(source)); err != nil {
-		return nil, nil, err
+	if err := markdownmedia.OrderAssetPatches(patches, len(source)); err != nil {
+		return preparedMarkdownMedia{}, err
 	}
 	projection := make([]byte, 0, len(source))
 	last := 0
@@ -165,5 +193,5 @@ func (access assetAccess) prepare(source []byte, cached func(string) ([]byte, er
 		projection = append(projection, patch.Text...)
 		last = patch.End
 	}
-	return append(projection, source[last:]...), load, nil
+	return preparedMarkdownMedia{Source: append(projection, source[last:]...), Load: load, AliasToDest: aliasToDest}, nil
 }

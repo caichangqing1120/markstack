@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"html"
+	"io"
 	"strings"
 
 	"github.com/yuin/goldmark/ast"
@@ -147,7 +148,7 @@ func expandInlineHTMLTOC(container *htmlnode.Node, headings []htmlHeading) {
 	}
 }
 
-func writeHTMLOutlineSidebar(output *bytes.Buffer, headings []htmlHeading, language string) {
+func writeHTMLOutlineSidebar(output io.Writer, headings []htmlHeading, language string) {
 	contents := "目录"
 	if language == "en" {
 		contents = "Contents"
@@ -156,5 +157,5 @@ func writeHTMLOutlineSidebar(output *bytes.Buffer, headings []htmlHeading, langu
 	for _, entry := range headings {
 		fmt.Fprintf(output, `<a class="markstack-toc-link level-%d" href="#%s">%s</a>`, entry.level, entry.id, html.EscapeString(entry.title))
 	}
-	output.WriteString(`</nav></aside>`)
+	io.WriteString(output, `</nav></aside>`)
 }

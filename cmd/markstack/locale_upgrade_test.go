@@ -274,7 +274,7 @@ func TestLocalePreviewClosesAndChangesSectionWithoutPersisting(t *testing.T) {
 func TestLocaleDetachedWindowsAndSmartPunctuationUseTheActualLanguage(t *testing.T) {
 	state := newModel()
 	state.preferences.Language = "system"
-	state.systemLocale = i18n.Japanese
+	state.chrome.locale.SetSystem(i18n.Japanese)
 	child := newDetachedWindowModel(state)
 	t.Cleanup(child.shutdownBackground)
 	if child.effectiveLocale() != i18n.Japanese {
@@ -282,7 +282,7 @@ func TestLocaleDetachedWindowsAndSmartPunctuationUseTheActualLanguage(t *testing
 	}
 	for _, locale := range []i18n.Locale{i18n.ZhCN, i18n.ZhTW, i18n.English, i18n.Japanese, i18n.Korean} {
 		state.preferences.Language = string(locale)
-		state.systemEnglish = true // An explicit Chinese choice overrides an English OS.
+		state.chrome.locale.SetSystemEnglish(true) // An explicit Chinese choice overrides an English OS.
 		wantChinese := locale == i18n.ZhCN || locale == i18n.ZhTW
 		if state.chineseUI() != wantChinese {
 			t.Fatalf("locale %s Chinese punctuation=%t", locale, state.chineseUI())

@@ -15,6 +15,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 
+	"markstack/cmd/markstack/editoradapter"
 	"markstack/internal/workspace"
 )
 
@@ -264,7 +265,7 @@ func TestMenuSaveDoesNotRestoreStaleFocus(test *testing.T) {
 				state.rich.input = text.NewEditor(state.rich.input.String())
 			case "source-input":
 				current := state.session.Current()
-				current.Editor = text.NewEditor(current.Text())
+				current.Editor = editoradapter.New(current.Text())
 			case "inactive":
 				state.rich.active = false
 			case "document-id":

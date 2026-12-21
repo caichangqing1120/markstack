@@ -13,26 +13,28 @@ import (
 
 // Usage is scoped to the current window's Frequent group.
 func (chrome *chromePopoverState) noteCommand(id commandID) {
-	if chrome.commandUses == nil {
-		chrome.commandUses = make(map[commandID]int)
+	if chrome.view.CommandUses == nil {
+		chrome.view.CommandUses = make(map[commandID]int)
 	}
-	chrome.commandUses[id]++
+	chrome.view.CommandUses[id]++
 }
 
 func (chrome *chromePopoverState) prioritizeFrequent(entries []paletteEntry) []paletteEntry {
-	if len(chrome.commandUses) == 0 {
+	if len(chrome.view.CommandUses) == 0 {
 		return entries
 	}
 	var frequent []paletteEntry
 	for _, entry := range entries {
-		if chrome.commandUses[entry.command] >= 2 {
+		if chrome.view.CommandUses[entry.command] >= 2 {
 			frequent = append(frequent, entry)
 		}
 	}
 	if len(frequent) == 0 {
 		return entries
 	}
-	slices.SortStableFunc(frequent, func(a, b paletteEntry) int { return chrome.commandUses[b.command] - chrome.commandUses[a.command] })
+	slices.SortStableFunc(frequent, func(a, b paletteEntry) int {
+		return chrome.view.CommandUses[b.command] - chrome.view.CommandUses[a.command]
+	})
 	frequent = frequent[:min(4, len(frequent))]
 	selected := make(map[commandID]bool, len(frequent))
 	for i := range frequent {

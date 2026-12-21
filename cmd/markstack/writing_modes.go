@@ -2,11 +2,12 @@ package main
 
 import (
 	"sort"
-	"time"
 
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
+	"markstack/internal/viewportmotion"
 )
 
 type writingMotion struct {
@@ -25,24 +26,11 @@ type writingCaret struct {
 }
 
 type scrollMotion struct {
-	start        time.Duration
-	from, target float32
-	active       bool
+	viewportmotion.Motion
 }
 
 func (motion *scrollMotion) step(canvas *gfx.Canvas, current, target float32) float32 {
-	if !motion.active || motion.target != target {
-		motion.start, motion.from, motion.target = canvas.Now(), current, target
-		motion.active = true
-	}
-	progress := min(1, float32(canvas.Now()-motion.start)/float32(160*time.Millisecond))
-	if progress >= 1 || max(target-current, current-target) < 0.5 {
-		motion.active = false
-		return target
-	}
-	canvas.RequestFrameIn(time.Second / 60)
-	remaining := 1 - progress
-	return target + (motion.from-target)*remaining*remaining*remaining
+	return motion.Motion.Step(canvas.Now(), canvas.RequestFrameIn, current, target)
 }
 
 func (state *model) followWritingCaret(canvas *gfx.Canvas, key writingCaret, current, target float32) float32 {
@@ -163,7 +151,7 @@ func (state *model) paintRenderedWritingModes(canvas *gfx.Canvas, palette colors
 			canvas.Fill(ui.Rect{X: bounds.X, Y: y, Width: bounds.Width, Height: block.height}, color)
 		}
 	}
-	if !state.preferences.TypewriterMode || state.anchor.active || state.pendingAnchor >= 0 {
+	if !state.preferences.TypewriterMode || state.anchor.Active || state.viewport.PendingAnchor >= 0 {
 		return
 	}
 	if !visible {

@@ -12,7 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/vivaui/viva/app"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/privatefile"
 	"markstack/internal/session"
@@ -148,7 +148,7 @@ func (writer *sessionWriter) buildFastKey(state *model) manifestFastKey {
 	return key
 }
 
-func newSessionWriter(save func(session.SessionManifest) error, wake *app.Invalidator) *sessionWriter {
+func newSessionWriter(save func(session.SessionManifest) error, wake *vivaapp.Invalidator) *sessionWriter {
 	write := func(snapshot sessionSave) error {
 		manifest := snapshot.manifest
 		if len(snapshot.sources) > 0 {

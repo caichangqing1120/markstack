@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/exporthtml"
 	"markstack/internal/imagehost"
@@ -54,7 +54,7 @@ func (state *model) copyMarkdownAsRichHTML(markdown string) bool {
 	}
 	richHTML = strings.ReplaceAll(richHTML, "\x00", "")
 	plainAlt = strings.ReplaceAll(plainAlt, "\x00", "")
-	if err := app.SetClipboardHTML(richHTML, plainAlt); err != nil {
+	if err := vivaapp.SetClipboardHTML(richHTML, plainAlt); err != nil {
 		state.message = err.Error()
 		state.showToast(err.Error(), err.Error())
 		return false
@@ -160,7 +160,7 @@ func finishPublishCopy(state *model, preset exporthtml.PublishPreset, res export
 		state.showToast(err.Error(), err.Error())
 		return false
 	}
-	if err := app.SetClipboardHTML(res.HTML, res.PlainText); err != nil {
+	if err := vivaapp.SetClipboardHTML(res.HTML, res.PlainText); err != nil {
 		state.message = err.Error()
 		state.showToast(err.Error(), err.Error())
 		return false

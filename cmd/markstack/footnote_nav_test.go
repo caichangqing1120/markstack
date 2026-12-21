@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"markstack/internal/exporthtml"
+	"markstack/internal/markdownsyntax"
 )
 
 func TestFootnoteRoundTripJumpAndExport(t *testing.T) {
@@ -34,12 +35,12 @@ func TestFootnoteRoundTripJumpAndExport(t *testing.T) {
 		t.Fatal(err)
 	}
 	refPos := strings.Index(source, "[^note1].") + 2
-	defDest := footnoteDestinationAt(source, refPos)
+	defDest := markdownsyntax.FootnoteDestinationAt(source, refPos)
 	if defDest != "#fn:note1" {
 		t.Fatalf("footnoteDestinationAt ref = %q, want #fn:note1", defDest)
 	}
-	if res := state.followMarkdownLink(defDest); !res.Handled || state.pendingSourceAnchor < 0 {
-		t.Fatalf("followMarkdownLink(%q) failed: %+v anchor=%d", defDest, res, state.pendingSourceAnchor)
+	if res := state.followMarkdownLink(defDest); !res.Handled || state.viewport.PendingSourceAnchor < 0 {
+		t.Fatalf("followMarkdownLink(%q) failed: %+v anchor=%d", defDest, res, state.viewport.PendingSourceAnchor)
 	}
 	if state.session.Current().Text() != source {
 		t.Fatal("footnote navigation altered source bytes")

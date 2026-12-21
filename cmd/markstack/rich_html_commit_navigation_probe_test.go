@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+	"markstack/cmd/markstack/editoradapter"
 )
 
 func TestRichHTMLIMEUndoRestoresSelectionAfterChangingLeaf(test *testing.T) {
@@ -59,7 +60,7 @@ func TestRichHTMLIMEUndoRestoresSelectionAfterChangingLeaf(test *testing.T) {
 				context.Fatal("could not switch to the second paragraph")
 			}
 			if scenario.replacedOwner {
-				current.Editor = text.NewEditor(source)
+				current.Editor = editoradapter.New(source)
 				current.Replace(committed)
 				if _, err := state.onHTMLTextEvent(app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextUndo}); err != nil {
 					context.Fatal(err)

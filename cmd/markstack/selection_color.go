@@ -3,11 +3,12 @@ package main
 import (
 	"strings"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/editoradapter"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
 	"markstack/internal/icons"
 	"markstack/internal/markdownedit"
@@ -34,7 +35,7 @@ type selectionColorPopup struct {
 	property    command.ColorProperty
 	returnFocus gfx.ID
 	editor      *text.Editor
-	input       app.TextInput
+	input       vivaapp.TextInput
 	bounds      gfx.Rect
 }
 
@@ -69,7 +70,7 @@ func selectionColorSourceSelection(state *model) (editing.Selection, gfx.ID, boo
 			focus = renderedSelectionID
 		}
 	} else if state.mode == editMode || state.mode == splitMode {
-		native := directedCodeSelection(current.Editor)
+		native := directedCodeSelection(editoradapter.Native(current.Editor))
 		sel = editing.TextSelection(current.Editor.ByteOffset(native.Start), current.Editor.ByteOffset(native.End))
 	} else {
 		return sel, focus, false
@@ -132,8 +133,7 @@ func closeSelectionColor(state *model) gfx.ID {
 	return focus
 }
 
-func selectionColorTextInput(state *model) *app.TextInput {
-	popup := &state.chrome.selectionColor
+func (popup *selectionColorPopup) textInput() *vivaapp.TextInput {
 	if !popup.open || popup.editor == nil {
 		return nil
 	}

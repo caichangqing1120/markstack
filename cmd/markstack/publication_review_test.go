@@ -9,13 +9,14 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/vivaui/viva/base"
 	"github.com/vivaui/viva/gfx"
 	"markstack/internal/exporthtml"
 	"markstack/internal/imagehost"
 	"markstack/internal/publication"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
+
+	"markstack/internal/chromestate"
 )
 
 func TestPublicationNavigatesPastListsAndMetadata(t *testing.T) {
@@ -536,8 +537,8 @@ func TestExperienceReadSelectionCoversEmbeddedNote(t *testing.T) {
 	if err := driver.Resize(900, 600); err != nil {
 		t.Fatal(err)
 	}
-	s.readingSource, s.readingDocumentID = source, s.session.Current().ID
-	s.readingSelection.Select(base.TextPoint{Surface: 1, Offset: 0}, base.TextPoint{Surface: 1, Offset: 3})
+	s.reading.Source, s.reading.DocumentID = source, s.session.Current().ID
+	s.reading.Selection.Select(chromestate.TextPoint{Surface: 1, Offset: 0}, chromestate.TextPoint{Surface: 1, Offset: 3})
 	start, end := selectedLongRange(s)
 	if start < 0 || end > len(source) || end <= start || strings.TrimSpace(source[start:end]) != "![[note]]" {
 		t.Fatalf("selection does not cover the original reference: %d..%d", start, end)

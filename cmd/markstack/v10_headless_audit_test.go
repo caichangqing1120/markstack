@@ -22,6 +22,8 @@ import (
 	"markstack/internal/editproposal"
 	"markstack/internal/exporthtml"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownsyntax"
+	"markstack/internal/portablemode"
 	"markstack/internal/updater"
 	"markstack/internal/workspace"
 )
@@ -43,7 +45,7 @@ func TestV10HeadlessEnginesAndWorkflows(t *testing.T) {
 	if err := os.MkdirAll(fakePortable, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	resolvedPortable, okPortable := resolvePortableDataDir(filepath.Join(fakeBinDir, "markstack"))
+	resolvedPortable, okPortable := portablemode.ResolveDataDir(filepath.Join(fakeBinDir, "markstack"))
 	if !okPortable || resolvedPortable != fakePortable {
 		t.Fatalf("resolvePortableDataDir = (%q, %v), want (%q, true)", resolvedPortable, okPortable, fakePortable)
 	}
@@ -130,7 +132,7 @@ func TestV10HeadlessEnginesAndWorkflows(t *testing.T) {
 	state.cmdReg().setViewMode(editMode)
 	cur := state.session.Current()
 	idxSplit := strings.Index(cur.Text(), "## 待独立拆分章节")
-	cur.Editor.MoveTo(byteOffsetToRune(cur.Text(), idxSplit+4), false)
+	cur.Editor.MoveTo(markdownsyntax.ByteOffsetToRune(cur.Text(), idxSplit+4), false)
 	state.extractCurrentSectionToNote()
 	assertV05LayoutClean(t, hs, driver, state, "after-extract-section")
 	extractedPath := filepath.Join(wsRoot, "待独立拆分章节.md")

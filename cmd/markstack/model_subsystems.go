@@ -6,18 +6,21 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/aiclient"
+	"markstack/internal/assetledger"
+	"markstack/internal/chromestate"
+	"markstack/internal/docfind"
 	"markstack/internal/editing"
+	"markstack/internal/i18n"
 	"markstack/internal/markdownedit"
-	"markstack/internal/mcpclient"
-	"markstack/internal/mcpserver"
+	"markstack/internal/mcpbridge"
 	"markstack/internal/recoverycoord"
 	"markstack/internal/session"
 	"markstack/internal/themepack"
@@ -27,8 +30,8 @@ import (
 
 // uiRuntimeState encapsulates UI thread dispatch, document generation tracking, and multi-window process hooks.
 type uiRuntimeState struct {
-	appHandle          *app.Application
-	delivery           app.Delivery
+	appHandle          *vivaapp.Application
+	delivery           vivaapp.Delivery
 	uiHandleMu         sync.Mutex
 	uiCallbacks        sync.Mutex
 	uiThreadID         atomic.Uint64
@@ -67,45 +70,28 @@ type aiWorkspaceState struct {
 
 // mcpWorkspaceState encapsulates local MCP HTTP/stdio server runtime and external MCP client picker state.
 type mcpWorkspaceState struct {
-	clientManager *mcpclient.Manager
-	picker        *mcpResourcePicker
-	server        *mcpserver.Server
-	serverErr     string
-	portNotice    string
-	runtimePath   string
-	started       bool
+	runtime mcpbridge.Runtime
+	picker  *mcpResourcePicker
 }
 
 // findController owns in-document find & replace editors, regex/scope flags, and visual match ranges.
 type findController struct {
-	editor           *text.Editor
-	input            app.TextInput
-	open             bool
-	matches          []int
-	ends             []int
-	visual           []renderedMatch
-	index            int
-	query            string
-	source           string
-	document         int
-	deferred         bool
-	positionDeferred bool
-	mode             viewMode
-	rect             ui.Rect
-	regex            bool
-	caseSensitive    bool
-	selectedOnly     bool
-	wholeWord        bool
-	appliedRegex     bool
-	appliedCase      bool
-	appliedScope     bool
-	appliedWord      bool
-	scope            text.Span
-	scopeValid       bool
-	scopeDocument    int
-	err              string
-	replaceEditor    *text.Editor
-	replaceInput     app.TextInput
+	editor        *text.Editor
+	input         vivaapp.TextInput
+	open          bool
+	matches       []int
+	visual        []renderedMatch
+	index         int
+	engine        docfind.Engine
+	mode          viewMode
+	rect          ui.Rect
+	regex         bool
+	caseSensitive bool
+	selectedOnly  bool
+	scope         text.Span
+	err           string
+	replaceEditor *text.Editor
+	replaceInput  vivaapp.TextInput
 }
 
 // fileTreeController owns workspace sidebar tree expansion, inline rename, and trash confirmation state.
@@ -121,7 +107,7 @@ type fileTreeController struct {
 	fileActionTarget   string
 	selection          string
 	name               *text.Editor
-	nameInput          app.TextInput
+	nameInput          vivaapp.TextInput
 	nameRect           ui.Rect
 	trashResult        workspace.TrashResult
 	itemMenu           fileContextMenuState
@@ -131,25 +117,23 @@ type fileTreeController struct {
 
 // mediaCacheState owns decoded bitmap caches, Markdown image rename tracking, and image inspector state.
 type mediaCacheState struct {
-	remote                 *remoteImageState
-	imageInspector         imageInspectorState
-	toolbar                imageToolbarState
-	manager                mediaManager
-	markdownSource         string
-	markdownPath           string
-	markdownID             int
-	markdownBlocks         map[int]markdownPreviewImage
-	decodedImages          map[[32]byte]cachedDecodedImage
-	imageRenames           map[int][]imageRenameEdit
-	pendingImageRenames    map[int][]imageRenameEdit
-	deferredImageRollbacks []*session.Document
-	markdownInlineBlocks   map[int][]inlinePreviewPart
+	remote               *remoteImageState
+	imageInspector       imageInspectorState
+	toolbar              imageToolbarState
+	manager              mediaManager
+	markdownSource       string
+	markdownPath         string
+	markdownID           int
+	markdownBlocks       map[int]markdownPreviewImage
+	decodedImages        map[[32]byte]cachedDecodedImage
+	renames              assetledger.Ledger
+	markdownInlineBlocks map[int][]inlinePreviewPart
 }
 
 // persistenceState owns disk watcher, crash recovery journal, session manifest, auto-save, recents, and local snapshots.
 type persistenceState struct {
 	diskWatch         diskWatch
-	recovery          recoverycoord.Coordinator[session.RecoverySnapshot, text.HistoryCursor]
+	recovery          recoverycoord.Coordinator[session.RecoverySnapshot, session.HistoryCursor]
 	sessionWriter     *sessionWriter
 	autoSave          autoSaveState
 	sessionLast       session.SessionManifest
@@ -159,7 +143,7 @@ type persistenceState struct {
 	recentOpen        bool
 	recentShowFiles   bool
 	recentFilter      *text.Editor
-	recentFilterInput app.TextInput
+	recentFilterInput vivaapp.TextInput
 	recentLastFilter  string
 	recentScroll      float32
 	recentList        ui.Rect
@@ -169,69 +153,48 @@ type persistenceState struct {
 
 // chromePopoverState owns window split widths, menus, popovers, native menubar sync, and wheel zoom state.
 type chromePopoverState struct {
-	commandUses              map[commandID]int
-	titleHint                titleHover
-	confirmationShown        *session.Confirmation
-	confirmationPress        *session.Confirmation
-	confirmationButton       gfx.ID
-	sidebarWidth             float32
-	outlineWidth             float32
-	paneDragging             gfx.ID
-	paneViewport             float32
-	dropHeight               float32
-	headingMenuOpen          bool
-	formatBarRect            ui.Rect
-	formatLinkAnchor         ui.Rect
-	formatMenu               markdownMenu
-	selectionColor           selectionColorPopup
-	appearanceOpen           bool
-	appearanceAnchor         ui.Rect
-	statsOpen                bool
-	statsAnchor              ui.Rect
-	encodingFailureID        int
-	nativeApp                *app.Application
-	nativeMenuActive         bool
-	lastNativeMenu           nativeMenuKey
-	linkEditor               *text.Editor
-	linkInput                app.TextInput
-	linkOpen                 bool
-	linkRect                 ui.Rect
-	fileMenuOpen             bool
-	fileMenuReturnFocus      fileMenuEditingFocus
-	fileMenuScroll           components.MenuScroll
-	fileMenuRect             ui.Rect
-	fileMenuSub              components.SubmenuState
-	fileMenuSubY             float32
-	fileMenuSubTriggerRect   ui.Rect
-	fileMenuSubRect          ui.Rect
-	fileMenuPointer          gfx.Point
-	hasFileMenuPointer       bool
-	fileMenuSubScroll        components.MenuScroll
-	topExportOpen            bool
-	fileMenuAnchor           ui.Rect
-	fontWheelDelta           float32
-	fontWheelUI              bool
-	fontWheelLast            time.Time
-	fontWheelStep            time.Time
-	fontWheelClock           func() time.Time
-	tooltip                  components.HoverTooltip
-	preferredMarkdownMode    viewMode
-	sourceReturn             sourceReturnModes
-	modeBeforeLock           viewMode
-	hasModeBeforeLock        bool
-	hasPreferredMarkdownMode bool
-	forcedSourceMode         bool
-	tabBarRect               ui.Rect
-	tabVisibleCap            int
-	tabLastActive            int
-	quietChrome              bool
-	lastChromeWake           time.Time
-	scrollTopY               float32
-	inPaperTOCHidden         bool
-	inPaperTOCPopover        bool
-	docTitleMenuOpen         bool
-	docTitleMenuAnchor       ui.Rect
-	customThemes             themepack.Cache
+	view                chromestate.State[viewMode, commandID]
+	locale              i18n.LocaleResolver
+	titleHint           titleHover
+	confirmationShown   *session.Confirmation
+	confirmationPress   *session.Confirmation
+	confirmationButton  gfx.ID
+	sidebarWidth        float32
+	outlineWidth        float32
+	paneDragging        gfx.ID
+	paneViewport        float32
+	dropHeight          float32
+	headingMenuOpen     bool
+	formatBarRect       ui.Rect
+	formatLinkAnchor    ui.Rect
+	formatMenu          markdownMenu
+	selectionColor      selectionColorPopup
+	appearanceOpen      bool
+	appearanceAnchor    ui.Rect
+	statsOpen           bool
+	statsAnchor         ui.Rect
+	nativeApp           *vivaapp.Application
+	nativeMenuActive    bool
+	lastNativeMenu      nativeMenuKey
+	linkEditor          *text.Editor
+	linkInput           vivaapp.TextInput
+	linkOpen            bool
+	linkRect            ui.Rect
+	fileMenuOpen        bool
+	fileMenuReturnFocus fileMenuEditingFocus
+	fileMenuScroll      components.MenuScroll
+	fileMenuRect        ui.Rect
+	fileMenuSub         components.SubmenuState
+	fileMenuSubRect     ui.Rect
+	fileMenuSubScroll   components.MenuScroll
+	topExportOpen       bool
+	fileMenuAnchor      ui.Rect
+	tooltip             components.HoverTooltip
+	tabBarRect          ui.Rect
+	inPaperTOCPopover   bool
+	docTitleMenuOpen    bool
+	docTitleMenuAnchor  ui.Rect
+	customThemes        themepack.Cache
 }
 
 // cardViewState owns interactive view-only card states (collapsible details, code-group tabs, CSV grids).
@@ -328,7 +291,7 @@ type renderedIMEState struct {
 	compositionEdit      bool
 	compositionSelection *editing.Selection
 	pendingView          *session.ViewTarget
-	pendingCommand       app.TextCommand
+	pendingCommand       vivaapp.TextCommand
 	pendingCross         bool
 	crossStart           int
 	crossEnd             int

@@ -3,9 +3,9 @@ package main
 import (
 	"errors"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/icons"
 	"markstack/internal/markdownmedia"
 	"markstack/internal/session"
@@ -202,7 +202,7 @@ func paintDocumentImageToolbar(state *model, canvas *gfx.Canvas, palette colors,
 	iconButton(canvas, imageToolbarButtons.At(6), icons.Maximize2, "", state.local("查看原图", "View original image"), ui.Rect{X: x, Y: y, Width: 28, Height: 28}, false, false, palette, func() { state.openImageInspectorBitmap(current, toolbar.image) })
 	x += 29
 	iconButton(canvas, imageToolbarButtons.At(7), icons.Copy, "", state.local("复制图片地址", "Copy image address"), ui.Rect{X: x, Y: y, Width: 28, Height: 28}, false, false, palette, func() {
-		if err := app.SetClipboardText(toolbar.image.ref.Destination); err != nil {
+		if err := vivaapp.SetClipboardText(toolbar.image.ref.Destination); err != nil {
 			showFeedback(state, feedbackError, err.Error(), err.Error())
 			return
 		}

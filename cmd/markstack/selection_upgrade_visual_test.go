@@ -6,10 +6,11 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/vivaui/viva/base"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
 	"github.com/vivaui/viva/text"
+
+	"markstack/internal/chromestate"
 )
 
 func TestSelectionUpgradeVisualArtifacts(t *testing.T) {
@@ -54,8 +55,8 @@ func TestSelectionUpgradeVisualArtifacts(t *testing.T) {
 					state.startSlashMenu(true)
 					state.slash.query = "table"
 				case "reading":
-					state.readingSource, state.readingDocumentID = source, state.session.Current().ID
-					state.readingSelection.Select(base.TextPoint{Surface: 1, Offset: 0}, base.TextPoint{Surface: 1, Offset: len("中文优先的编辑体验")})
+					state.reading.Source, state.reading.DocumentID = source, state.session.Current().ID
+					state.reading.Selection.Select(chromestate.TextPoint{Surface: 1, Offset: 0}, chromestate.TextPoint{Surface: 1, Offset: len("中文优先的编辑体验")})
 				}
 				state.invalidator.Invalidate()
 				if err := driver.Pump(); err != nil {

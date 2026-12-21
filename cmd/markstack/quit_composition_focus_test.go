@@ -13,6 +13,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/cmd/markstack/editoradapter"
 	"markstack/internal/session"
 )
 
@@ -574,7 +575,7 @@ func TestQuitConfirmationRejectsActivationOnUnrefreshedPrompt(test *testing.T) {
 				if err := driver.Paint(); err != nil {
 					context.Fatal(err)
 				}
-				app.TextEvent{Kind: app.TextInsert, Text: "X"}.Apply(current.Editor)
+				app.TextEvent{Kind: app.TextInsert, Text: "X"}.Apply(editoradapter.Native(current.Editor))
 				if pending := state.session.Pending(); pending == nil || pending.Document != current {
 					context.Fatal("late commit did not reopen the first decision")
 				}

@@ -1,7 +1,5 @@
 package session
 
-import "github.com/vivaui/viva/text"
-
 const (
 	maxCachedPatchTextBytes = 1 << 20
 	textPatchCacheSlots     = 2
@@ -20,7 +18,7 @@ type textPatchCacheEntry struct {
 // The native editor rebuilds its whole cached string after every edit; the
 // document cache answers Text/CommittedText from the applied patch instead.
 type documentTextCache struct {
-	editor  *text.Editor
+	editor  Editor
 	rev     uint64
 	text    string
 	valid   bool

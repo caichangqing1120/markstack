@@ -4,15 +4,14 @@ import (
 	_ "embed"
 	"sync"
 
-	"github.com/vivaui/viva/app"
-	"github.com/vivaui/viva/app/iconpng"
+	"markstack/cmd/markstack/vivaapp"
 )
 
 //go:embed markstack-icon.png
 var iconPNG []byte
 
-var WindowIcon = sync.OnceValue(func() app.WindowIcon {
-	icon, err := iconpng.DecodeFit(iconPNG, 512)
+var WindowIcon = sync.OnceValue(func() vivaapp.WindowIcon {
+	icon, err := vivaapp.DecodeFit(iconPNG, 512)
 	if err != nil {
 		panic(err)
 	}

@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"github.com/vivaui/viva/gfx"
+
+	"markstack/internal/viewportmotion"
 )
 
 func TestFeedbackSeverityDoesNotHideActionableErrors(t *testing.T) {
@@ -35,22 +37,21 @@ func TestFeedbackSeverityDoesNotHideActionableErrors(t *testing.T) {
 
 func TestWorkbenchReduceMotionSettlesWithoutFrames(t *testing.T) {
 	var canvas gfx.Canvas
-	motion := uiMotionEngine{slots: map[string]*springSlot{
-		"sidebar": {current: 200, target: 260, seeded: true},
-		"toc":     {current: 0.3, target: 1, seeded: true},
-	}}
+	var motion viewportmotion.MotionEngine
+	motion.Seed("sidebar", 200, 260)
+	motion.Seed("toc", 0.3, 1)
 	canvas.SetReduceMotion(true)
-	if got := motion.step(&canvas, "sidebar", 260, time.Second); got != 260 {
+	if got := motion.Step(time.Now(), canvas.ReduceMotion(), canvas.RequestFrame, "sidebar", 260, time.Second); got != 260 {
 		t.Fatalf("sidebar=%v", got)
 	}
-	if got := motion.pulseAlpha(&canvas, "toc", true, 0.3, time.Second); got != 1 {
+	if got := motion.PulseAlpha(time.Now(), canvas.ReduceMotion(), canvas.RequestFrame, "toc", true, 0.3, time.Second); got != 1 {
 		t.Fatalf("TOC alpha=%v", got)
 	}
 	if _, pending := canvas.NextFrame(); pending {
 		t.Fatal("reduced motion kept requesting frames")
 	}
 	canvas.SetReduceMotion(false)
-	if got := motion.pulseAlpha(&canvas, "toc", true, 0.3, time.Second); got != 1 {
+	if got := motion.PulseAlpha(time.Now(), canvas.ReduceMotion(), canvas.RequestFrame, "toc", true, 0.3, time.Second); got != 1 {
 		t.Fatal("disabling reduced motion replayed an already-visible popover entrance")
 	}
 	if _, pending := canvas.NextFrame(); pending {

@@ -6,6 +6,7 @@ import (
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/editoradapter"
 	"markstack/internal/icons"
 	"markstack/internal/markdownedit"
 	"markstack/internal/workspace"
@@ -441,7 +442,7 @@ func (state *model) onRenderedContextPointer(event gfx.PointerEvent) gfx.EventRe
 			start, end = offset, offset
 		}
 		menu.open, menu.point, menu.documentID, menu.source = true, point, current.ID, value
-		menu.target, menu.owner, menu.value, menu.selection = sourceID, current.Editor, value, current.Editor.Selection()
+		menu.target, menu.owner, menu.value, menu.selection = sourceID, editoradapter.Native(current.Editor), value, current.Editor.Selection()
 		menu.markdown = value[start:end]
 		state.aux.spellMenuTarget = resolveSourceSpellTarget(state, value, offset)
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}

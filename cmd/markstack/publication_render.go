@@ -3,25 +3,23 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
 	"errors"
 	"maps"
-	"net/url"
 	"os"
 	"reflect"
 	"slices"
-	"sort"
 	"strings"
-	"sync"
 
 	"github.com/vivaui/viva/gfx"
+	"markstack/cmd/markstack/editoradapter"
+	"markstack/internal/docir"
 	"markstack/internal/editorcore"
 	"markstack/internal/exportdocx"
 	"markstack/internal/exporthtml"
 	"markstack/internal/exportpdf"
+	"markstack/internal/exporttemplate"
 	"markstack/internal/htmltomd"
 	"markstack/internal/i18n"
-	"markstack/internal/imagehost"
 	"markstack/internal/markdownmedia"
 	"markstack/internal/markdownsyntax"
 	"markstack/internal/publication"
@@ -47,6 +45,8 @@ type publicationRequest struct {
 	profile                 session.ExportTemplate
 	locale                  i18n.Locale
 	cached                  func(string) ([]byte, error)
+	remoteMeta              func(string) (string, int64, bool)
+	irCache                 *publicationIRCache
 	receipt                 *uploadReceipt
 	repairs                 exportpdf.Repairs
 }
@@ -70,21 +70,22 @@ type publicationResult struct {
 	htmlCSS                    string
 	rawStart, bodyFrom, bodyTo int
 	embeds, citations          workspace.ExpansionMap
+	irCache                    *publicationIRCache
 }
 
 func newPublicationRequest(s *model, opts publicationSettings, selection bool) (publicationRequest, error) {
 	d := s.session.Current()
-	if d == nil || d.ReadOnly() || (d.Kind != workspace.MarkdownKind && d.Kind != workspace.RichHTMLKind) || (d.Kind == workspace.RichHTMLKind && opts.channel()) || !opts.valid() {
+	if d == nil || d.ReadOnly() || (d.Kind != workspace.MarkdownKind && d.Kind != workspace.RichHTMLKind) || (d.Kind == workspace.RichHTMLKind && opts.Channel()) || !opts.Valid() {
 		return publicationRequest{}, os.ErrInvalid
 	}
 	if s.documentComposing(d) || s.hasCardDraftFor(d) || s.sourceLocation != nil && s.sourceLocation.hasDraft() {
 		return publicationRequest{}, errors.New(s.local("请先完成输入或应用编辑草稿", "Finish typing or apply the edit draft first"))
 	}
 	src := d.Editor.CommittedString()
-	r := publicationRequest{identity: documentIdentity{d, d.Editor, d.Path}, revision: d.SavedRevision(),
+	r := publicationRequest{identity: documentIdentity{d, editoradapter.Native(d.Editor), d.Path}, revision: d.SavedRevision(),
 		access: assetAccess{root: s.session.Root, path: d.Path, saved: d.SavedLocation(), roots: append([]string(nil), s.imageHost.cfg.Local.AuthorizedRoots...)},
 		title:  d.Title, original: src, source: src, options: opts, rich: d.Kind == workspace.RichHTMLKind,
-		prefs: s.preferences, html: htmlOutputOptions(s), profile: opts.template(s.preferences.ExportTemplates), locale: s.effectiveLocale()}
+		prefs: s.preferences, html: htmlOutputOptions(s), profile: opts.Template(s.preferences.ExportTemplates), locale: s.effectiveLocale()}
 	if selection && !r.rich {
 		r.source = selectedMarkdownForCopy(s, d)
 		if r.source != src {
@@ -100,12 +101,13 @@ func newPublicationRequest(s *model, opts publicationSettings, selection bool) (
 			}
 		}
 	}
-	if !opts.channel() && s.preferences.ExportCachedRemoteImages && strings.Contains(r.source, "://") {
+	if !opts.Channel() && s.preferences.ExportCachedRemoteImages && strings.Contains(r.source, "://") {
 		owner := ensureRemoteImages(s)
 		if owner.err != nil {
 			return publicationRequest{}, owner.err
 		}
 		r.cached = owner.cache.ReadCached
+		r.remoteMeta = owner.cache.CachedMeta
 	}
 	return r, nil
 }
@@ -115,7 +117,7 @@ func (r publicationRequest) matches(s *model) bool {
 		return r.manuscriptRoot != "" && s.session.Root == r.manuscriptRoot
 	}
 	d := s.session.Current()
-	return d != nil && d == r.identity.document && d.Editor == r.identity.editor && d.Path == r.identity.path &&
+	return d != nil && d == r.identity.document && editoradapter.Native(d.Editor) == r.identity.editor && d.Path == r.identity.path &&
 		s.session.Root == r.access.root && d.SavedRevision().Same(r.revision) && !s.documentComposing(d) && !s.hasCardDraftFor(d) && d.Editor.CommittedString() == r.original
 }
 
@@ -139,57 +141,54 @@ func (r publicationRequest) sameLayout(other publicationRequest) bool {
 }
 
 func (r publicationRequest) check(ctx context.Context, quick bool) ([]publication.Issue, error) {
+	return r.checkWithImageLoader(ctx, quick, func(dest string) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		_, _, _, err := r.access.read(dest)
+		return err
+	})
+}
+
+func (r publicationRequest) checkWithImageLoader(ctx context.Context, quick bool, checkImage func(dest string) error) ([]publication.Issue, error) {
+	return r.checkWithLoaders(ctx, quick, checkImage, nil)
+}
+
+func (r publicationRequest) checkWithLoaders(ctx context.Context, quick bool, checkImage func(dest string) error, links *publication.LocalLinkChecker) ([]publication.Issue, error) {
 	if r.rich {
 		return nil, ctx.Err()
 	}
 	if quick {
 		return publication.Check(ctx, []byte(r.source), publication.Options{Quick: true})
 	}
-	var anchors map[string]bool
-	root, _ := workspace.DocumentReferenceRoot(r.access.root, r.access.path)
-	var handle *os.Root
-	defer func() {
-		if handle != nil {
-			handle.Close()
-		}
-	}()
+	if links == nil {
+		links = r.newLinkChecker(false)
+		defer links.Close()
+	}
 	return publication.Check(ctx, []byte(r.source), publication.Options{
 		Target: r.options.Target,
 		Image: func(dest string) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			_, _, _, err := r.access.read(dest)
-			return err
+			return checkImage(dest)
 		},
-		Link: func(dest string) bool {
-			u, err := url.Parse(dest)
-			if err != nil {
-				return false
-			}
-			if u.Path == "" {
-				if anchors == nil {
-					anchors = map[string]bool{}
-					for _, entry := range outlineOf(r.original) {
-						anchors[entry.anchor] = true
-					}
-				}
-				return u.Fragment == "" || anchors[u.Fragment] || anchors[headingSlug(u.Fragment)]
-			}
-			rel, err := relativeMarkdownPath(root, r.access.path, u.Path)
-			if err != nil {
-				return false
-			}
-			if handle == nil {
-				handle, err = os.OpenRoot(root)
-				if err != nil {
-					return false
-				}
-			}
-			_, err = handle.Stat(rel)
-			return err == nil
-		},
+		Link: links.Exists,
 	})
+}
+
+func (r publicationRequest) newLinkChecker(record bool) *publication.LocalLinkChecker {
+	root, _ := workspace.DocumentReferenceRoot(r.access.root, r.access.path)
+	return &publication.LocalLinkChecker{
+		Root: root, DocPath: r.access.path, Record: record, Resolve: relativeMarkdownPath, Slug: headingSlug,
+		Anchors: func() map[string]bool {
+			anchors := map[string]bool{}
+			for _, entry := range outlineOf(r.original) {
+				anchors[entry.anchor] = true
+			}
+			return anchors
+		},
+	}
 }
 
 func (r publicationRequest) projectedSource(out *publicationResult) []byte {
@@ -201,7 +200,7 @@ func (r publicationRequest) projectedSource(out *publicationResult) []byte {
 	if bytes.Contains(raw, []byte("![[")) {
 		raw, out.embeds = workspace.ExpandTransclusionsMapped(root, rel, raw, 3)
 	}
-	if root == r.access.root && !r.options.channel() && bytes.Contains(raw, []byte("[@")) {
+	if root == r.access.root && !r.options.Channel() && bytes.Contains(raw, []byte("[@")) {
 		if entries, err := workspace.LoadWorkspaceBibTeX(r.access.root); err == nil && len(entries) > 0 {
 			lang := editorcore.DetectDocumentLanguage(string(raw))
 			style := "default"
@@ -237,17 +236,111 @@ func (r publicationRequest) render(ctx context.Context) (publicationResult, erro
 	if r.source == r.original {
 		checked.original = checked.source
 	}
-	out.issues, err = checked.check(ctx, false)
+	irKind := publication.TargetIRKind(r.options.Target)
+	var key publicationIRKey
+	if irKind != "" {
+		key = newPublicationIRKey(r, expanded)
+		if r.verifyIRCache(r.irCache, key) {
+			return r.renderIRCacheHit(ctx, &out, expanded, checked, r.irCache)
+		}
+	}
+	preLocal := make(map[string]localImageDep)
+	preRemote := make(map[string]remoteImageDep)
+	preUncacheable := false
+	if irKind != "" {
+		staticLocal, staticRemote := publication.CollectImageRefs(expanded, r.rich, nil)
+		for _, dest := range staticLocal {
+			key := markdownmedia.LocalImageKey(dest)
+			dep, ok := r.sampleLocalImage(key)
+			if !ok {
+				preUncacheable = true
+				break
+			}
+			preLocal[key] = dep
+		}
+		for _, url := range staticRemote {
+			dep, ok := r.sampleRemoteImage(url)
+			if !ok {
+				preUncacheable = true
+				break
+			}
+			preRemote[url] = dep
+		}
+	}
+	budget := newPublicationImageBudget()
+	buildImages := make(map[string]loadedBuildImage)
+	buildRemote := make(map[string]loadedRemoteImage)
+	actualRemote := make(map[string]struct {
+		size   int64
+		digest string
+	})
+	loadedBytes := make(map[string][]byte)
+	observed := make([]string, 0, 4)
+	loaders := r.newBuildLoaders(budget, buildImages, buildRemote, actualRemote, loadedBytes, &observed)
+	var linkDeps []publication.LocalLinkDep
+	if irKind != "" {
+		links := checked.newLinkChecker(true)
+		out.issues, err = checked.checkWithLoaders(ctx, false, loaders.check, links)
+		linkDeps = links.Deps
+		links.Close()
+	} else {
+		out.issues, err = checked.check(ctx, false)
+	}
 	out.mapFindings(r.source, checked.source)
 	if err != nil {
 		return out, err
 	}
-	src, load, err := r.access.prepare(expanded, r.cached)
+	if irKind != "" && testAfterCheckImageHook != nil {
+		testAfterCheckImageHook()
+	}
+	var prep preparedMarkdownMedia
+	if irKind != "" {
+		readLocal := func(dest string) ([]byte, string, error) {
+			img := loaders.local(dest)
+			return img.data, img.resolved, img.contentErr()
+		}
+		var cached func(string) ([]byte, error)
+		if r.cached != nil {
+			cached = loaders.remote
+		}
+		prep, err = r.access.prepareWithLoader(expanded, readLocal, cached)
+	} else {
+		var src []byte
+		var load func(string) ([]byte, error)
+		src, load, err = r.access.prepare(expanded, r.cached)
+		prep = preparedMarkdownMedia{Source: src, Load: load, AliasToDest: map[string]string{}}
+	}
 	if err != nil {
 		return out, err
 	}
 	if err = ctx.Err(); err != nil {
 		return out, err
+	}
+	src := prep.Source
+	load := prep.Load
+	if irKind != "" {
+		retain := func(name string, data []byte) {
+			if budget.charge(data) {
+				loadedBytes[name] = data
+			}
+		}
+		load = func(name string) ([]byte, error) {
+			if orig, ok := prep.AliasToDest[name]; ok {
+				data, loadErr := prep.Load(name)
+				if loadErr == nil {
+					retain(name, data)
+					retain(orig, data)
+				}
+				observed = append(observed, orig)
+				return data, loadErr
+			}
+			data, loadErr := prep.Load(name)
+			if loadErr == nil {
+				retain(name, data)
+			}
+			observed = append(observed, name)
+			return data, loadErr
+		}
 	}
 	out.images = make(map[string]gfx.Bitmap)
 	out.source = string(expanded)
@@ -264,6 +357,8 @@ func (r publicationRequest) render(ctx context.Context) (publicationResult, erro
 		out.source = string(body)
 		out.bodyTo = len(out.source)
 	}
+	var masterDoc *docir.Document
+	var baseIssues []publication.Issue
 	switch r.options.Target {
 	case publication.PDF:
 		var font []byte
@@ -272,19 +367,33 @@ func (r publicationRequest) render(ctx context.Context) (publicationResult, erro
 			out.issues = append(out.issues, publication.Issue{Kind: "font", Start: -1, Severity: publication.Error, ZH: "PDF 字体不可用，请检查字体文件", EN: "PDF font unavailable. Check the font file."})
 			return out, err
 		}
-		if tpl, err = loadPDFTemplate(r.profile); err != nil {
+		if tpl, err = exporttemplate.LoadPDFTemplate(r.profile); err != nil {
 			return out, err
 		}
 		opts, _ := buildPDFExportOptions(r.prefs, r.title, !r.prefs.HidePDFTOC, r.prefs.PDFHeader, r.prefs.PDFFooter, r.options.Preset)
 		opts.Paper, opts.MarginMM, opts.BodyPt = r.options.Paper, float64(r.options.Margin), float64(r.options.BodyPt)
 		opts.Theme, opts.Template, opts.Proof = r.html.Theme, tpl, &out.proof
 		opts.Repairs = r.repairs
-		render := exportpdf.RenderMarkdownWithOptions
-		if r.rich {
-			render = exportpdf.RenderRichHTMLWithOptions
+		if irKind != "" {
+			if r.rich {
+				masterDoc, err = exporthtml.CompileRichHTMLForPDF(src, load, exporthtml.CompileOptions{ImageBudget: budget})
+			} else {
+				masterDoc, err = exporthtml.CompileMarkdownForPDF(src, load, true, exporthtml.CompileOptions{ImageBudget: budget})
+			}
+			if err == nil {
+				out.data, err = exportpdf.RenderIR(masterDoc, font, opts)
+			}
+		} else {
+			render := exportpdf.RenderMarkdownWithOptions
+			if r.rich {
+				render = exportpdf.RenderRichHTMLWithOptions
+			}
+			out.data, err = render(src, load, font, opts)
 		}
-		out.data, err = render(src, load, font, opts)
 		if err == nil {
+			if irKind != "" {
+				baseIssues = slices.Clone(out.issues)
+			}
 			if !r.rich {
 				out.starts = proofSourceOffsets(out.proof.Starts, src, checked.source)
 				out.locateProofIssues(r.source)
@@ -298,21 +407,36 @@ func (r publicationRequest) render(ctx context.Context) (publicationResult, erro
 		}
 	case publication.DOCX:
 		var ref []byte
-		if ref, err = loadWordTemplate(r.profile); err != nil {
+		if ref, err = exporttemplate.LoadWordTemplate(r.profile); err != nil {
 			return out, err
 		}
-		render := exportdocx.RenderMarkdownWithOptions
-		if r.rich {
-			render = exportdocx.RenderRichHTMLWithOptions
+		opts := exportdocx.Options{Theme: r.html.Theme, Reference: ref, Preview: &out.word, FooterPageNumbers: true}
+		if irKind != "" {
+			if r.rich {
+				masterDoc, err = exporthtml.CompileRichHTMLFragmentIR(src)
+			} else {
+				masterDoc, err = exporthtml.CompileFragmentIR(src, true)
+			}
+			if err == nil {
+				out.data, err = exportdocx.RenderIR(masterDoc, load, opts)
+			}
+			if err == nil {
+				baseIssues = slices.Clone(out.issues)
+			}
+		} else {
+			render := exportdocx.RenderMarkdownWithOptions
+			if r.rich {
+				render = exportdocx.RenderRichHTMLWithOptions
+			}
+			out.data, err = render(src, load, opts)
 		}
-		out.data, err = render(src, load, exportdocx.Options{Theme: r.html.Theme, Reference: ref, Preview: &out.word, FooterPageNumbers: true})
 	case publication.HTML:
 		opts := r.html
 		opts.BodyFont = r.options.BodyFont
 		if opts.BodyFont != r.prefs.BodyFont {
 			opts.BodyFontFamily = ""
 		}
-		if opts.Template, err = loadHTMLTemplate(r.profile); err != nil {
+		if opts.Template, err = exporttemplate.LoadHTMLTemplate(r.profile); err != nil {
 			return out, err
 		}
 		render := exporthtml.RenderMarkdownWithOptions
@@ -407,359 +531,86 @@ func (r publicationRequest) render(ctx context.Context) (publicationResult, erro
 			if isRemoteImage(ref.Destination) || size >= 48<<20 || out.images[ref.Destination].Width > 0 {
 				continue
 			}
-			if data, err := load(ref.Destination); err == nil {
+			if data, loadErr := load(ref.Destination); loadErr == nil {
 				remember(ref.Destination, data)
 			}
 		}
 	}
+	if irKind != "" {
+		out.irCache = r.freezeIRCache(key, expanded, prep, masterDoc, baseIssues, maps.Clone(out.images), preLocal, preRemote, observed, actualRemote, preUncacheable, loadedBytes, buildImages, linkDeps, budget)
+	}
 	return out, nil
 }
 
-func (out *publicationResult) sourceOffset(at int) (int, bool) {
-	offset, direct := out.citations.SourceOffset(at)
-	offset, original := out.embeds.SourceOffset(offset)
-	return offset, direct && original
-}
-
-// A generated paragraph can only point to its enclosing reference. A repair
-// must match the entire unchanged source range byte for byte.
-func (out *publicationResult) mapFindings(source, expanded string) {
-	if len(out.embeds) == 0 && len(out.citations) == 0 {
-		return
+func (r publicationRequest) renderIRCacheHit(ctx context.Context, out *publicationResult, expanded []byte, checked publicationRequest, cache *publicationIRCache) (publicationResult, error) {
+	out.issues = slices.Clone(cache.baseCheckIssues)
+	out.source = string(expanded)
+	out.rawStart = -1
+	if r.rich {
+		out.source, _ = htmltomd.Convert(string(expanded))
+		if out.source == "" {
+			out.source = string(expanded)
+		}
+	} else {
+		body := markdownsyntax.StripMetadata(bytes.TrimPrefix(expanded, []byte("\ufeff")))
+		body = bytes.TrimLeft(body, "\r\n")
+		out.rawStart = len(expanded) - len(body)
+		out.source = string(body)
+		out.bodyTo = len(out.source)
 	}
-	last, line := 0, 1
-	for i := range out.issues {
-		issue := &out.issues[i]
-		from, to, direct := out.citations.SourceRange(issue.Start, issue.End)
-		from, to, exact := out.embeds.SourceRange(from, to)
-		if from < 0 || from >= len(source) {
-			issue.Start, issue.End, issue.Line = -1, -1, 0
-			issue.Generated, issue.Replacement = true, ""
-			continue
+	cachedLoad := func(name string) ([]byte, error) {
+		if data, ok := cache.loadBytes[name]; ok {
+			return data, nil
 		}
-		if !direct || !exact || to < from || to > len(source) || source[from:to] != expanded[issue.Start:issue.End] {
-			to = from
-			issue.Generated, issue.Replacement = true, ""
-		}
-		line += strings.Count(source[last:from], "\n")
-		last = from
-		issue.Start, issue.End, issue.Line = from, to, line
+		return nil, os.ErrNotExist
 	}
-}
-
-// Image aliases replace destinations inside a line. Walk both versions once
-// and translate only verified line starts. Includes and citations are handled
-// by the caller because they may insert whole paragraphs.
-func proofSourceOffsets(starts []int, prepared []byte, source string) []int {
-	if string(prepared) == source {
-		return starts
-	}
-	if bytes.Count(prepared, []byte{'\n'}) != strings.Count(source, "\n") {
-		return nil
-	}
-	mapped := slices.Clone(starts)
-	rendered, raw := 0, 0
-	for i, pos := range starts {
-		if pos < 0 {
-			continue
+	var err error
+	switch r.options.Target {
+	case publication.PDF:
+		var font []byte
+		var tpl exportpdf.PageTemplate
+		if font, err = loadPDFFont(); err != nil {
+			out.issues = append(out.issues, publication.Issue{Kind: "font", Start: -1, Severity: publication.Error, ZH: "PDF 字体不可用，请检查字体文件", EN: "PDF font unavailable. Check the font file."})
+			return *out, err
 		}
-		if pos < rendered || pos >= len(prepared) {
-			return nil
+		if tpl, err = exporttemplate.LoadPDFTemplate(r.profile); err != nil {
+			return *out, err
 		}
-		for rendered < pos {
-			a := bytes.IndexByte(prepared[rendered:pos], '\n')
-			b := strings.IndexByte(source[raw:], '\n')
-			if a < 0 || b < 0 {
-				return nil
-			}
-			rendered += a + 1
-			raw += b + 1
-		}
-		mapped[i] = raw
-	}
-	return mapped
-}
-
-// Map using checked coordinates before converting the block starts back to
-// source offsets. Multiple generated blocks may share a single source line.
-func (out *publicationResult) locateProofIssues(source string) {
-	if len(out.starts) == 0 || !slices.IsSorted(out.starts) || len(out.issues) == 0 && len(out.proof.Tables) == 0 {
-		return
-	}
-	unique := func(i int) bool {
-		return out.starts[i] >= 0 &&
-			(i == 0 || out.starts[i-1] != out.starts[i]) &&
-			(i+1 == len(out.starts) || out.starts[i+1] != out.starts[i])
-	}
-	pages := make([]int, len(out.starts)+1)
-	for i, page := range out.proof.Pages {
-		for _, op := range page {
-			if !op.Running && op.Block > 0 && op.Block < len(pages) && pages[op.Block] == 0 {
-				pages[op.Block] = i + 1
-			}
-		}
-	}
-	for i := range out.issues {
-		issue := &out.issues[i]
-		block := sort.Search(len(out.starts), func(j int) bool { return out.starts[j] > issue.CheckedStart })
-		if block > 0 && unique(block-1) {
-			issue.Block, issue.Page = block, pages[block]
-		}
-	}
-	// A column count is only a hint before layout. Keep it when we don't
-	// have a complete proof, and use measured cell widths when we do.
-	reported := make(map[int]bool)
-	out.issues = slices.DeleteFunc(out.issues, func(issue publication.Issue) bool {
-		if issue.Kind == "wide-table" {
-			reported[issue.Block] = true
-			// Nested tables share their container's block ID. Its last
-			// measurement cannot prove that every table in the block fits.
-			return issue.Block > 0 && issue.Block <= len(out.proof.BlockTags) &&
-				out.proof.BlockTags[issue.Block-1] == "table" && out.proof.Tables[issue.Block].Fits()
-		}
-		return issue.Kind == "wide-code" && out.proof.WrappedCode[issue.Block]
-	})
-	if len(out.proof.Tables) == 0 {
-		return
-	}
-	// Even a short row can overflow on narrow sheets. Walk source blocks
-	// in order so line numbers stay linear and repeated titles are harmless.
-	initial := len(out.issues)
-	last, line := 0, 1
-	for i := range out.proof.BlockTags {
-		if i >= len(out.starts) || reported[i+1] || !unique(i) {
-			continue
-		}
-		table := out.proof.Tables[i+1]
-		if !table.Previewed || table.Fits() {
-			continue
-		}
-		if len(out.issues) >= publication.MaxIssues {
-			out.omittedPageIssues++
-			continue
-		}
-		at, direct := out.sourceOffset(out.starts[i])
-		if at < last || at >= len(source) {
-			continue
-		}
-		line += strings.Count(source[last:at], "\n")
-		last = at
-		out.issues = append(out.issues, publication.Issue{
-			Kind: "wide-table", Severity: publication.Warning, Block: i + 1, Page: table.FirstPage,
-			Start: at, End: at, Line: line, CheckedStart: out.starts[i], Generated: !direct,
-			ZH: "表格过宽", EN: "Wide table",
-		})
-	}
-	if len(out.issues) > initial {
-		sort.SliceStable(out.issues, func(i, j int) bool { return out.issues[i].CheckedStart < out.issues[j].CheckedStart })
-	}
-}
-
-func (out *publicationResult) findingCount() int {
-	return len(out.issues) + out.omittedPageIssues
-}
-
-func (out *publicationResult) pageFindings(source string) {
-	line, offset := 1, 0
-	for i, page := range out.proof.Pages {
-		var last, lastY int
-		var heading, singleLine bool
-		for _, op := range page {
-			if op.Block <= 0 || op.Running || op.Text == "" && op.Image == "" && op.Scene == nil {
-				continue
-			}
-			if op.Block != last {
-				lastY, singleLine = int(op.Y*2), true
-			} else if int(op.Y*2) != lastY {
-				singleLine = false
-			}
-			last, heading = op.Block, op.Heading
-		}
-		if last == 0 || last > len(out.starts) || i+1 >= len(out.proof.Pages) {
-			continue
-		}
-		var next, count int
-		var y float64
-		for _, op := range out.proof.Pages[i+1] {
-			if op.Running || op.Block <= 0 || (op.Text == "" && op.Image == "" && op.Scene == nil) {
-				continue
-			}
-			if next == 0 {
-				next = op.Block
-			}
-			if next != op.Block {
-				break
-			}
-			if count == 0 || y != op.Y {
-				count++
-				y = op.Y
-				if count == 2 {
-					break
+		opts, _ := buildPDFExportOptions(r.prefs, r.title, !r.prefs.HidePDFTOC, r.prefs.PDFHeader, r.prefs.PDFFooter, r.options.Preset)
+		opts.Paper, opts.MarginMM, opts.BodyPt = r.options.Paper, float64(r.options.Margin), float64(r.options.BodyPt)
+		opts.Theme, opts.Template, opts.Proof = r.html.Theme, tpl, &out.proof
+		opts.Repairs = r.repairs
+		out.data, err = exportpdf.RenderIR(cache.masterDoc.CloneDOM(), font, opts)
+		if err == nil {
+			if !r.rich {
+				out.starts = proofSourceOffsets(out.proof.Starts, cache.preparedSrc, checked.source)
+				out.locateProofIssues(r.source)
+				for i, at := range out.starts {
+					out.starts[i], _ = out.sourceOffset(at)
 				}
 			}
+			out.pageFindings(r.source)
+			out.diagramFindings(r.source)
+			out.glyphFindings(ctx, r.source, font, opts.SerifFont, opts.BoldFont)
 		}
-		if next == 0 {
-			continue
+	case publication.DOCX:
+		var ref []byte
+		if ref, err = exporttemplate.LoadWordTemplate(r.profile); err != nil {
+			return *out, err
 		}
-		// A block that reaches the last partially recorded sheet may continue
-		// beyond the proof. Its absence from the issue list is not a resolution.
-		out.verifiedThrough = max(out.verifiedThrough, min(last, next-1))
-		// A continued chart or table is a whole graphical unit, not a lone
-		// line of prose. In particular it must not trigger another repair.
-		if last == next && last <= len(out.proof.BlockTags) {
-			tag := out.proof.BlockTags[last-1]
-			if tag == "markstack-vector" || tag == "table" && out.proof.Tables[last].RepeatedHeader {
-				continue
-			}
-		}
-		start := out.starts[last-1]
-		if start < 0 || start >= len(source) {
-			continue
-		}
-		issue := publication.Issue{Start: start, End: start, Severity: publication.Warning, Number: i + 1, Page: i + 1, Block: last}
-		switch {
-		case heading && next != last:
-			issue.Kind = "orphan-heading"
-			issue.ZH = "第 %d 页末仅有标题"
-			issue.EN = "Heading at foot of page %d"
-		case last == next && (singleLine || count == 1 && (!out.proof.Truncated || i+2 < len(out.proof.Pages))):
-			issue.Kind = "orphan-line"
-			issue.ZH = "第 %d 页附近有跨页孤行"
-			issue.EN = "Isolated line near page %d"
-		default:
-			continue
-		}
-		if out.stranded == nil {
-			out.stranded = make(map[int]bool)
-		}
-		out.stranded[last] = true
-		if len(out.issues) >= publication.MaxIssues {
-			out.omittedPageIssues++
-			continue
-		}
-		if start < offset {
-			offset, line = 0, 1
-		}
-		line += strings.Count(source[offset:start], "\n")
-		offset = start
-		issue.Line = line
-		out.issues = append(out.issues, issue)
+		opts := exportdocx.Options{Theme: r.html.Theme, Reference: ref, Preview: &out.word, FooterPageNumbers: true}
+		out.data, err = exportdocx.RenderIR(cache.masterDoc.CloneDOM(), cachedLoad, opts)
+	default:
+		return *out, os.ErrInvalid
 	}
-}
-
-// Only bytes actually loaded for the preview can be sent after confirmation.
-// A retry must never reopen a replaced attachment or expand a changed include.
-type uploadPreview struct {
-	source []byte
-	bodies map[string][]byte
-	names  map[int]string
-}
-
-func (p uploadPreview) load(name string) ([]byte, error) {
-	if data, ok := p.bodies[name]; ok {
-		return data, nil
+	if err != nil {
+		return *out, err
 	}
-	return nil, os.ErrNotExist
-}
-
-func (p uploadPreview) mapReferences(source string) {
-	original := markdownmedia.ImageReferences([]byte(source))
-	prepared := markdownmedia.ImageReferences(p.source)
-	if len(original) != len(prepared) {
-		return
+	if err = ctx.Err(); err != nil {
+		return *out, err
 	}
-	for i, ref := range prepared {
-		if _, local, err := markdownmedia.ReadLocalImage(ref.Destination, p.load); err == nil {
-			p.names[original[i].Start] = local
-		}
-	}
-}
-
-func (out *publicationResult) updatePending() {
-	pending := make(map[string]bool)
-	for _, name := range out.clip.LocalImagesPending {
-		pending[name] = true
-	}
-	out.issues = slices.DeleteFunc(out.issues, func(issue publication.Issue) bool {
-		name, known := out.upload.names[issue.CheckedStart]
-		return issue.Kind == "pending" && (!known && len(pending) == 0 || known && !pending[name])
-	})
-}
-
-// Receipts last for the preview and its retries, including offline re-renders.
-type uploadReceipt struct {
-	cfg     imagehost.Config
-	upload  func(context.Context, imagehost.Config, string, []byte, string) (string, error)
-	mu      sync.Mutex
-	sending sync.Mutex
-	urls    map[[32]byte]string
-}
-
-func newUploadReceipt(s *model) *uploadReceipt {
-	cfg := s.imageHost.cfg
-	cfg.HTTP.Headers = maps.Clone(cfg.HTTP.Headers)
-	cfg.Local.AuthorizedRoots = slices.Clone(cfg.Local.AuthorizedRoots)
-	cfg.CredentialRefs = maps.Clone(cfg.CredentialRefs)
-	cfg.CredentialCleanupRefs = maps.Clone(cfg.CredentialCleanupRefs)
-	send := s.imageHost.upload
-	if send == nil {
-		send = imagehost.Upload
-	}
-	return &uploadReceipt{cfg: cfg, upload: send, urls: map[[32]byte]string{}}
-}
-
-func (r *uploadReceipt) matches(cfg imagehost.Config) bool {
-	return r != nil && reflect.DeepEqual(r.cfg, cfg)
-}
-
-func (r *uploadReceipt) cached(_ string, body []byte) (string, error) {
-	key := sha256.Sum256(body)
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.urls[key], nil
-}
-
-func (r publicationRequest) uploadImages(ctx context.Context, receipt *uploadReceipt, preview uploadPreview) (exporthtml.PublishResult, error) {
-	if r.options.Target != publication.WeChat || receipt == nil || (receipt.cfg.Mode != imagehost.ModeHTTP && receipt.cfg.Mode != imagehost.ModeS3) {
-		return exporthtml.PublishResult{}, imagehost.ErrLocal
-	}
-	if err := ctx.Err(); err != nil {
-		return exporthtml.PublishResult{}, err
-	}
-	opts := r.clipboardOptions(preview.load)
-	failed := map[[32]byte]error{}
-	var firstErr error
-	opts.UploadImage = func(name string, body []byte) (remote string, err error) {
-		defer func() {
-			if err != nil && firstErr == nil {
-				firstErr = err
-			}
-		}()
-		if err := ctx.Err(); err != nil {
-			return "", err
-		}
-		key := sha256.Sum256(body)
-		receipt.sending.Lock()
-		defer receipt.sending.Unlock()
-		if value, _ := receipt.cached(name, body); value != "" {
-			return value, nil
-		}
-		if prev := failed[key]; prev != nil {
-			return "", prev
-		}
-		if _, err := decodeRichImage(body); err != nil {
-			return "", err
-		}
-		result, err := uploadPublicationImage(ctx, receipt.cfg, receipt.upload, name, body)
-		if err != nil {
-			failed[key] = err
-			return "", err
-		}
-		receipt.mu.Lock()
-		receipt.urls[key] = result
-		receipt.mu.Unlock()
-		return result, nil
-	}
-	clip, err := exporthtml.RenderPublishHTML(preview.source, opts)
-	return clip, errors.Join(err, ctx.Err(), firstErr)
+	out.images = maps.Clone(cache.previewImages)
+	out.proof.Images = nil
+	out.irCache = cache
+	return *out, nil
 }

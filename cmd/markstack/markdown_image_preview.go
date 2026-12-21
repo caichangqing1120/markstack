@@ -124,43 +124,6 @@ func clearPreviewImageTargetCache(owner *mediaCacheState) {
 	})
 }
 
-func containsASCIIFold(s, lowerNeedle string) bool {
-	n := len(lowerNeedle)
-	if n == 0 {
-		return true
-	}
-	if len(s) < n {
-		return false
-	}
-	first := lowerNeedle[0]
-	firstUpper := first
-	if first >= 'a' && first <= 'z' {
-		firstUpper = first - ('a' - 'A')
-	}
-	limit := len(s) - n
-	for i := 0; i <= limit; i++ {
-		b := s[i]
-		if b != first && b != firstUpper {
-			continue
-		}
-		matched := true
-		for j := 1; j < n; j++ {
-			c := s[i+j]
-			if c >= 'A' && c <= 'Z' {
-				c += 'a' - 'A'
-			}
-			if c != lowerNeedle[j] {
-				matched = false
-				break
-			}
-		}
-		if matched {
-			return true
-		}
-	}
-	return false
-}
-
 type markdownPreviewImage struct {
 	bitmap      gfx.Bitmap
 	remoteLabel string
@@ -188,7 +151,7 @@ func (state *model) markdownPreviewImagesForSource(current *session.Document, so
 		return state.media.markdownBlocks
 	}
 	wasInvalidated := state.media.markdownBlocks == nil
-	hasImageSyntax := strings.Contains(source, "![") || containsASCIIFold(source, "<img")
+	hasImageSyntax := markdownmedia.ContainsImageSyntax(source)
 	if !wasInvalidated && state.media.markdownID == current.ID && state.media.markdownPath == current.Path &&
 		len(state.media.markdownBlocks) == 0 && len(state.media.markdownInlineBlocks) == 0 && !hasImageSyntax {
 		state.media.markdownSource = source
@@ -419,33 +382,42 @@ func readDocumentOrVaultAssetWithPath(state *model, current *session.Document, d
 // URI decoding happens before the root-bounded reader, never instead of its
 // containment checks. An encoded parent traversal cannot gain new authority.
 func readDocumentImageAt(root, documentPath, savedLocation, destination string, roots []string) ([]byte, string, error) {
-	return (assetAccess{root: root, path: documentPath, saved: savedLocation, roots: roots}).resolveImage(destination, false)
+	data, resolved, _, err := readDocumentImageAtWithInfo(root, documentPath, savedLocation, destination, roots)
+	return data, resolved, err
+}
+
+func readDocumentImageAtWithInfo(root, documentPath, savedLocation, destination string, roots []string) ([]byte, string, os.FileInfo, error) {
+	return (assetAccess{root: root, path: documentPath, saved: savedLocation, roots: roots}).resolveImageWithInfo(destination, false)
 }
 
 func (access assetAccess) resolveImage(destination string, probe bool) ([]byte, string, error) {
+	data, resolved, _, err := access.resolveImageWithInfo(destination, probe)
+	return data, resolved, err
+}
+
+func (access assetAccess) resolveImageWithInfo(destination string, probe bool) ([]byte, string, os.FileInfo, error) {
 	if workspace.IsFileURI(destination) {
 		if probe {
-			return nil, "", workspace.ProbeFileImage(access.path, access.saved, destination, access.roots)
+			resolved, info, err := workspace.ProbeFileImageWithPathInfo(access.path, access.saved, destination, access.roots)
+			return nil, resolved, info, err
 		}
-		return workspace.ReadFileImage(access.path, access.saved, destination, access.roots)
+		return workspace.ReadFileImageWithInfo(access.path, access.saved, destination, access.roots)
 	}
-	destination = markdownmedia.NormalizeImageSeparators(destination)
-	for strings.HasPrefix(destination, "./") {
-		destination = strings.TrimPrefix(destination, "./")
-	}
-	read := func(candidate string) ([]byte, string, error) {
-		data, resolved, err := access.documentOrVaultAsset(candidate, probe)
+	destination = markdownmedia.LocalImageKey(destination)
+	read := func(candidate string) ([]byte, string, os.FileInfo, error) {
+		data, resolved, info, err := access.documentOrVaultAssetWithInfo(candidate, probe)
 		if errors.Is(err, workspace.ErrOutsideWorkspace) && len(access.roots) > 0 {
 			if probe {
-				return nil, "", workspace.ProbeAuthorizedAsset(access.path, access.saved, candidate, access.roots)
+				resolved, info, probeErr := workspace.ProbeAuthorizedAssetWithPathInfo(access.path, access.saved, candidate, access.roots)
+				return nil, resolved, info, probeErr
 			}
-			return workspace.ReadAuthorizedAsset(access.path, access.saved, candidate, access.roots)
+			return workspace.ReadAuthorizedAssetWithInfo(access.path, access.saved, candidate, access.roots)
 		}
-		return data, resolved, err
+		return data, resolved, info, err
 	}
-	data, resolved, err := read(destination)
+	data, resolved, info, err := read(destination)
 	if err == nil {
-		return data, resolved, nil
+		return data, resolved, info, nil
 	}
 	decoded, decodeErr := url.PathUnescape(destination)
 	for strings.HasPrefix(decoded, "./") {
@@ -460,46 +432,49 @@ func (access assetAccess) resolveImage(destination string, probe bool) ([]byte, 
 	if decodeErr == nil && decoded != destination && path.Clean(decoded) == decoded && !strings.HasPrefix(decodedParents, "../") {
 		return read(decoded)
 	}
-	return data, resolved, err
+	return data, resolved, info, err
 }
 
-func (access assetAccess) documentOrVaultAsset(destination string, probe bool) ([]byte, string, error) {
+func (access assetAccess) documentOrVaultAssetWithInfo(destination string, probe bool) ([]byte, string, os.FileInfo, error) {
 	root, documentPath, savedLocation := access.root, access.path, access.saved
 	if documentPath == "" {
-		return nil, "", os.ErrNotExist
+		return nil, "", nil, os.ErrNotExist
 	}
-	load := func(relative string) ([]byte, error) {
+	load := func(relative string) ([]byte, string, os.FileInfo, error) {
 		if probe {
-			return nil, workspace.ProbeAsset(root, documentPath, savedLocation, relative)
+			resolved, info, err := workspace.ProbeAssetWithPathInfo(root, documentPath, savedLocation, relative)
+			return nil, resolved, info, err
 		}
-		return workspace.ReadAsset(root, documentPath, savedLocation, relative)
+		return workspace.ReadAssetWithInfo(root, documentPath, savedLocation, relative)
 	}
-	data, err := load(destination)
+	data, resolved, info, err := load(destination)
 	if err == nil {
-		abs := filepath.Join(filepath.Dir(savedLocation), filepath.FromSlash(destination))
-		return data, abs, nil
+		return data, resolved, info, nil
 	}
 	if root == "" {
-		return nil, "", err
+		return nil, "", nil, err
 	}
 	boundary, fromRel := workspace.DocumentReferenceRoot(root, documentPath)
 	if boundary != root {
-		return nil, "", err
+		return nil, "", nil, err
 	}
 	resolvedRel, ok := workspace.ResolveWikiLinkTarget(root, fromRel, destination)
 	if !ok || resolvedRel == "" {
-		return nil, "", err
+		return nil, "", nil, err
 	}
 	absTarget := filepath.Join(root, filepath.FromSlash(resolvedRel))
 	relFromDoc, relTargetErr := filepath.Rel(filepath.Dir(documentPath), absTarget)
 	if relTargetErr != nil {
-		return nil, "", err
+		return nil, "", nil, err
 	}
-	data, readErr := load(filepath.ToSlash(relFromDoc))
+	data, resolved, info, readErr := load(filepath.ToSlash(relFromDoc))
 	if readErr != nil {
-		return nil, "", readErr
+		return nil, "", nil, readErr
 	}
-	return data, absTarget, nil
+	if resolved == "" {
+		resolved = absTarget
+	}
+	return data, resolved, info, nil
 }
 
 func (state *model) readDocumentOrVaultAsset(current *session.Document, destination string) ([]byte, error) {

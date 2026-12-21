@@ -9,11 +9,12 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 
+	"markstack/cmd/markstack/editoradapter"
 	"markstack/internal/editing"
 	"markstack/internal/editorcore"
 	"markstack/internal/icons"
@@ -51,7 +52,7 @@ func (state *model) activeWikiLinkInput() (*text.Editor, string) {
 		}
 	}
 	if state.mode == editMode || state.mode == splitMode {
-		return cur.Editor, "source"
+		return editoradapter.Native(cur.Editor), "source"
 	}
 	return nil, ""
 }
@@ -267,7 +268,7 @@ func (state *model) applyWikiLinkSelection(index int) bool {
 		state.closeWikiLink()
 		return true
 	}
-	srcSel, ok := state.markdownCommandSelection(app.TextEvent{})
+	srcSel, ok := state.markdownCommandSelection(vivaapp.TextEvent{})
 	if !ok {
 		state.closeWikiLink()
 		return false

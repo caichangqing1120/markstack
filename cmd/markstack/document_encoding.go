@@ -5,10 +5,10 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/session"
 	"markstack/internal/workspace"
@@ -28,7 +28,7 @@ func documentEncodingLabel(document *session.Document) string {
 
 func (state *model) noteEncodingSaveFailure(document *session.Document, err error) {
 	if errors.Is(err, workspace.ErrUnrepresentableEncoding) || errors.Is(err, workspace.ErrSourceProvenance) {
-		state.chrome.encodingFailureID = document.ID
+		state.chrome.view.EncodingFailureID = document.ID
 	}
 }
 
@@ -50,13 +50,13 @@ func (state *model) reopenDocumentEncoding(kind workspace.TextEncoding) {
 		return
 	}
 	state.persistence.sessionWriter.markDirty()
-	state.chrome.encodingFailureID = 0
+	state.chrome.view.EncodingFailureID = 0
 	state.resetDocumentView()
 	state.message = state.local("已按所选编码重新打开，原文件未修改", "Reopened with the selected encoding; the original file is unchanged")
 }
 
 func (state *model) saveUTF8Copy() {
-	state.saveUTF8CopyWithPicker(app.SaveFile)
+	state.saveUTF8CopyWithPicker(vivaapp.SaveFile)
 }
 
 func (state *model) convertDocumentLineEndings(newline string) error {
@@ -91,7 +91,7 @@ func (state *model) convertDocumentLineEndings(newline string) error {
 	return nil
 }
 
-func (state *model) saveUTF8CopyWithPicker(picker func(app.SaveFileOptions) (string, error)) {
+func (state *model) saveUTF8CopyWithPicker(picker func(vivaapp.SaveFileOptions) (string, error)) {
 	document := state.session.Current()
 	if document == nil || document.ReadOnly() {
 		return
@@ -105,8 +105,8 @@ func (state *model) saveUTF8CopyWithPicker(picker func(app.SaveFileOptions) (str
 	}
 	extension := saveExtension(document)
 	name := strings.TrimSuffix(document.Title, filepath.Ext(document.Title)) + "-utf8." + extension
-	path, err := picker(app.SaveFileOptions{Title: state.local("另存 UTF-8 副本", "Save UTF-8 Copy"), SuggestedName: name, DefaultExtension: extension})
-	if errors.Is(err, app.ErrCanceled) {
+	path, err := picker(vivaapp.SaveFileOptions{Title: state.local("另存 UTF-8 副本", "Save UTF-8 Copy"), SuggestedName: name, DefaultExtension: extension})
+	if errors.Is(err, vivaapp.ErrCanceled) {
 		return
 	}
 	if err == nil {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/vivaui/viva/text"
 
+	"markstack/internal/editorcore"
 	"markstack/internal/markdownedit"
 	"markstack/internal/workspace"
 )
@@ -158,7 +159,7 @@ func (state *model) extractCurrentSectionToNote() {
 	dir := filepath.Dir(cur.Path)
 	baseStem := sanitizeNoteFileStem(sec.title)
 	newline := cur.Newline()
-	noteBody := normalizeMarkdownNewlines(strings.TrimSpace(sec.body)+"\n", newline)
+	noteBody := editorcore.NormalizeMarkdownNewlines(strings.TrimSpace(sec.body)+"\n", newline)
 	var noteBytes []byte
 	if cur.HasBOM() {
 		noteBytes = make([]byte, 0, 3+len(noteBody))

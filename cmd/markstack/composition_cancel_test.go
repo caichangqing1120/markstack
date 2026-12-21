@@ -9,6 +9,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+	"markstack/cmd/markstack/editoradapter"
 )
 
 // compositionCancelCase is one native editing surface and the text-event
@@ -184,7 +185,7 @@ var cancelCompositionCases = []compositionCancelCase{
 		handler: func(state *model, event app.TextEvent) (app.TextState, error) {
 			return state.onMarkdownSourceTextEvent(event)
 		},
-		editor: func(state *model) *text.Editor { return state.session.Current().Editor },
+		editor: func(state *model) *text.Editor { return editoradapter.Native(state.session.Current().Editor) },
 	},
 }
 

@@ -13,6 +13,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 
+	"markstack/cmd/markstack/editoradapter"
 	"markstack/internal/session"
 )
 
@@ -383,7 +384,7 @@ func TestRenderedTabNavigationKeepsComposingOwner(test *testing.T) {
 				} else if editor == "source" {
 					clickID(context, driver, editModeID)
 					clickID(context, driver, sourceID)
-					input, focus = current.Editor, sourceID
+					input, focus = editoradapter.Native(current.Editor), sourceID
 				}
 				if err := driver.Compose("ni"); err != nil {
 					context.Fatal(err)
@@ -411,7 +412,7 @@ func TestRenderedTabNavigationKeepsComposingOwner(test *testing.T) {
 				}
 				actualInput := state.rich.input
 				if editor == "source" {
-					actualInput = state.session.Current().Editor
+					actualInput = editoradapter.Native(state.session.Current().Editor)
 				} else if editor == "table" || editor == "fence" {
 					actualInput, _ = specialHistoryInput(state, editor)
 				}
@@ -655,7 +656,7 @@ func TestRenderedTabHistoryRejectsChangedInactiveSource(test *testing.T) {
 				context.Fatal(err)
 			}
 			if mutation == "editor" {
-				current.Editor = text.NewEditor(current.Text())
+				current.Editor = editoradapter.New(current.Text())
 			}
 			position := strings.Index(current.Text(), "Target") + len("Target")
 			current.Editor.MoveTo(utf8.RuneCountInString(current.Text()[:position]), false)

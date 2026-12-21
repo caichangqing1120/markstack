@@ -1,7 +1,18 @@
 {
-  "maxModelFields": 95,
-  "maxModelMethods": 685,
-  "maxTotalModelRoutines": 1025,
-  "maxFlattenedFields": 285,
+  "maxModelFields": 90,
+  "maxModelMethods": 660,
+  "maxTotalModelRoutines": 980,
+  "maxFlattenedFields": 240,
+  "maxFileLines": 800,
+  "maxTestFileLines": 1500,
+  "maxCmdFiles": 335,
+  "maxCmdTotalLines": 96000,
+  "newFileBaseCommit": "bdae281ca494c887543589c8e9e1dad88e574924",
+  "maxNewFileLines": 500,
+  "maxNewTestFileLines": 600,
+  "lineLimitExemptFiles": [
+    "internal/icons/icons.go",
+    "internal/vectorrender/math_outlines_data.go"
+  ],
   "windowsExcludedTests": []
 }

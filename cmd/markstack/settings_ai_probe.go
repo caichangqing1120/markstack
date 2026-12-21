@@ -5,9 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/aiclient"
+	"markstack/internal/mcpbridge"
 	"markstack/internal/mcpclient"
 	"net/url"
 	"os"
@@ -60,10 +61,10 @@ func (ctrl aiController) testExternalMCPSource(index int) {
 		return
 	}
 	cfg := ctrl.state.ai.config.MCPServers[index]
-	if ctrl.state.mcp.clientManager == nil {
-		ctrl.state.mcp.clientManager = new(mcpclient.Manager)
+	if ctrl.state.mcp.runtime.ClientManager == nil {
+		ctrl.state.mcp.runtime.ClientManager = new(mcpclient.Manager)
 	}
-	manager := ctrl.state.mcp.clientManager
+	manager := ctrl.state.mcp.runtime.ClientManager
 	ctrl.testAIMCPConnection(func(ctx context.Context) (string, error) {
 		count, err := manager.TestServer(ctx, cfg)
 		return strconv.Itoa(count), err
@@ -371,7 +372,7 @@ func (ctrl aiController) deleteAIProfile(index int) {
 
 func (ctrl aiController) addExternalMCPSource() {
 	form := ctrl.state.ai.form
-	source := aiclient.MCPServerConfig{ID: newMCPRequestID(), Name: form.value(mcpExternalNameID), Transport: form.transport, Enabled: true, TimeoutSeconds: 15}
+	source := aiclient.MCPServerConfig{ID: mcpbridge.NewRequestID(), Name: form.value(mcpExternalNameID), Transport: form.transport, Enabled: true, TimeoutSeconds: 15}
 	var overridesErr error
 	if source.Transport == "http" {
 		source.URL, source.BearerToken = form.value(mcpExternalTargetID), form.value(mcpExternalTokenID)
@@ -417,7 +418,7 @@ func (ctrl aiController) changeExternalMCPSource(index int, remove bool) {
 func (ctrl aiController) copyMCPStdioConfig() {
 	data, err := mcpStdioConfig(ctrl.state.ai.form.clientTarget)
 	if err == nil {
-		err = app.SetClipboardText(data)
+		err = vivaapp.SetClipboardText(data)
 	}
 	if err != nil {
 		ctrl.aiMCPFeedback(ctrl.state.local("无法复制 MCP 配置", "Could not copy MCP configuration"))
@@ -468,10 +469,10 @@ func mcpStdioConfig(target string) (string, error) {
 
 func (ctrl aiController) copyMCPHTTPAddress() {
 	address := "http://127.0.0.1:" + strconv.Itoa(ctrl.state.ai.config.ServerPort) + "/mcp"
-	if ctrl.state.mcp.server != nil {
-		address = ctrl.state.mcp.server.URL()
+	if ctrl.state.mcp.runtime.Server != nil {
+		address = ctrl.state.mcp.runtime.Server.URL()
 	}
-	if err := app.SetClipboardText(address); err != nil {
+	if err := vivaapp.SetClipboardText(address); err != nil {
 		ctrl.aiMCPFeedback(ctrl.state.local("无法复制 HTTP 地址", "Could not copy HTTP address"))
 		return
 	}
@@ -479,10 +480,10 @@ func (ctrl aiController) copyMCPHTTPAddress() {
 }
 
 func (ctrl aiController) resetMCPToken() {
-	if ctrl.state.mcp.server == nil {
+	if ctrl.state.mcp.runtime.Server == nil {
 		return
 	}
-	if err := ctrl.state.mcp.server.ResetToken(); err != nil {
+	if err := ctrl.state.mcp.runtime.Server.ResetToken(); err != nil {
 		ctrl.aiMCPFeedback(aiclient.RedactError(err))
 		return
 	}

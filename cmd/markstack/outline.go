@@ -6,12 +6,12 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/icons"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownsyntax"
@@ -47,7 +47,7 @@ type outlinePanel struct {
 	parsed                        markdown.Document
 	anchors                       map[string]int
 	filter                        *text.Editor
-	input                         app.TextInput
+	input                         vivaapp.TextInput
 	filterRect, rowsRect          ui.Rect
 	query                         string
 	rows                          []int

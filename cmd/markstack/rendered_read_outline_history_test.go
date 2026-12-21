@@ -49,7 +49,7 @@ func TestRenderedReadOutlineRetainsOwnedHistory(test *testing.T) {
 		for _, mode := range []viewMode{readMode, splitMode} {
 			for _, dark := range []bool{false, true} {
 				for _, width := range []int{740, 1200} {
-					test.Run(fmt.Sprintf("%s/mode-%d/dark-%v/width-%d", kind, mode, dark, width), func(context *testing.T) {
+					test.Run(fmt.Sprintf("%s/mode-%s/dark-%v/width-%d", kind, mode, dark, width), func(context *testing.T) {
 						const prefix = "<!-- untouched -->\n\n"
 						const suffix = "\n\n## Target\n\nTail **keep** &amp; <!-- opaque -->\n"
 						body, beforeBody, afterBody := "abcd", "abcd", "ab\n\ncd"
@@ -213,7 +213,7 @@ func TestRenderedReadOutlineRedoLifecycle(test *testing.T) {
 		for _, mode := range []viewMode{readMode, splitMode} {
 			for _, dark := range []bool{false, true} {
 				for _, width := range []int{740, 1200} {
-					test.Run(fmt.Sprintf("%s/mode-%d/dark-%v/width-%d", operation, mode, dark, width), func(context *testing.T) {
+					test.Run(fmt.Sprintf("%s/mode-%s/dark-%v/width-%d", operation, mode, dark, width), func(context *testing.T) {
 						const source = "<!-- untouched -->\n\nabcd\n\n## Target\n\nTail **keep** &amp; <!-- opaque -->\n"
 						state, driver, filename, original := renderedSourceCollisionFixture(context, source, dark, width)
 						clickID(context, driver, renderedRows.At(1))

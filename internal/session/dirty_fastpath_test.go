@@ -201,8 +201,8 @@ func TestDirtyTentativeCompositionOneMiBUTF8Boundaries(t *testing.T) {
 	var beforeMem, afterMem runtime.MemStats
 	runtime.ReadMemStats(&beforeMem)
 	for _, preedit := range preedits {
-		ok := doc.Editor.ApplyComposition(text.CompositionEvent{
-			Phase:    text.CompositionUpdate,
+		ok := doc.Editor.ApplyComposition(CompositionEvent{
+			Phase:    CompositionUpdate,
 			Text:     preedit,
 			Selected: text.Range{Start: len(preedit), End: len(preedit)},
 		})
@@ -233,7 +233,7 @@ func TestDirtyTentativeCompositionOneMiBUTF8Boundaries(t *testing.T) {
 	}
 
 	// Cancel restores original save point and clean state.
-	if !doc.Editor.ApplyComposition(text.CompositionEvent{Phase: text.CompositionCancel}) {
+	if !doc.Editor.ApplyComposition(CompositionEvent{Phase: CompositionCancel}) {
 		t.Fatal("CompositionCancel rejected")
 	}
 	if doc.Composing() || !doc.Editor.AtSavePoint() || doc.Dirty() {
@@ -241,16 +241,16 @@ func TestDirtyTentativeCompositionOneMiBUTF8Boundaries(t *testing.T) {
 	}
 
 	// Commit transitions document to dirty.
-	if !doc.Editor.ApplyComposition(text.CompositionEvent{Phase: text.CompositionUpdate, Text: "ni"}) {
+	if !doc.Editor.ApplyComposition(CompositionEvent{Phase: CompositionUpdate, Text: "ni"}) {
 		t.Fatal("second CompositionUpdate rejected")
 	}
 	if doc.Dirty() {
 		t.Fatal("second uncommitted preedit must stay clean")
 	}
-	if !doc.Editor.ApplyComposition(text.CompositionEvent{Phase: text.CompositionResult, Text: "你"}) {
+	if !doc.Editor.ApplyComposition(CompositionEvent{Phase: CompositionResult, Text: "你"}) {
 		t.Fatal("CompositionResult rejected")
 	}
-	if !doc.Editor.ApplyComposition(text.CompositionEvent{Phase: text.CompositionCommit}) {
+	if !doc.Editor.ApplyComposition(CompositionEvent{Phase: CompositionCommit}) {
 		t.Fatal("CompositionCommit rejected")
 	}
 	if doc.Composing() || !doc.Dirty() {
@@ -263,7 +263,7 @@ func TestDirtyTentativeCompositionOneMiBUTF8Boundaries(t *testing.T) {
 	// Tentative composition replacing a non-empty selection deletes the selection as
 	// an ordinary committed edit first, so Dirty() MUST report true.
 	doc.Editor.SetSelection(text.Range{Start: 0, End: 1})
-	if !doc.Editor.ApplyComposition(text.CompositionEvent{Phase: text.CompositionUpdate, Text: "pin"}) {
+	if !doc.Editor.ApplyComposition(CompositionEvent{Phase: CompositionUpdate, Text: "pin"}) {
 		t.Fatal("selected CompositionUpdate rejected")
 	}
 	if !doc.Dirty() {

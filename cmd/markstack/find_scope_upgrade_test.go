@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,9 +9,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/app"
-	"github.com/vivaui/viva/base"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+
+	"markstack/cmd/markstack/editoradapter"
+	"markstack/internal/chromestate"
 )
 
 func TestFindScopeTracksCommittedEditsAndNeverFallsBackAfterBoundaryCross(t *testing.T) {
@@ -61,21 +64,21 @@ func TestFindScopeIgnoresCancelledSourceIMEAcrossBoundary(t *testing.T) {
 	state.find.selectedOnly = true
 	syncDocumentFind(state)
 	current.Editor.SetSelection(text.Range{Start: a - 1, End: a + 3})
-	(app.TextEvent{Kind: app.TextSetMarked, Text: "候选"}).Apply(current.Editor)
+	(app.TextEvent{Kind: app.TextSetMarked, Text: "候选"}).Apply(editoradapter.Native(current.Editor))
 	syncDocumentFind(state)
-	if !state.find.scopeValid || state.find.scope != (text.Span{Start: a, End: b}) {
-		t.Fatalf("preedit invalidated committed scope: %+v valid=%v", state.find.scope, state.find.scopeValid)
+	if !state.find.engine.ScopeValid || state.find.scope != (text.Span{Start: a, End: b}) {
+		t.Fatalf("preedit invalidated committed scope: %+v valid=%v", state.find.scope, state.find.engine.ScopeValid)
 	}
-	(app.TextEvent{Kind: app.TextCancelComposition}).Apply(current.Editor)
+	(app.TextEvent{Kind: app.TextCancelComposition}).Apply(editoradapter.Native(current.Editor))
 	syncDocumentFind(state)
-	if !state.find.scopeValid || len(state.find.matches) != 1 || current.Text() != source {
+	if !state.find.engine.ScopeValid || len(state.find.matches) != 1 || current.Text() != source {
 		t.Fatal("cancelled preedit changed search scope or source")
 	}
 	current.Editor.SetSelection(text.Range{Start: a - 1, End: a + 3})
-	(app.TextEvent{Kind: app.TextSetMarked, Text: "候选"}).Apply(current.Editor)
-	(app.TextEvent{Kind: app.TextInsert, Text: "新"}).Apply(current.Editor)
+	(app.TextEvent{Kind: app.TextSetMarked, Text: "候选"}).Apply(editoradapter.Native(current.Editor))
+	(app.TextEvent{Kind: app.TextInsert, Text: "新"}).Apply(editoradapter.Native(current.Editor))
 	syncDocumentFind(state)
-	if state.find.scopeValid || state.find.err == "" || !state.find.selectedOnly {
+	if state.find.engine.ScopeValid || state.find.err == "" || !state.find.selectedOnly {
 		t.Fatal("committed cross-boundary IME edit did not invalidate scope")
 	}
 }
@@ -100,7 +103,7 @@ func TestFindQueryAndReplacementPreeditNeverNavigateOrWriteDocument(t *testing.T
 				(app.TextEvent{Kind: app.TextSetMarked, Text: "候选"}).Apply(input)
 				switch action {
 				case "navigate":
-					stepDocumentFind(state, 1)
+					state.find.step(1)
 				case "replace":
 					replaceDocumentMatches(state, true)
 				case "close":
@@ -128,16 +131,16 @@ func TestFindScopeReadSelectionAndVisibleMatchNeverOpensRawDrawer(t *testing.T) 
 	const source = "Target target targets\n\nOutside target\n"
 	state.session.Current().Replace(source)
 	clickID(t, driver, readModeID)
-	state.readingSource, state.readingDocumentID = source, state.session.Current().ID
-	state.readingSelection.Select(base.TextPoint{Surface: 0, Offset: 0}, base.TextPoint{Surface: 0, Offset: 13})
+	state.reading.Source, state.reading.DocumentID = source, state.session.Current().ID
+	state.reading.Selection.Select(chromestate.TextPoint{Surface: 0, Offset: 0}, chromestate.TextPoint{Surface: 0, Offset: 13})
 	openDocumentFind(state)
 	state.find.editor.Insert("target")
 	state.find.selectedOnly = true
-	state.find.wholeWord = true
+	state.find.engine.WholeWord = true
 	state.find.caseSensitive = false
 	syncDocumentFind(state)
-	if !state.find.scopeValid || state.find.scope != (text.Span{Start: 0, End: 13}) || len(state.find.matches) != 2 || state.sourceLocation != nil {
-		t.Fatalf("read scope=%+v valid=%v matches=%v raw=%v err=%q", state.find.scope, state.find.scopeValid, state.find.matches, state.sourceLocation, state.find.err)
+	if !state.find.engine.ScopeValid || state.find.scope != (text.Span{Start: 0, End: 13}) || len(state.find.matches) != 2 || state.sourceLocation != nil {
+		t.Fatalf("read scope=%+v valid=%v matches=%v raw=%v err=%q", state.find.scope, state.find.engine.ScopeValid, state.find.matches, state.sourceLocation, state.find.err)
 	}
 }
 
@@ -160,7 +163,7 @@ func TestWholeWordFindFlagsAlsoApplyToLegacyHTMLAndRawSource(t *testing.T) {
 		}
 		openDocumentFind(state)
 		state.find.editor.Insert("t.rget")
-		state.find.regex, state.find.wholeWord = true, true
+		state.find.regex, state.find.engine.WholeWord = true, true
 		state.find.caseSensitive = false
 		syncDocumentFind(state)
 		if len(state.find.matches) != 2 {
@@ -229,7 +232,7 @@ func TestFindBarLeavesVisibleMatchAndLongReadWritePositionClear(t *testing.T) {
 			t.Fatalf("count=%d visible search opened raw source: %+v", count, state.sourceLocation)
 		}
 		match := state.find.visual[0]
-		y := state.previewRect.Y + renderedFindMatchTop(state, match) - state.previewScroll
+		y := state.previewRect.Y + renderedFindMatchTop(state.preview.blocks, match) - state.previewScroll
 		if y < state.find.rect.Y+state.find.rect.Height || y > state.previewRect.Y+state.previewRect.Height {
 			t.Fatalf("count=%d result y=%v under find=%+v preview=%+v scroll=%v", count, y, state.find.rect, state.previewRect, state.previewScroll)
 		}
@@ -258,7 +261,7 @@ func TestWholeWordFindUsesUnicodeAndEmojiBoundariesInSourceAndRendered(t *testin
 			clickID(t, driver, editModeID)
 		}
 		openDocumentFind(state)
-		state.find.wholeWord = true
+		state.find.engine.WholeWord = true
 		for _, tc := range []struct {
 			query string
 			count int
@@ -270,6 +273,71 @@ func TestWholeWordFindUsesUnicodeAndEmojiBoundariesInSourceAndRendered(t *testin
 				t.Fatalf("rendered=%v query=%q matches=%v want=%d", rendered, tc.query, state.find.matches, tc.count)
 			}
 		}
+	}
+}
+
+func TestWholeWordReplaceAllPreservesGraphemeClustersAndUndo(t *testing.T) {
+	const flag = "\U0001F3F4\U000E0067\U000E0062\U000E007F"
+	source := "name " + flag + " name\r\nnext name\r\n"
+	original := append([]byte{0xef, 0xbb, 0xbf}, []byte(source)...)
+	path := filepath.Join(t.TempDir(), "grapheme-replace.md")
+	if err := os.WriteFile(path, original, 0640); err != nil {
+		t.Fatal(err)
+	}
+	state, driver := testDriver(t)
+	if !state.openFile(path) {
+		t.Fatal(state.message)
+	}
+	if err := driver.Resize(1200, 780); err != nil {
+		t.Fatal(err)
+	}
+	clickID(t, driver, sourceID)
+	clickID(t, driver, findDocumentID)
+	state.find.engine.WholeWord = true
+	setQuery := func(query string) {
+		t.Helper()
+		state.find.editor.SetSelection(text.Range{End: state.find.editor.RuneCount()})
+		state.find.editor.Insert(query)
+		syncDocumentFind(state)
+	}
+	setQuery("\U0001F3F4")
+	if len(state.find.matches) != 0 {
+		t.Fatalf("partial emoji tag cluster matched: %v", state.find.matches)
+	}
+	setQuery("\r")
+	if len(state.find.matches) != 0 {
+		t.Fatalf("half of CRLF pair matched: %v", state.find.matches)
+	}
+	setQuery("name")
+	if len(state.find.matches) != 3 {
+		t.Fatalf("whole-word matches = %v, want 3", state.find.matches)
+	}
+	clickID(t, driver, replaceInputID)
+	if err := driver.Type("名称"); err != nil {
+		t.Fatal(err)
+	}
+	clickID(t, driver, replaceAllID)
+	want := "名称 " + flag + " 名称\r\nnext 名称\r\n"
+	if got := state.session.Current().Text(); got != want {
+		t.Fatalf("replace all = %q, want %q", got, want)
+	}
+	if !strings.Contains(state.session.Current().Text(), flag) || strings.Contains(strings.ReplaceAll(state.session.Current().Text(), "\r\n", ""), "\n") {
+		t.Fatalf("replace all split emoji cluster or CRLF: %q", state.session.Current().Text())
+	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 's'); err != nil {
+		t.Fatal(err)
+	}
+	if saved, err := os.ReadFile(path); err != nil || !bytes.Equal(saved, append([]byte{0xef, 0xbb, 0xbf}, []byte(want)...)) {
+		t.Fatalf("saved bytes lost BOM/CRLF/cluster: %q, err=%v", saved, err)
+	}
+	if !state.session.Current().Editor.Undo() || state.session.Current().Text() != source {
+		t.Fatalf("undo = %q, want %q", state.session.Current().Text(), source)
+	}
+	if _, err := driver.ShortcutChord(primaryModifier(), 's'); err != nil {
+		t.Fatal(err)
+	}
+	if saved, err := os.ReadFile(path); err != nil || !bytes.Equal(saved, original) {
+		t.Fatalf("undo save bytes = %q, want %q, err=%v", saved, original, err)
 	}
 }
 

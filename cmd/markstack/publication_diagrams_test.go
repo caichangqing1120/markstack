@@ -139,7 +139,7 @@ func TestPublicationDiagramApplyAndUndo(t *testing.T) {
 	clickID(t, d, publicationRepairStart)
 	pumpAIUntil(t, d, func() bool { return p.repair != nil && p.repair.ready() })
 	review := p.repair
-	if review.effectiveCount() != 1 || review.trial.result.diagrams[orig.Block].pt < 8 {
+	if review.effectiveCount() != 1 || review.trial.result.diagrams[orig.Block].Pt < 8 {
 		t.Fatal("layout not verified")
 	}
 	before, after := review.excerpts(s, p, review.changes[0], 0, 0)

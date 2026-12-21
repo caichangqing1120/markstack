@@ -15,7 +15,9 @@ import (
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/cmd/markstack/editoradapter"
 	"markstack/internal/icons"
+	"markstack/internal/portablemode"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -345,8 +347,8 @@ func TestNonMarkdownModeMemoryOutlineAndMenus(t *testing.T) {
 
 	// Palette view switching routes through setViewMode and updates preferredMarkdownMode.
 	state.paletteCtrl().switchView(editMode)
-	if state.mode != editMode || state.chrome.preferredMarkdownMode != editMode {
-		t.Fatalf("switchPaletteView did not update preferredMarkdownMode: mode=%v pref=%v", state.mode, state.chrome.preferredMarkdownMode)
+	if state.mode != editMode || state.chrome.view.PreferredMarkdownMode != editMode {
+		t.Fatalf("switchPaletteView did not update preferredMarkdownMode: mode=%v pref=%v", state.mode, state.chrome.view.PreferredMarkdownMode)
 	}
 }
 
@@ -362,7 +364,7 @@ func TestTabBarNoOverflowCliffPanningWheelAndMiddleClick(t *testing.T) {
 	initialActive := state.session.Active
 	initialStart := state.tabStart
 	if initialStart <= 0 {
-		t.Fatalf("expected overflowing tabStart > 0, got %d (cap=%d)", initialStart, state.chrome.tabVisibleCap)
+		t.Fatalf("expected overflowing tabStart > 0, got %d (cap=%d)", initialStart, state.chrome.view.TabVisibleCap)
 	}
 	// Clicking ‹ pans tabStart without changing Active.
 	clickID(t, driver, tabPreviousID)
@@ -481,7 +483,7 @@ func TestMultiWindowQuitGuardCLIStartupCSVDelimiterAndPlainNewlines(t *testing.T
 		t.Fatal("openFile failed")
 	}
 	primary.session.Current().Replace("dirty")
-	(app.TextEvent{Kind: app.TextSetMarked, Text: "ni", MarkedSelection: app.TextRange{Start: 0, End: 2}}).Apply(primary.session.Current().Editor)
+	(app.TextEvent{Kind: app.TextSetMarked, Text: "ni", MarkedSelection: app.TextRange{Start: 0, End: 2}}).Apply(editoradapter.Native(primary.session.Current().Editor))
 	primary.openActiveTabInNewWindow()
 	if spawned {
 		t.Fatal("openActiveTabInNewWindow spawned window after failed dirty save")
@@ -581,7 +583,7 @@ func TestCrossOSHelpersPortablePathPrefixAndBlockingOverlay(t *testing.T) {
 	t.Setenv("MARKSTACK_RECOVERY_PATH", "")
 	t.Setenv("MARKSTACK_RECENT_PATH", "")
 	t.Setenv("MARKSTACK_SNAPSHOTS_DIR", "")
-	if got, ok, err := applyPortableEnvironmentIfPresent(""); !ok || got != pDir || err != nil {
+	if got, ok, err := portablemode.ApplyEnvironmentIfPresent(""); !ok || got != pDir || err != nil {
 		t.Fatalf("applyPortableEnvironmentIfPresent = (%q, %v)", got, ok)
 	}
 	if got := os.Getenv("MARKSTACK_SNAPSHOTS_DIR"); got != filepath.Join(pDir, "snapshots") {

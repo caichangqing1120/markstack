@@ -1,9 +1,9 @@
 package main
 
 import (
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
 	"markstack/internal/session"
@@ -12,9 +12,13 @@ import (
 	"time"
 )
 
+func keybindingsEvent(event gfx.KeyEvent) keybindings.KeyEvent {
+	return keybindings.KeyEvent{Key: uint16(event.Key), Modifiers: uint8(event.Modifiers), Text: event.Text, Release: event.Release}
+}
+
 func (state *model) shortcutContext(target gfx.ID) keybindings.Context {
 	context := keybindings.ContextGlobal
-	if target == sourceID && sourceIndentAvailable(state) {
+	if target == sourceID && sourceIndentAvailable(state.mode, state.session.Current()) {
 		context = keybindings.ContextSource
 	} else if state.mode == renderedMode && target == htmlInputID && (state.html.active || state.html.atomic) {
 		context = keybindings.ContextHTML
@@ -40,7 +44,7 @@ func (state *model) topMenuShortcut(event gfx.KeyEvent, target gfx.ID) gfx.Event
 		return gfx.EventResult{}
 	}
 	event.Target = target
-	action := state.preferences.Shortcuts.Resolve(event, state.shortcutContext(target))
+	action := state.preferences.Shortcuts.Resolve(keybindingsEvent(event), state.shortcutContext(target))
 	if action == keybindings.None {
 		return gfx.EventResult{}
 	}
@@ -122,8 +126,8 @@ func isFocusedOverlayTextInput(state *model, target gfx.ID) bool {
 func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 	defer state.runtime.enterUI()()
 	if !event.Release && event.Modifiers&(gfx.ModifierMeta|gfx.ModifierControl|gfx.ModifierAlt) != 0 {
-		state.chrome.quietChrome = false
-		state.chrome.lastChromeWake = time.Now()
+		state.chrome.view.QuietChrome = false
+		state.chrome.view.LastChromeWake = time.Now()
 	}
 	if state.session.Pending() != nil {
 		return gfx.EventResult{Handled: true}
@@ -200,13 +204,13 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		}
 		return gfx.EventResult{Handled: true}
 	}
-	if state.preferences.Shortcuts.Matches(keybindings.PaletteFiles, event) || state.preferences.Shortcuts.Matches(keybindings.PaletteCommands, event) {
+	if state.preferences.Shortcuts.Matches(keybindings.PaletteFiles, keybindingsEvent(event)) || state.preferences.Shortcuts.Matches(keybindings.PaletteCommands, keybindingsEvent(event)) {
 		if state.palette.query != nil {
 			if _, composing := state.palette.query.Composition(); composing {
 				return gfx.EventResult{Handled: true}
 			}
 		}
-		return state.paletteCtrl().open(state.preferences.Shortcuts.Matches(keybindings.PaletteFiles, event), event.Target)
+		return state.paletteCtrl().open(state.preferences.Shortcuts.Matches(keybindings.PaletteFiles, keybindingsEvent(event)), event.Target)
 	}
 	if state.palette.query != nil {
 		if allowsTextInputEditingEvent(event) {
@@ -220,7 +224,7 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 	modifiers := event.Modifiers
 	primary := primaryModifier()
 	key := strings.ToLower(event.Text)
-	action := state.preferences.Shortcuts.Resolve(event, state.shortcutContext(event.Target))
+	action := state.preferences.Shortcuts.Resolve(keybindingsEvent(event), state.shortcutContext(event.Target))
 	if event.Target == aiChatInputID && state.aiCtrl().aiChatVisible() {
 		if _, composing := state.aiChat.editor.Composition(); composing {
 			return gfx.EventResult{}
@@ -248,21 +252,21 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 	_, readingLink := event.Target.In(previewLinks)
 	if state.mode == readMode && state.session.Current() != nil && state.session.Current().Kind == workspace.MarkdownKind &&
 		(event.Target == readModeID || readingRow || readingLink) {
-		if event.Key == gfx.KeyEscape && !state.readingSelection.Empty() {
-			state.readingSelection.Clear()
-			state.readingDragging = false
+		if event.Key == gfx.KeyEscape && !state.reading.Selection.Empty() {
+			state.reading.Selection.Clear()
+			state.reading.Dragging = false
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: readModeID}
 		}
 		if modifiers == primary {
 			switch key {
 			case "c":
-				if value := state.readingSelectedText(); value != "" {
+				if value := state.preview.readingSelectedText(&state.reading, &state.parsed); value != "" {
 					return gfx.EventResult{Handled: true, ClipboardText: value, Focus: readModeID}
 				}
 			case "a":
 				current := state.session.Current()
-				state.readingSource, state.readingDocumentID = current.Text(), current.ID
-				state.readingSelection.SelectAll(len(state.preview.blocks), state.readingVisibleLength)
+				state.reading.Source, state.reading.DocumentID = current.Text(), current.ID
+				state.reading.Selection.SelectAll(len(state.preview.blocks), state.preview.readingVisibleLength)
 				return gfx.EventResult{Handled: true, Repaint: true, Focus: readModeID}
 			}
 		}
@@ -383,7 +387,7 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 	if result := state.onFormatShortcut(event, action); result.Handled {
 		return result
 	}
-	if state.preferences.Shortcuts.Matches(keybindings.FormatTaskToggle, event) {
+	if state.preferences.Shortcuts.Matches(keybindings.FormatTaskToggle, keybindingsEvent(event)) {
 		if index, ok := event.Target.In(taskChecks); ok {
 			return state.toggleTaskAt(index)
 		}
@@ -395,7 +399,7 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		a, b := state.html.selection.Range()
 		value := state.html.source[a:b]
 		if key == "x" {
-			state.onHTMLAtomicText(app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextDeleteBackward})
+			state.onHTMLAtomicText(vivaapp.TextEvent{Kind: vivaapp.TextCommandEvent, Command: vivaapp.TextDeleteBackward})
 		}
 		return gfx.EventResult{Handled: true, Repaint: key == "x", ClipboardText: value, Focus: htmlInputID}
 	}
@@ -410,7 +414,7 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 			}
 			return gfx.EventResult{Handled: true, Repaint: true, ClipboardText: selection.visible, Focus: htmlInputID}
 		case "v":
-			value, err := app.ClipboardText()
+			value, err := vivaapp.ClipboardText()
 			if err == nil && value != "" {
 				err = state.applyHTMLCrossSelection(value)
 			}
@@ -494,7 +498,7 @@ func (state *model) onContextTabShortcut(event gfx.KeyEvent, action keybindings.
 	}
 	switch action {
 	case keybindings.SourceIndentSelection, keybindings.SourceOutdent:
-		if event.Target == sourceID && sourceIndentAvailable(state) {
+		if event.Target == sourceID && sourceIndentAvailable(state.mode, state.session.Current()) {
 			selection := state.session.Current().Editor.Selection()
 			if selection.Start != selection.End || action == keybindings.SourceOutdent {
 				indentSource(state, action == keybindings.SourceOutdent)

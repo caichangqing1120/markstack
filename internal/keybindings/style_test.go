@@ -8,7 +8,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/keymap"
 )
 
@@ -104,9 +103,9 @@ func TestStyleBaseTablesKeepInvariants(t *testing.T) {
 					}
 				}
 				hardcoded := []keymap.Chord{
-					named(P|gfx.ModifierAlt, gfx.KeyLeft), named(P|gfx.ModifierAlt, gfx.KeyRight),
-					char(gfx.ModifierAlt|gfx.ModifierShift, ' '),
-					char(P, 'z'), char(P, 'y'), char(P|gfx.ModifierShift, 'z'),
+					named(P|modAlt, keyLeft), named(P|modAlt, keyRight),
+					char(modAlt|modShift, ' '),
+					char(P, 'z'), char(P, 'y'), char(P|modShift, 'z'),
 				}
 				for _, chord := range hardcoded {
 					if holders := owners[resolved(t, sample.platform, chord)]; len(holders) != 0 {
@@ -114,7 +113,7 @@ func TestStyleBaseTablesKeepInvariants(t *testing.T) {
 					}
 				}
 				for action := Action(1); action < actionCount; action++ {
-					if definitions[action].scope == scopeGlobal && containsChord(table.chords[action], resolved(t, sample.platform, named(0, gfx.KeyF2))) {
+					if definitions[action].scope == scopeGlobal && containsChord(table.chords[action], resolved(t, sample.platform, named(0, keyF2))) {
 						t.Errorf("%s takes the global F2 the file tree uses", action.ID())
 					}
 				}
@@ -151,7 +150,7 @@ func TestStyleYieldsMatchDesign(t *testing.T) {
 		}
 	}
 	moved := base(StyleTypora, PlatformDarwin).moved[WritingTypewriter]
-	if len(moved) != 1 || moved[0].By != FormatTable || moved[0].Chord != resolved(t, PlatformDarwin, char(P|gfx.ModifierAlt, 't')) {
+	if len(moved) != 1 || moved[0].By != FormatTable || moved[0].Chord != resolved(t, PlatformDarwin, char(P|modAlt, 't')) {
 		t.Fatalf("macOS Typora typewriter move = %+v", moved)
 	}
 	for _, sample := range platforms {
@@ -165,13 +164,13 @@ func TestStyleYieldsMatchDesign(t *testing.T) {
 }
 
 func TestInsertTableKeysPerStyle(t *testing.T) {
-	tableKey := char(P|gfx.ModifierAlt|gfx.ModifierShift, 't')
+	tableKey := char(P|modAlt|modShift, 't')
 	for _, sample := range platforms {
 		onPlatform(t, sample.platform)
 		for style, want := range map[Style][]keymap.Chord{
 			StyleDefault: {tableKey},
 			StyleVSCode:  {tableKey},
-			StyleTypora:  map[Platform][]keymap.Chord{PlatformOther: {char(P, 't'), tableKey}, PlatformDarwin: {char(P|gfx.ModifierAlt, 't'), tableKey}}[sample.platform],
+			StyleTypora:  map[Platform][]keymap.Chord{PlatformOther: {char(P, 't'), tableKey}, PlatformDarwin: {char(P|modAlt, 't'), tableKey}}[sample.platform],
 		} {
 			got := (Overrides{}).WithStyle(style).Chords(FormatTable)
 			if len(got) != len(want) {
@@ -197,15 +196,15 @@ func TestInsertTableKeysPerStyle(t *testing.T) {
 func TestCancelledStyleKeysStayCancelledAfterUserRebinding(t *testing.T) {
 	onPlatform(t, PlatformOther)
 	typora := (Overrides{}).WithStyle(StyleTypora)
-	moved, err := typora.Bind(FormatCodeBlock, keymap.Chord{Key: gfx.KeyF2})
+	moved, err := typora.Bind(FormatCodeBlock, keymap.Chord{Key: keyF2})
 	if err != nil {
 		t.Fatal(err)
 	}
-	moved, err = moved.Bind(FontReset, keymap.Chord{Key: gfx.KeyF3})
+	moved, err = moved.Bind(FontReset, keymap.Chord{Key: keyF3})
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctrlShift := gfx.ModifierControl | gfx.ModifierShift
+	const ctrlShift = modControl | modShift
 	for _, chord := range []keymap.Chord{{Modifiers: ctrlShift, Char: 'k'}, {Modifiers: ctrlShift, Char: '0'}} {
 		if owner := moved.ResolveChord(chord, ContextTable); owner != None {
 			t.Errorf("%s returned to %s", chord.Label(), owner.ID())
@@ -214,8 +213,8 @@ func TestCancelledStyleKeysStayCancelledAfterUserRebinding(t *testing.T) {
 	if len(moved.Chords(TableColumnDelete)) != 0 || len(moved.Chords(TableDelete)) != 0 {
 		t.Fatal("a delete action regained a key")
 	}
-	own, err := moved.Bind(TableColumnDelete, keymap.Chord{Key: gfx.KeyF6})
-	if err != nil || own.ResolveChord(keymap.Chord{Key: gfx.KeyF6}, ContextTable) != TableColumnDelete {
+	own, err := moved.Bind(TableColumnDelete, keymap.Chord{Key: keyF6})
+	if err != nil || own.ResolveChord(keymap.Chord{Key: keyF6}, ContextTable) != TableColumnDelete {
 		t.Fatalf("binding the delete action itself failed: %v", err)
 	}
 }
@@ -224,12 +223,12 @@ func TestRecordingOrderReservedBeforeYieldingDefaults(t *testing.T) {
 	for _, sample := range platforms {
 		onPlatform(t, sample.platform)
 		primary := primaryFor(sample.platform)
-		paste := keymap.Chord{Modifiers: primary | gfx.ModifierShift, Char: 'v'}
+		paste := setModifiers(keymap.Chord{Char: 'v'}, primary|modShift)
 		bound, err := (Overrides{}).Bind(FormatBold, paste)
 		if err != nil || bound.ResolveChord(paste, ContextRich) != FormatBold || len(bound.Chords(PastePlain)) != 0 {
 			t.Fatalf("%s: plain paste default not recordable: %v", sample.name, err)
 		}
-		copyKey := keymap.Chord{Modifiers: primary | gfx.ModifierShift, Char: 'c'}
+		copyKey := setModifiers(keymap.Chord{Char: 'c'}, primary|modShift)
 		unchanged, err := (Overrides{}).Bind(FormatBold, copyKey)
 		if !errors.Is(err, ErrReservedChord) || unchanged != (Overrides{}) {
 			t.Fatalf("%s: copy plain default was recordable: %v", sample.name, err)
@@ -246,7 +245,7 @@ func TestStoredSharedListIsFixedAndStyleSharingStaysInStyle(t *testing.T) {
 		if err := json.Unmarshal([]byte(sample), &loaded); err != nil {
 			t.Fatalf("legacy shared key %s rejected: %v", sample, err)
 		}
-		chord := keymap.Chord{Modifiers: keymap.Primary | gfx.ModifierShift, Char: 'h'}
+		chord := keymap.Chord{Modifiers: keymap.Primary | modShift, Char: 'h'}
 		if loaded.ResolveChord(chord, ContextMarkdown) != FormatHighlight || loaded.ResolveChord(chord, ContextTable) != TableColumnLeft {
 			t.Fatalf("legacy shared key %s lost an owner", sample)
 		}
@@ -267,7 +266,7 @@ func TestStoredSharedListIsFixedAndStyleSharingStaysInStyle(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"table.row_below":"primary+enter","code.exit":"primary+enter"}`), &typora); err == nil {
 		t.Fatal("the Typora style widened the stored shared list")
 	}
-	bound, err := (Overrides{}).WithStyle(StyleTypora).Bind(CodeExit, keymap.Chord{Modifiers: keymap.Primary | gfx.ModifierAlt, Key: gfx.KeyEnter})
+	bound, err := (Overrides{}).WithStyle(StyleTypora).Bind(CodeExit, keymap.Chord{Modifiers: keymap.Primary | modAlt, Key: keyEnter})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -320,7 +319,7 @@ func TestCrossPlatformBindingsSuspendAndKeepText(t *testing.T) {
 	onPlatform(t, PlatformOther)
 	var loaded Overrides
 	_ = json.Unmarshal([]byte(samples[2].data), &loaded)
-	if loaded.ResolveChord(keymap.Chord{Modifiers: gfx.ModifierControl | gfx.ModifierShift, Char: 'e'}, ContextMarkdown) != FormatHighlight {
+	if loaded.ResolveChord(keymap.Chord{Modifiers: modControl | modShift, Char: 'e'}, ContextMarkdown) != FormatHighlight {
 		t.Fatal("the binding written with primary did not win")
 	}
 	for _, bad := range []string{`{"format.highlight":"primary+shift+e","format.strike":"primary+shift+e"}`, `{"format.bold":"primary+primary+i"}`, `{"format.bold":"ctrl+ctrl+i"}`} {
@@ -354,7 +353,7 @@ func TestResetRejectsKeyReclaimedByRevivedBinding(t *testing.T) {
 
 func TestStyleSwitchKeepsUserBindingsAndDisables(t *testing.T) {
 	onPlatform(t, PlatformOther)
-	custom := keymap.Chord{Modifiers: gfx.ModifierControl | gfx.ModifierShift, Char: 'q'}
+	custom := keymap.Chord{Modifiers: modControl | modShift, Char: 'q'}
 	typora := (Overrides{}).WithStyle(StyleTypora)
 	bound, err := typora.Bind(FormatHighlight, custom)
 	if err == nil {
@@ -372,7 +371,7 @@ func TestStyleSwitchKeepsUserBindingsAndDisables(t *testing.T) {
 		}
 	}
 	quote := bound.WithStyle(StyleTypora)
-	if got := quote.Chords(FormatQuote); len(got) != 1 || got[0] != (keymap.Chord{Modifiers: gfx.ModifierControl | gfx.ModifierAlt, Char: 'q'}) {
+	if got := quote.Chords(FormatQuote); len(got) != 1 || got[0] != (keymap.Chord{Modifiers: modControl | modAlt, Char: 'q'}) {
 		t.Fatalf("quote kept %v, want only Ctrl+Alt+Q", got)
 	}
 	if quote.ConflictCount() != 1 {
@@ -388,17 +387,17 @@ func TestVSCodeStyleKeepsHistoryNavigationAndHeadingDirection(t *testing.T) {
 		onPlatform(t, sample.platform)
 		vscode := (Overrides{}).WithStyle(StyleVSCode)
 		primary := primaryFor(sample.platform)
-		if vscode.ResolveChord(keymap.Chord{Modifiers: primary | gfx.ModifierShift, Char: ']'}, ContextMarkdown) != TabNext {
+		if vscode.ResolveChord(setModifiers(keymap.Chord{Char: ']'}, primary|modShift), ContextMarkdown) != TabNext {
 			t.Errorf("%s: Primary+Shift+] is not the next tab", sample.name)
 		}
-		for _, key := range []gfx.Key{gfx.KeyLeft, gfx.KeyRight} {
-			if owner := vscode.ResolveChord(keymap.Chord{Modifiers: primary | gfx.ModifierAlt, Key: key}, ContextMarkdown); owner != None {
+		for _, key := range []uint16{keyLeft, keyRight} {
+			if owner := vscode.ResolveChord(setModifiers(keymap.Chord{Key: typedU16(keymap.Chord{}.Key, key)}, primary|modAlt), ContextMarkdown); owner != None {
 				t.Errorf("%s: history navigation key is taken by %s", sample.name, owner.ID())
 			}
 		}
 	}
 	onPlatform(t, PlatformOther)
-	if (Overrides{}).WithStyle(StyleVSCode).ResolveChord(keymap.Chord{Modifiers: gfx.ModifierAlt, Char: 's'}, ContextMarkdown) != FormatStrike {
+	if (Overrides{}).WithStyle(StyleVSCode).ResolveChord(keymap.Chord{Modifiers: modAlt, Char: 's'}, ContextMarkdown) != FormatStrike {
 		t.Fatal("Alt+S is not strikethrough on Windows/Linux")
 	}
 }

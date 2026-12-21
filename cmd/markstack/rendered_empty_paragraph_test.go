@@ -12,6 +12,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+	"markstack/cmd/markstack/editoradapter"
 )
 
 var renderedEmptyParagraphCases = []struct {
@@ -353,7 +354,7 @@ func TestRenderedEmptyParagraphRejectsChangedSourceOwner(test *testing.T) {
 				}
 			}
 			source := current.Text()
-			current.Editor = text.NewEditor(source)
+			current.Editor = editoradapter.New(source)
 			state.invalidator.Invalidate()
 			if err := driver.Pump(); err != nil {
 				context.Fatal(err)

@@ -241,7 +241,7 @@ func TestPreferencesShortcutsAreSparseComparableAndKeepLegacySettings(t *testing
 		t.Fatal(err)
 	}
 	loaded, err := store.Load()
-	if err != nil || loaded != legacy || loaded.Shortcuts.Resolve(gfx.KeyEvent{Text: "k", Modifiers: keymap.Primary | gfx.ModifierAlt}, keybindings.ContextMarkdown) != keybindings.FormatBold {
+	if err != nil || loaded != legacy || loaded.Shortcuts.Resolve(sessionKeyEvent(gfx.KeyEvent{Text: "k", Modifiers: keymap.Primary | gfx.ModifierAlt}), keybindings.ContextMarkdown) != keybindings.FormatBold {
 		t.Fatalf("custom bindings did not roundtrip: %+v, %v", loaded, err)
 	}
 	data, err = os.ReadFile(store.Path)
@@ -672,7 +672,7 @@ func TestPreferencesShortcutStyleRoundTripsAndKeepsUserBindings(t *testing.T) {
 		t.Fatalf("default style or yields were written: %s", data)
 	}
 	again, err := store.Load()
-	if err != nil || again.Shortcuts.Style() != keybindings.StyleDefault || again.Shortcuts.Resolve(gfx.KeyEvent{Text: "k", Modifiers: highlight.Modifiers}, keybindings.ContextMarkdown) != keybindings.FormatHighlight {
+	if err != nil || again.Shortcuts.Style() != keybindings.StyleDefault || again.Shortcuts.Resolve(sessionKeyEvent(gfx.KeyEvent{Text: "k", Modifiers: highlight.Modifiers}), keybindings.ContextMarkdown) != keybindings.FormatHighlight {
 		t.Fatalf("switching back lost the user binding: %v", err)
 	}
 }
@@ -735,7 +735,7 @@ func TestPreferencesLegacyFileStabilizesAfterSecondSave(t *testing.T) {
 	if err != nil {
 		t.Fatalf("legacy file did not load: %v", err)
 	}
-	chord := gfx.KeyEvent{Text: "h", Modifiers: keymap.Primary | gfx.ModifierShift}
+	chord := sessionKeyEvent(gfx.KeyEvent{Text: "h", Modifiers: keymap.Primary | gfx.ModifierShift})
 	if first.Shortcuts.Resolve(chord, keybindings.ContextMarkdown) != keybindings.FormatHighlight || first.Shortcuts.Resolve(chord, keybindings.ContextTable) != keybindings.TableColumnLeft {
 		t.Fatal("the shared legacy key lost an owner")
 	}
@@ -777,7 +777,7 @@ func TestPreferencesStyleSharedKeyReloadsWithFixedStorageList(t *testing.T) {
 	if err != nil || loaded != prefs {
 		t.Fatalf("style-shared binding did not reload: %v", err)
 	}
-	event := gfx.KeyEvent{Key: gfx.KeyEnter, Modifiers: keymap.Primary}
+	event := sessionKeyEvent(gfx.KeyEvent{Key: gfx.KeyEnter, Modifiers: keymap.Primary})
 	if loaded.Shortcuts.Resolve(event, keybindings.ContextTable) != keybindings.TableRowBelow || loaded.Shortcuts.Resolve(event, keybindings.ContextCode) != keybindings.CodeExit {
 		t.Fatal("reloaded Typora shared key lost an owner")
 	}
@@ -970,13 +970,13 @@ func TestPreferencesV4ToV5SearchShortcutMigration(t *testing.T) {
 			wantBold:      pf,
 		},
 		{
-			name:          "typora_preset_noop",
-			version:       4,
-			style:         "typora",
-			shortcutsJSON: `{"search.document":"primary+alt+k","format.bold":"primary+alt+f"}`,
-			wantDoc:       pAltK,
+			name:           "typora_preset_noop",
+			version:        4,
+			style:          "typora",
+			shortcutsJSON:  `{"search.document":"primary+alt+k","format.bold":"primary+alt+f"}`,
+			wantDoc:        pAltK,
 			wantFileAbsent: true,
-			wantBold:      pAltF,
+			wantBold:       pAltF,
 		},
 		{
 			name:          "vscode_preset_noop",
@@ -988,12 +988,12 @@ func TestPreferencesV4ToV5SearchShortcutMigration(t *testing.T) {
 			wantBold:      pf,
 		},
 		{
-			name:          "v5_already_migrated_noop",
-			version:       5,
-			shortcutsJSON: `{"search.document":"primary+alt+k","format.bold":"primary+alt+f"}`,
-			wantDoc:       pAltK,
+			name:           "v5_already_migrated_noop",
+			version:        5,
+			shortcutsJSON:  `{"search.document":"primary+alt+k","format.bold":"primary+alt+f"}`,
+			wantDoc:        pAltK,
 			wantFileAbsent: true,
-			wantBold:      pAltF,
+			wantBold:       pAltF,
 		},
 	}
 

@@ -65,13 +65,13 @@ func (state *model) syncLabsLifecycle(prev session.LabsFlags, prevGhost bool) {
 		state.aiCtrl().clearAIGhost()
 	}
 	if !state.labEnabled(labMCPServer) {
-		if state.mcp.server != nil {
+		if state.mcp.runtime.Server != nil {
 			state.mcp.stopMCPServer()
 		}
 		if state.settings.section == settingsMCP {
 			state.settings.section = settingsLabs
 		}
-	} else if !prev.MCPServer && state.mcp.started {
+	} else if !prev.MCPServer && state.mcp.runtime.Started {
 		state.mcpCoord().applyServer(0, true)
 	}
 	if !state.labEnabled(labFocusTimer) {

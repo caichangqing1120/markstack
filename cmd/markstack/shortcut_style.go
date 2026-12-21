@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"slices"
 
 	"github.com/vivaui/viva/keymap"
 
@@ -223,31 +222,10 @@ func (c shortcutController) needsNewVersion() bool {
 	return prefs.ShortcutStyle != "" || prefs.Shortcuts.Customized(keybindings.FormatTable)
 }
 
-// sourceReturnModes remembers, per open document, the mode the Typora
-// source toggle entered source mode from.
-type sourceReturnModes struct {
-	modes map[*session.Document]viewMode
-}
-
-func (memory *sourceReturnModes) remember(document *session.Document, mode viewMode) {
-	if memory.modes == nil {
-		memory.modes = make(map[*session.Document]viewMode)
+func openDocumentKeys(docs []*session.Document) []any {
+	keys := make([]any, len(docs))
+	for i, doc := range docs {
+		keys[i] = doc
 	}
-	memory.modes[document] = mode
-}
-
-func (memory *sourceReturnModes) lookup(document *session.Document) (viewMode, bool) {
-	mode, ok := memory.modes[document]
-	return mode, ok
-}
-
-func (memory *sourceReturnModes) forget(document *session.Document) { delete(memory.modes, document) }
-
-// keepOnly drops the records of documents that are no longer open.
-func (memory *sourceReturnModes) keepOnly(open []*session.Document) {
-	for document := range memory.modes {
-		if !slices.Contains(open, document) {
-			delete(memory.modes, document)
-		}
-	}
+	return keys
 }

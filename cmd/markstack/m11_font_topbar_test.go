@@ -282,7 +282,7 @@ func TestM11ToolbarAndWheelZoomUseActiveMode(t *testing.T) {
 		t.Fatal("the reset button did not reset reading size")
 	}
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
-	state.chrome.fontWheelClock = func() time.Time { return now }
+	state.chrome.view.FontWheelClock = func() time.Time { return now }
 	viewport := state.previewRect
 	wheel := gfx.ScrollEvent{X: viewport.X + 5, Y: viewport.Y + 5, Modifiers: primaryModifier(), DeltaY: -12, Precise: true}
 	for _, want := range []float32{16, 16, 18} {

@@ -109,7 +109,7 @@ func (p *publicationPanel) repairChoices(s *model) []repairChange {
 		}
 		switch issue.Kind {
 		case "diagram-text":
-			mode = p.result.diagrams[issue.Block].mode
+			mode = p.result.diagrams[issue.Block].Mode
 			if mode == "" || issue.Start < 0 || p.applied != nil && p.applied.unresolved[issue.Block] {
 				continue
 			}
@@ -482,7 +482,7 @@ func (trial *repairTrial) checkPagination(changes []repairChange, original map[i
 				continue
 			}
 		} else if change.issue.Kind == "diagram-text" {
-			if trial.result.diagrams[id].pt >= minimumDiagramPt {
+			if trial.result.diagrams[id].Pt >= minimumDiagramPt {
 				continue
 			}
 		} else if !trial.result.stranded[id] {
@@ -527,7 +527,7 @@ func (trial *repairTrial) outsideProof(change repairChange) bool {
 		return trial.unverified[id] || !trial.result.proof.Tables[id].Previewed
 	}
 	if change.issue.Kind == "diagram-text" {
-		return trial.unverified[id] || trial.result.diagrams[id].pt <= 0
+		return trial.unverified[id] || trial.result.diagrams[id].Pt <= 0
 	}
 	return change.pagination() && (trial.unverified[id] || trial.result.proof.Truncated && id > trial.result.verifiedThrough)
 }

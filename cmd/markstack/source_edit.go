@@ -4,11 +4,11 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/vivaui/viva/text"
+	"markstack/internal/session"
 )
 
 func indentSource(state *model, outdent bool) {
-	if !sourceIndentAvailable(state) {
+	if !sourceIndentAvailable(state.mode, state.session.Current()) {
 		return
 	}
 	current := state.session.Current()
@@ -26,12 +26,12 @@ func indentSource(state *model, outdent bool) {
 		return
 	}
 	replacement := compactSourceIndent(source, edits)
-	if err := current.Editor.ReplaceRangesWith([]text.Replacement{replacement}, text.ReplaceRangesOptions{AfterSelection: &after}); err != nil {
+	if err := current.Editor.ReplaceRangesWith([]session.Replacement{replacement}, session.ReplaceRangesOptions{AfterSelection: &after}); err != nil {
 		state.message = err.Error()
 	}
 }
 
-func compactSourceIndent(source string, edits []text.Replacement) text.Replacement {
+func compactSourceIndent(source string, edits []session.Replacement) session.Replacement {
 	if len(edits) == 1 {
 		return edits[0]
 	}
@@ -46,10 +46,10 @@ func compactSourceIndent(source string, edits []text.Replacement) text.Replaceme
 		source = source[prefix+byteOffsetOfRune(source[prefix:], edit.Range.End-edit.Range.Start):]
 		position = edit.Range.End
 	}
-	return text.Replacement{Range: text.Range{Start: start, End: end}, Text: replacement.String()}
+	return session.Replacement{Range: session.Range{Start: start, End: end}, Text: replacement.String()}
 }
 
-func sourceIndentReplacements(source string, selection text.Range, caret int, outdent bool, tabSize int) ([]text.Replacement, text.Range) {
+func sourceIndentReplacements(source string, selection session.Range, caret int, outdent bool, tabSize int) ([]session.Replacement, session.Range) {
 	start := byteOffsetOfRune(source, selection.Start)
 	end := byteOffsetOfRune(source, selection.End)
 	lineStart := strings.LastIndexByte(source[:start], '\n') + 1
@@ -63,7 +63,7 @@ func sourceIndentReplacements(source string, selection text.Range, caret int, ou
 	}
 	lines := strings.Split(source[lineStart:lineEnd], "\n")
 	position := utf8.RuneCountInString(source[:lineStart])
-	var edits []text.Replacement
+	var edits []session.Replacement
 	for _, line := range lines {
 		if outdent {
 			remove := 0
@@ -75,10 +75,10 @@ func sourceIndentReplacements(source string, selection text.Range, caret int, ou
 				}
 			}
 			if remove > 0 {
-				edits = append(edits, text.Replacement{Range: text.Range{Start: position, End: position + remove}})
+				edits = append(edits, session.Replacement{Range: session.Range{Start: position, End: position + remove}})
 			}
 		} else {
-			edits = append(edits, text.Replacement{Range: text.Range{Start: position, End: position}, Text: "\t"})
+			edits = append(edits, session.Replacement{Range: session.Range{Start: position, End: position}, Text: "\t"})
 		}
 		position += utf8.RuneCountInString(line) + 1
 	}
@@ -95,7 +95,7 @@ func sourceIndentReplacements(source string, selection text.Range, caret int, ou
 		}
 		return original + delta
 	}
-	after := text.Range{Start: mapPosition(selection.Start), End: mapPosition(selection.End)}
+	after := session.Range{Start: mapPosition(selection.Start), End: mapPosition(selection.End)}
 	if caret == selection.Start {
 		after.Start, after.End = after.End, after.Start
 	}

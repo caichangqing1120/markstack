@@ -5,10 +5,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/icons"
 )
@@ -23,7 +23,7 @@ var (
 	codeSizeIncreaseID    = controlTree.ID(page, "code-size-increase")
 	fontPickerRows        = controlTree.Sub(page, controlTree.Name("font-picker-rows"))
 	fontSlotButtons       = controlTree.Sub(page, controlTree.Name("font-slot-buttons"))
-	enumerateFontFamilies = app.FontFamilies
+	enumerateFontFamilies = vivaapp.FontFamilies
 )
 
 type fontChoice struct {
@@ -36,7 +36,7 @@ type fontPickerState struct {
 	slot          fontSlot
 	family        string
 	query         *text.Editor
-	input         app.TextInput
+	input         vivaapp.TextInput
 	queryValue    string
 	feedback      string
 	installed     []string
@@ -98,7 +98,7 @@ func (state *model) openFontPicker(slot fontSlot) {
 	state.aux.fontFamilies = installed
 	picker := &state.settings.fontPicker
 	*picker = fontPickerState{open: true, slot: slot, family: state.fontFamily(slot), query: text.NewEditor(""), installed: installed, queryValue: "\x00"}
-	picker.input = app.TextInput{Editor: picker.query, NavigationKeys: true}
+	picker.input = vivaapp.TextInput{Editor: picker.query, NavigationKeys: true}
 	state.filterFontPicker()
 	for index, choice := range picker.choices {
 		if strings.EqualFold(choice.Family, picker.family) {
@@ -222,8 +222,7 @@ func (state *model) onFontPickerKey(event gfx.KeyEvent) gfx.EventResult {
 	return gfx.EventResult{Handled: true, Repaint: true}
 }
 
-func (state *model) scrollFontPicker(event gfx.ScrollEvent) gfx.EventResult {
-	picker := &state.settings.fontPicker
+func (picker *fontPickerState) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 	if !contains(picker.listBounds, ui.Point{X: event.X, Y: event.Y}) {
 		return gfx.EventResult{Handled: true}
 	}

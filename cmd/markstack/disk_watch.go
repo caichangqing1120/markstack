@@ -6,10 +6,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/editoradapter"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/diskwatch"
 	"markstack/internal/icons"
 	"markstack/internal/session"
@@ -96,23 +97,23 @@ func sameDiskTargets(a, b []diskwatch.Target) bool {
 	return true
 }
 
-func applyReadOnlyTextEvent(editor *text.Editor, event app.TextEvent) app.TextState {
+func applyReadOnlyTextEvent(editor *text.Editor, event vivaapp.TextEvent) vivaapp.TextState {
 	if editor == nil {
-		return app.TextState{}
+		return vivaapp.TextState{}
 	}
-	if event.Kind == app.TextSetSelection {
+	if event.Kind == vivaapp.TextSetSelection {
 		event.Apply(editor)
-	} else if event.Kind == app.TextCommandEvent {
+	} else if event.Kind == vivaapp.TextCommandEvent {
 		switch event.Command {
-		case app.TextSelectAll, app.TextMoveLeft, app.TextMoveRight, app.TextMoveWordLeft, app.TextMoveWordRight,
-			app.TextMoveLeftAndModifySelection, app.TextMoveRightAndModifySelection, app.TextMoveWordLeftAndModifySelection,
-			app.TextMoveWordRightAndModifySelection, app.TextMoveLineStart, app.TextMoveLineEnd, app.TextMoveDocumentStart,
-			app.TextMoveDocumentEnd, app.TextMoveLineStartAndModifySelection, app.TextMoveLineEndAndModifySelection,
-			app.TextMoveDocumentStartAndModifySelection, app.TextMoveDocumentEndAndModifySelection:
+		case vivaapp.TextSelectAll, vivaapp.TextMoveLeft, vivaapp.TextMoveRight, vivaapp.TextMoveWordLeft, vivaapp.TextMoveWordRight,
+			vivaapp.TextMoveLeftAndModifySelection, vivaapp.TextMoveRightAndModifySelection, vivaapp.TextMoveWordLeftAndModifySelection,
+			vivaapp.TextMoveWordRightAndModifySelection, vivaapp.TextMoveLineStart, vivaapp.TextMoveLineEnd, vivaapp.TextMoveDocumentStart,
+			vivaapp.TextMoveDocumentEnd, vivaapp.TextMoveLineStartAndModifySelection, vivaapp.TextMoveLineEndAndModifySelection,
+			vivaapp.TextMoveDocumentStartAndModifySelection, vivaapp.TextMoveDocumentEndAndModifySelection:
 			event.Apply(editor)
 		}
 	}
-	return app.TextStateOf(editor)
+	return vivaapp.TextStateOf(editor)
 }
 
 func (state *model) syncDiskWatch() {
@@ -554,7 +555,7 @@ func (watch *diskWatch) openReload(state *model, document *session.Document, exp
 		return
 	}
 	if document.Dirty() {
-		watch.confirm = &diskReloadRequest{document, document.Editor, document.Editor.CommittedString(), expected}
+		watch.confirm = &diskReloadRequest{document, editoradapter.Native(document.Editor), document.Editor.CommittedString(), expected}
 		return
 	}
 	state.reloadDisk(document, expected, false)
@@ -571,7 +572,7 @@ func (state *model) reloadDisk(document *session.Document, expected workspace.Di
 		return
 	}
 	state.media.rollbackPendingImageRenames(state.session.Root, document)
-	delete(state.media.imageRenames, document.ID)
+	delete(state.media.renames.Renames, document.ID)
 	state.resetDocumentView()
 	state.syncDiskWatch()
 	state.refreshBacklinks()
@@ -694,7 +695,7 @@ func (watch *diskWatch) paintReloadConfirmation(state *model, canvas *gfx.Canvas
 	paintStyledButton(canvas, diskReloadConfirmID, state.local("放弃草稿并加载", "Discard draft and load"), "", gfx.Icon{}, ui.Rect{X: box.X + width - 156, Y: box.Y + 118, Width: 132, Height: 32}, btnDanger, false, false, palette, func() {
 		watch.confirm = nil
 		document := state.session.Current()
-		if document != request.document || document.Editor != request.editor || document.Editor.CommittedString() != request.draft {
+		if document != request.document || editoradapter.Native(document.Editor) != request.editor || document.Editor.CommittedString() != request.draft {
 			state.message = state.local("当前草稿已变化，请重新确认", "The current draft changed; please confirm again")
 			return
 		}

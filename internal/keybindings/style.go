@@ -3,7 +3,6 @@ package keybindings
 import (
 	"sync"
 
-	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/keymap"
 )
 
@@ -63,56 +62,56 @@ func chords(values ...keymap.Chord) []keymap.Chord { return values }
 var styleTables = [styleCount][2]map[Action][]keymap.Chord{
 	StyleTypora: {
 		PlatformOther: {
-			FormatInlineCode:     chords(char(P|gfx.ModifierShift, '`'), char(P, '`')),
-			FormatStrike:         chords(char(gfx.ModifierAlt|gfx.ModifierShift, '5'), char(P|gfx.ModifierShift, 'x')),
-			FormatQuote:          chords(char(P|gfx.ModifierShift, 'q'), char(P|gfx.ModifierAlt, 'q')),
-			FormatOrdered:        chords(char(P|gfx.ModifierShift, '['), char(P|gfx.ModifierAlt, 'o')),
-			FormatBullet:         chords(char(P|gfx.ModifierShift, ']'), char(P|gfx.ModifierAlt, 'u')),
-			FormatCodeBlock:      chords(char(P|gfx.ModifierShift, 'k'), char(P|gfx.ModifierAlt, 'c')),
-			FormatMathBlock:      chords(char(P|gfx.ModifierShift, 'm'), char(P|gfx.ModifierAlt, 'b')),
-			FormatTable:          chords(char(P, 't'), char(P|gfx.ModifierAlt|gfx.ModifierShift, 't')),
-			ViewSource:           chords(char(P, '/'), char(P|gfx.ModifierAlt, '1')),
-			SlashOpen:            chords(char(P|gfx.ModifierAlt, '/')),
-			WritingFocus:         chords(named(0, gfx.KeyF8), char(P|gfx.ModifierAlt, 'd')),
-			WritingTypewriter:    chords(named(0, gfx.KeyF9), char(P|gfx.ModifierAlt, 't')),
-			ViewSidebar:          chords(char(P|gfx.ModifierShift, 'l'), char(P|gfx.ModifierShift, 'b')),
-			ViewOutline:          chords(char(P|gfx.ModifierShift, '1'), char(P|gfx.ModifierShift, 'o')),
-			FormatHeadingPromote: chords(char(P, '='), char(P|gfx.ModifierAlt, ']')),
-			FormatHeadingDemote:  chords(char(P, '-'), char(P|gfx.ModifierAlt, '[')),
-			FontIncrease:         chords(char(P|gfx.ModifierShift, '='), char(P, '+')),
-			FontDecrease:         chords(char(P|gfx.ModifierShift, '-')),
-			TableRowBelow:        chords(named(P, gfx.KeyEnter), char(P|gfx.ModifierShift, 'j')),
-			FontReset:            chords(char(P|gfx.ModifierShift, '0'), char(P|gfx.ModifierAlt|gfx.ModifierShift, '0')),
+			FormatInlineCode:     chords(char(P|modShift, '`'), char(P, '`')),
+			FormatStrike:         chords(char(modAlt|modShift, '5'), char(P|modShift, 'x')),
+			FormatQuote:          chords(char(P|modShift, 'q'), char(P|modAlt, 'q')),
+			FormatOrdered:        chords(char(P|modShift, '['), char(P|modAlt, 'o')),
+			FormatBullet:         chords(char(P|modShift, ']'), char(P|modAlt, 'u')),
+			FormatCodeBlock:      chords(char(P|modShift, 'k'), char(P|modAlt, 'c')),
+			FormatMathBlock:      chords(char(P|modShift, 'm'), char(P|modAlt, 'b')),
+			FormatTable:          chords(char(P, 't'), char(P|modAlt|modShift, 't')),
+			ViewSource:           chords(char(P, '/'), char(P|modAlt, '1')),
+			SlashOpen:            chords(char(P|modAlt, '/')),
+			WritingFocus:         chords(named(0, keyF8), char(P|modAlt, 'd')),
+			WritingTypewriter:    chords(named(0, keyF9), char(P|modAlt, 't')),
+			ViewSidebar:          chords(char(P|modShift, 'l'), char(P|modShift, 'b')),
+			ViewOutline:          chords(char(P|modShift, '1'), char(P|modShift, 'o')),
+			FormatHeadingPromote: chords(char(P, '='), char(P|modAlt, ']')),
+			FormatHeadingDemote:  chords(char(P, '-'), char(P|modAlt, '[')),
+			FontIncrease:         chords(char(P|modShift, '='), char(P, '+')),
+			FontDecrease:         chords(char(P|modShift, '-')),
+			TableRowBelow:        chords(named(P, keyEnter), char(P|modShift, 'j')),
+			FontReset:            chords(char(P|modShift, '0'), char(P|modAlt|modShift, '0')),
 		},
 		PlatformDarwin: {
-			FormatInlineCode:     chords(char(P|gfx.ModifierShift, '`'), char(P, '`')),
-			FormatStrike:         chords(char(gfx.ModifierControl|gfx.ModifierShift, '`'), char(P|gfx.ModifierShift, 'x')),
-			FormatImage:          chords(char(P|gfx.ModifierControl, 'i'), char(P|gfx.ModifierShift, 'i')),
-			FormatTable:          chords(char(P|gfx.ModifierAlt, 't'), char(P|gfx.ModifierAlt|gfx.ModifierShift, 't')),
-			ViewSource:           chords(char(P, '/'), char(P|gfx.ModifierAlt, '1')),
-			SlashOpen:            chords(char(P|gfx.ModifierAlt, '/')),
-			WritingFocus:         chords(named(0, gfx.KeyF8), char(P|gfx.ModifierAlt, 'd')),
-			WritingTypewriter:    chords(named(0, gfx.KeyF9)),
-			ViewSidebar:          chords(char(P|gfx.ModifierShift, 'l'), char(P|gfx.ModifierShift, 'b')),
-			ViewOutline:          chords(char(P|gfx.ModifierControl, '1')),
-			PaletteFiles:         chords(char(P|gfx.ModifierShift, 'o'), char(P, 'p')),
-			FormatHeadingPromote: chords(char(P, '='), char(P|gfx.ModifierAlt, ']')),
-			FormatHeadingDemote:  chords(char(P, '-'), char(P|gfx.ModifierAlt, '[')),
-			FontIncrease:         chords(char(P|gfx.ModifierShift, '='), char(P, '+')),
-			FontDecrease:         chords(char(P|gfx.ModifierShift, '-')),
-			TableRowBelow:        chords(named(P, gfx.KeyEnter), char(P|gfx.ModifierShift, 'j')),
+			FormatInlineCode:     chords(char(P|modShift, '`'), char(P, '`')),
+			FormatStrike:         chords(char(modControl|modShift, '`'), char(P|modShift, 'x')),
+			FormatImage:          chords(char(P|modControl, 'i'), char(P|modShift, 'i')),
+			FormatTable:          chords(char(P|modAlt, 't'), char(P|modAlt|modShift, 't')),
+			ViewSource:           chords(char(P, '/'), char(P|modAlt, '1')),
+			SlashOpen:            chords(char(P|modAlt, '/')),
+			WritingFocus:         chords(named(0, keyF8), char(P|modAlt, 'd')),
+			WritingTypewriter:    chords(named(0, keyF9)),
+			ViewSidebar:          chords(char(P|modShift, 'l'), char(P|modShift, 'b')),
+			ViewOutline:          chords(char(P|modControl, '1')),
+			PaletteFiles:         chords(char(P|modShift, 'o'), char(P, 'p')),
+			FormatHeadingPromote: chords(char(P, '='), char(P|modAlt, ']')),
+			FormatHeadingDemote:  chords(char(P, '-'), char(P|modAlt, '[')),
+			FontIncrease:         chords(char(P|modShift, '='), char(P, '+')),
+			FontDecrease:         chords(char(P|modShift, '-')),
+			TableRowBelow:        chords(named(P, keyEnter), char(P|modShift, 'j')),
 		},
 	},
 	StyleVSCode: {
 		PlatformOther: {
-			PaletteCommands:  chords(char(P|gfx.ModifierShift, 'p'), named(0, gfx.KeyF1)),
-			TabNext:          chords(named(P, gfx.KeyPageDown), char(P|gfx.ModifierShift, ']'), named(gfx.ModifierControl, gfx.KeyTab)),
-			TabPrevious:      chords(named(P, gfx.KeyPageUp), char(P|gfx.ModifierShift, '['), named(gfx.ModifierControl|gfx.ModifierShift, gfx.KeyTab)),
-			FormatStrike:     chords(char(gfx.ModifierAlt, 's'), char(P|gfx.ModifierShift, 'x')),
-			FormatTaskToggle: chords(char(gfx.ModifierAlt, 'c'), char(P|gfx.ModifierShift, 't')),
+			PaletteCommands:  chords(char(P|modShift, 'p'), named(0, keyF1)),
+			TabNext:          chords(named(P, keyPageDown), char(P|modShift, ']'), named(modControl, keyTab)),
+			TabPrevious:      chords(named(P, keyPageUp), char(P|modShift, '['), named(modControl|modShift, keyTab)),
+			FormatStrike:     chords(char(modAlt, 's'), char(P|modShift, 'x')),
+			FormatTaskToggle: chords(char(modAlt, 'c'), char(P|modShift, 't')),
 		},
 		PlatformDarwin: {
-			PaletteCommands: chords(char(P|gfx.ModifierShift, 'p'), named(0, gfx.KeyF1)),
+			PaletteCommands: chords(char(P|modShift, 'p'), named(0, keyF1)),
 		},
 	},
 }
@@ -127,10 +126,10 @@ type sharedChord struct {
 }
 
 var sharedChords = []sharedChord{
-	{chord: named(0, gfx.KeyTab), actions: []Action{SourceIndentSelection, ListIndent, TableCellNext, CodeIndent, HTMLTableCellNext}},
-	{chord: named(gfx.ModifierShift, gfx.KeyTab), actions: []Action{SourceOutdent, ListOutdent, TableCellPrevious, CodeOutdent, HTMLTableCellPrevious}},
-	{chord: char(P|gfx.ModifierShift, 'h'), actions: []Action{FormatHighlight, TableColumnLeft}},
-	{chord: named(P, gfx.KeyEnter), actions: []Action{TableRowBelow, CodeExit}, only: StyleTypora},
+	{chord: named(0, keyTab), actions: []Action{SourceIndentSelection, ListIndent, TableCellNext, CodeIndent, HTMLTableCellNext}},
+	{chord: named(modShift, keyTab), actions: []Action{SourceOutdent, ListOutdent, TableCellPrevious, CodeOutdent, HTMLTableCellPrevious}},
+	{chord: char(P|modShift, 'h'), actions: []Action{FormatHighlight, TableColumnLeft}},
+	{chord: named(P, keyEnter), actions: []Action{TableRowBelow, CodeExit}, only: StyleTypora},
 }
 
 func containsAction(actions []Action, action Action) bool {

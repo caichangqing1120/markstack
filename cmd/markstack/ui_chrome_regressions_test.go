@@ -481,7 +481,7 @@ func TestNativeMenuKeyRefreshAndDetachedWindowRouting(t *testing.T) {
 	primary, _ := testDriver(t)
 	t.Cleanup(primary.shutdownBackground)
 	primary.preferences.Language = "system"
-	primary.systemEnglish = true
+	primary.chrome.locale.SetSystemEnglish(true)
 	settingsPath := filepath.Join(t.TempDir(), "private", "settings.json")
 	primary.settingsStore = &session.PreferencesStore{Path: settingsPath}
 	recentPath := filepath.Join(t.TempDir(), "private", "recent.json")

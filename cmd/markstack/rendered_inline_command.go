@@ -1,8 +1,9 @@
 package main
 
 import (
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/text"
+	"markstack/cmd/markstack/editoradapter"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
@@ -60,7 +61,7 @@ func (state *model) renderedInlineSelection(wholeWhenCollapsed bool) (editing.Se
 	if state.selection.active && state.selection.documentID == current.ID && state.selection.source == current.Text() && state.selection.tableText == nil && state.selection.sourceSelection.Card < 0 {
 		return state.selection.sourceSelection, state.selection.sourceSelection.Validate(current.Text()) == nil
 	}
-	sel, ok := state.markdownCommandSelection(app.TextEvent{})
+	sel, ok := state.markdownCommandSelection(vivaapp.TextEvent{})
 	if ok && wholeWhenCollapsed && sel.Anchor == sel.Head && !state.rich.virtual {
 		sel = editing.TextSelection(state.rich.block.Start, state.rich.block.End)
 	}
@@ -71,7 +72,7 @@ func (state *model) commitRenderedInline(sel editing.Selection, r command.Result
 	// Whole-block formatting is a command range, not a new user selection.
 	// Keep a collapsed caret collapsed and preserve its visible-text position.
 	if !state.selection.active && state.rich.active && state.rich.input != nil {
-		if actual, ok := state.markdownCommandSelection(app.TextEvent{}); ok && actual.Anchor == actual.Head {
+		if actual, ok := state.markdownCommandSelection(vivaapp.TextEvent{}); ok && actual.Anchor == actual.Head {
 			if r.Err == nil && len(r.Patches) > 0 {
 				before := markdownedit.NewLocator([]byte(state.rich.source))
 				i := before.BlockAt(state.rich.block.Start)
@@ -117,7 +118,7 @@ func (state *model) runRenderedInline(cmd formatCommand) bool {
 		context := state.formatContext()
 		state.openLinkEditor()
 		state.sourceLink = sourceLinkSelection{document: context.document, source: context.source, selection: runeSelection([]byte(context.source), sel), context: &context}
-		if value, err := app.ClipboardText(); err == nil {
+		if value, err := vivaapp.ClipboardText(); err == nil {
 			destination := strings.TrimSpace(value)
 			lower := strings.ToLower(destination)
 			if (strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")) && markdownedit.SafeLinkURL(destination) {
@@ -144,7 +145,7 @@ func runSourceInlineCommand(state *model, cmd formatCommand) bool {
 	if !supported && cmd != cmdClear {
 		return false
 	}
-	native := directedCodeSelection(current.Editor)
+	native := directedCodeSelection(editoradapter.Native(current.Editor))
 	if native.Start == native.End {
 		return false
 	}

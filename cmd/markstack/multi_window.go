@@ -8,8 +8,8 @@ import (
 	"os/exec"
 	"sync"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/session"
 )
@@ -24,7 +24,7 @@ var defaultWindowProcessLauncher = func(exe string, args []string) error {
 
 type detachedWindowEntry struct {
 	state  *model
-	window *app.Window
+	window *vivaapp.Window
 }
 
 type nativeMenuWindowGroup struct {
@@ -258,11 +258,10 @@ func recordNativeMenuSync(state *model, key nativeMenuKey, force bool) bool {
 
 func newDetachedWindowModel(state *model) *model {
 	child := newModel()
-	child.wheel.enabled = state.wheel.enabled
+	child.viewport.Enabled = state.viewport.Enabled
 	child.runtime.isDetachedWindow = true
 	child.persistence.recovery.SetBasePath(state.persistence.recovery.BasePath())
-	child.systemEnglish = state.systemEnglish
-	child.systemLocale = state.systemLocale
+	child.chrome.locale = state.chrome.locale
 	child.dark = state.dark
 	child.preferences = state.preferences
 	child.session.NewDocumentNewline = state.preferences.NewlineForNewFiles()
@@ -418,7 +417,7 @@ func attachDetachedWindow(state, child *model, title string) error {
 	state.runtime.uiHandleMu.Lock()
 	application := state.runtime.appHandle
 	state.runtime.uiHandleMu.Unlock()
-	var window *app.Window
+	var window *vivaapp.Window
 	if application != nil {
 		child.runtime.uiHandleMu.Lock()
 		child.runtime.appHandle = application

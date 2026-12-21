@@ -12,6 +12,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"markstack/internal/aiclient"
+	"markstack/internal/aicontext"
 	"markstack/internal/editproposal"
 )
 
@@ -146,7 +147,7 @@ func TestAIOutlineAndActiveSectionContextInjectedWithDelimiters(t *testing.T) {
 		"Later content.",
 	}, "\n")
 	cursor := strings.Index(doc, "Focused paragraph")
-	ctxText := buildAIDocumentContext(doc, cursor)
+	ctxText := aicontext.BuildDocumentContext(doc, cursor)
 	if !strings.Contains(ctxText, "# Chapter 1") || !strings.Contains(ctxText, "Sub 2.1") {
 		t.Fatalf("missing outline headings in %q", ctxText)
 	}

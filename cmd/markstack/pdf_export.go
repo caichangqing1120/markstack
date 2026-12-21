@@ -6,10 +6,11 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/vivaui/viva/app"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/exporthtml"
 	"markstack/internal/exportpdf"
+	"markstack/internal/exporttemplate"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -22,10 +23,10 @@ type pdfExportSnapshot struct {
 }
 
 func (state *model) exportActivePDF() {
-	state.exportPDFWithPicker(app.SaveFile)
+	state.exportPDFWithPicker(vivaapp.SaveFile)
 }
 
-func (state *model) exportPDFWithPicker(pick func(app.SaveFileOptions) (string, error)) {
+func (state *model) exportPDFWithPicker(pick func(vivaapp.SaveFileOptions) (string, error)) {
 	runDocumentExport(state, pick, documentExportSpec{
 		allowRichHTML:  true,
 		expandBibTeX:   true,
@@ -65,7 +66,7 @@ func (state *model) exportPDFWithPicker(pick func(app.SaveFileOptions) (string, 
 				snap.fontEnvPath,
 			)
 			options.Theme = cloneThemeSnapshot(snap.theme)
-			options.Template, err = loadPDFTemplate(snap.template)
+			options.Template, err = exporttemplate.LoadPDFTemplate(snap.template)
 			if err != nil {
 				return nil, "", err
 			}

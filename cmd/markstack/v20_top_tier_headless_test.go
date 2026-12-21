@@ -22,6 +22,7 @@ import (
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/cmd/markstack/editoradapter"
 	"markstack/internal/aiclient"
 	"markstack/internal/editproposal"
 	"markstack/internal/markdownedit"
@@ -398,18 +399,18 @@ func TestV20TopTierFiveBattlesHeadlessSuite(t *testing.T) {
 	// =========================================================================
 	// 3A. Spring motion convergence
 	var testCanvas gfx.Canvas
-	v1 := state.motion.step(&testCanvas, "v20-thumb", 100, 140*time.Millisecond)
+	v1 := state.viewport.Motion.Step(time.Now(), testCanvas.ReduceMotion(), testCanvas.RequestFrame, "v20-thumb", 100, 140*time.Millisecond)
 	if v1 != 100 {
 		t.Fatalf("initial spring step should seed exact target 100, got %v", v1)
 	}
-	_ = state.motion.step(&testCanvas, "v20-thumb", 240, 600*time.Millisecond) // start transition 100 -> 240
+	_ = state.viewport.Motion.Step(time.Now(), testCanvas.ReduceMotion(), testCanvas.RequestFrame, "v20-thumb", 240, 600*time.Millisecond) // start transition 100 -> 240
 	time.Sleep(25 * time.Millisecond)
-	v2 := state.motion.step(&testCanvas, "v20-thumb", 240, 600*time.Millisecond)
+	v2 := state.viewport.Motion.Step(time.Now(), testCanvas.ReduceMotion(), testCanvas.RequestFrame, "v20-thumb", 240, 600*time.Millisecond)
 	if v2 <= 100 || v2 >= 240 {
 		t.Fatalf("expected smooth intermediate spring interpolation, got %v", v2)
 	}
 	time.Sleep(620 * time.Millisecond)
-	vFinal := state.motion.step(&testCanvas, "v20-thumb", 240, 600*time.Millisecond)
+	vFinal := state.viewport.Motion.Step(time.Now(), testCanvas.ReduceMotion(), testCanvas.RequestFrame, "v20-thumb", 240, 600*time.Millisecond)
 	if vFinal != 240 {
 		t.Fatalf("spring must settle cleanly to 240, got %v", vFinal)
 	}
@@ -633,7 +634,7 @@ func TestV20TopTierFiveBattlesHeadlessSuite(t *testing.T) {
 	// 4C. Opt-In Inline AI Ghost Text Completion (`Cmd/Ctrl+Right` word accept + `Tab` full accept)
 	state.cmdReg().setViewMode(editMode)
 	state.cmdReg().changeFormatPreference(func(next *session.Preferences) { next.AIGhostText = true })
-	setEditorAllText(curAIDoc.Editor, "墨栈内置三端一致的")
+	setEditorAllText(editoradapter.Native(curAIDoc.Editor), "墨栈内置三端一致的")
 	curAIDoc.Editor.MoveTo(curAIDoc.Editor.RuneCount(), false)
 	if !state.aiCtrl().requestAIGhostCompletion() {
 		t.Fatal("expected requestAIGhostCompletion to start")
@@ -784,7 +785,7 @@ func TestLinuxCrossPlatformTopbarAndWordGhostAccept(t *testing.T) {
 	state.ai.config = aiclient.Config{Provider: "openai", BaseURL: "http://127.0.0.1:9", Model: "gpt-mock", APIKey: "sk-test"}
 	state.preferences.AIGhostText = true
 	doc := state.session.Current()
-	setEditorAllText(doc.Editor, "Prefix ")
+	setEditorAllText(editoradapter.Native(doc.Editor), "Prefix ")
 	doc.Editor.MoveTo(doc.Editor.RuneCount(), false)
 	state.ai.ghost.docID = doc.ID
 	state.ai.ghost.generation = state.documentGeneration(doc)

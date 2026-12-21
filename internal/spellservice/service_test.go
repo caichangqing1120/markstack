@@ -214,9 +214,9 @@ func TestH51_MemoryOwnershipNoPinning8MiBAndCompactResultCopy(t *testing.T) {
 			// Return 1,000 misspellings (exceeding MaxMisspellingsPerEntry=256)
 			// including both matching sub-slices and an independent word aliasing bigDoc.
 			out := make([]spell.Misspelling, 1000)
-			out[0] = spell.Misspelling{Start: 0, End: 3, Word: sub[0:3]}        // matches text[0:3]
-			out[1] = spell.Misspelling{Start: 4, End: 11, Word: sub[4:11]}      // matches text[4:11]
-			out[2] = spell.Misspelling{Start: 0, End: 3, Word: extWordFromBig}  // mismatches span -> must strings.Clone!
+			out[0] = spell.Misspelling{Start: 0, End: 3, Word: sub[0:3]}       // matches text[0:3]
+			out[1] = spell.Misspelling{Start: 4, End: 11, Word: sub[4:11]}     // matches text[4:11]
+			out[2] = spell.Misspelling{Start: 0, End: 3, Word: extWordFromBig} // mismatches span -> must strings.Clone!
 			for i := 3; i < len(out); i++ {
 				out[i] = spell.Misspelling{Start: 12, End: 20, Word: sub[12:20]}
 			}

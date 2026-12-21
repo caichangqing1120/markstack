@@ -42,7 +42,7 @@ func TestExperienceMetadataSummaryAndRestore(t *testing.T) {
 		}
 		clickID(t, d, find("显示文档属性", "Show document properties"))
 		if s.preview.blocks[0].height < 25 || s.preview.blocks[0].height > 42 {
-			t.Fatalf("summary not restored: mode=%d height=%f setting=%d", s.mode, s.preview.blocks[0].height, s.cards.metadata[s.session.Current().ID])
+			t.Fatalf("summary not restored: mode=%s height=%f setting=%d", s.mode, s.preview.blocks[0].height, s.cards.metadata[s.session.Current().ID])
 		}
 		if s.session.Current().Text() != src {
 			t.Fatal("changed document on visibility switch")

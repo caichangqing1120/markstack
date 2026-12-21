@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/keymap"
 )
 
@@ -30,9 +29,9 @@ func TestH50DefaultSearchBindingsAndPresets(t *testing.T) {
 	for _, sample := range platforms {
 		onPlatform(t, sample.platform)
 		wantDoc := resolved(t, sample.platform, char(P, 'f'))
-		wantFile := resolved(t, sample.platform, char(P|gfx.ModifierAlt, 'f'))
-		wantWorkspace := resolved(t, sample.platform, char(P|gfx.ModifierShift, 'f'))
-		wantOutline := resolved(t, sample.platform, char(P|gfx.ModifierShift, 'o'))
+		wantFile := resolved(t, sample.platform, char(P|modAlt, 'f'))
+		wantWorkspace := resolved(t, sample.platform, char(P|modShift, 'f'))
+		wantOutline := resolved(t, sample.platform, char(P|modShift, 'o'))
 		wantPaletteFiles := resolved(t, sample.platform, char(P, 'p'))
 
 		for _, style := range Styles() {
@@ -88,8 +87,8 @@ func TestH50MigrateV4ToV5Scenarios(t *testing.T) {
 		t.Run(sample.name, func(t *testing.T) {
 			onPlatform(t, sample.platform)
 			pf := resolved(t, sample.platform, char(P, 'f'))
-			pAltF := resolved(t, sample.platform, char(P|gfx.ModifierAlt, 'f'))
-			pAltK := resolved(t, sample.platform, char(P|gfx.ModifierAlt, 'k'))
+			pAltF := resolved(t, sample.platform, char(P|modAlt, 'f'))
+			pAltK := resolved(t, sample.platform, char(P|modAlt, 'k'))
 
 			t.Run("S1_empty_and_unrelated", func(t *testing.T) {
 				for _, raw := range []string{`{}`, `{"format.bold":"primary+alt+k"}`} {

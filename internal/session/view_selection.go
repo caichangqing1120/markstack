@@ -5,7 +5,6 @@ import (
 	"hash/maphash"
 	"reflect"
 
-	"github.com/vivaui/viva/text"
 	"markstack/internal/editing"
 )
 
@@ -22,9 +21,9 @@ type viewSelectionEntry struct {
 // source/history. A document owns its own (documentID, history boundary) ring.
 // No entry retains source strings, ASTs or text replacement payloads.
 type viewSelectionJournal struct {
-	editor           *text.Editor
-	cursor           text.HistoryCursor
-	hashCursor       text.HistoryCursor
+	editor           Editor
+	cursor           HistoryCursor
+	hashCursor       HistoryCursor
 	sourceHash       [32]byte
 	revision         int
 	entries          []viewSelectionEntry
@@ -46,7 +45,7 @@ func (document *Document) syncViewHistory() bool {
 	if j.editor != document.Editor {
 		document.initViewHistory()
 	}
-	if j.cursor == (text.HistoryCursor{}) {
+	if j.cursor == (HistoryCursor{}) {
 		return false
 	}
 	frames, cursor, ok := document.Editor.HistorySince(j.cursor)
@@ -57,7 +56,7 @@ func (document *Document) syncViewHistory() bool {
 		// A fresh generation (ClearHistory) can bootstrap again and clears it.
 		if cursor, _, fresh := document.Editor.TrackHistory(); fresh && cursor != j.cursor {
 			document.initViewHistory()
-			return document.viewHistory.cursor != (text.HistoryCursor{})
+			return document.viewHistory.cursor != (HistoryCursor{})
 		}
 		return false
 	}
@@ -65,7 +64,7 @@ func (document *Document) syncViewHistory() bool {
 	for _, frame := range frames {
 		for _, step := range frame.Steps {
 			switch step.Operation {
-			case text.HistoryForward:
+			case HistoryForward:
 				j.revision = step.Context.Current
 				kept := j.entries[:0]
 				for _, entry := range j.entries {
@@ -74,11 +73,11 @@ func (document *Document) syncViewHistory() bool {
 					}
 				}
 				j.entries = kept
-			case text.HistoryUndo:
+			case HistoryUndo:
 				j.revision = step.Context.Current - 1
-			case text.HistoryRedo:
+			case HistoryRedo:
 				j.revision = step.Context.Current + 1
-			case text.HistorySave:
+			case HistorySave:
 				j.revision = step.Context.Current
 			}
 		}
@@ -119,7 +118,7 @@ func viewSourceHash(value string) [32]byte {
 func (document *Document) currentViewHash(tracked bool) [32]byte {
 	j := &document.viewHistory
 	if !tracked || document.Composing() {
-		j.hashCursor = text.HistoryCursor{}
+		j.hashCursor = HistoryCursor{}
 		return viewSourceHash(document.Text())
 	}
 	if j.hashCursor != j.cursor {
@@ -160,7 +159,7 @@ func (document *Document) ViewSelection() (editing.Selection, bool) {
 	return editing.Selection{}, false
 }
 
-func (document *Document) rememberNativeSelection(selection text.Range, before ...bool) {
+func (document *Document) rememberNativeSelection(selection Range, before ...bool) {
 	s := editing.TextSelection(document.Editor.ByteOffset(selection.Start), document.Editor.ByteOffset(selection.End))
 	tracked := document.syncViewHistory()
 	hash := document.currentViewHash(tracked)
@@ -197,7 +196,7 @@ type ViewTarget struct {
 	nativeSelection      editing.Selection
 	Selection            editing.Selection
 	Index, Cell          int
-	InputSelection       text.Range
+	InputSelection       Range
 	Virtual              *VirtualSelection
 	Reveal, ContinueLink bool
 	CrossBlock           bool

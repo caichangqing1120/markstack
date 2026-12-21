@@ -116,7 +116,7 @@ func (ctrl aiController) refineAIProposal(id, instruction string) bool {
 	ctrl.state.ai.replay[id] = params
 	cfg := ctrl.state.ai.config
 	req := ctrl.aiProposalRequest(params, updated, committed)
-	return ctrl.dispatchAIProposalStream(updated, params, cfg, ctrl.state.mcp.clientManager, review, stream, cancel, req, isMermaidAIRequest(params, updated.OriginalText), 0)
+	return ctrl.dispatchAIProposalStream(updated, params, cfg, ctrl.state.mcp.runtime.ClientManager, review, stream, cancel, req, isMermaidAIRequest(params, updated.OriginalText), 0)
 }
 
 func (ctrl aiController) restoreRefineParent(id string, review *proposalReview) bool {

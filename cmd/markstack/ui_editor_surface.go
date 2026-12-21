@@ -14,9 +14,9 @@ import (
 )
 
 func (state *model) paintDocument(canvas *gfx.Canvas, theme ui.Theme, palette colors, bounds ui.Rect) {
-	if !state.readingSelection.Empty() && !state.readingSelectionValid() {
-		state.readingSelection.Clear()
-		state.readingDragging = false
+	if !state.reading.Selection.Empty() && !readingSelectionValid(&state.reading, state.mode, state.session.Current()) {
+		state.reading.Selection.Clear()
+		state.reading.Dragging = false
 	}
 	state.sourceRect, state.previewRect = ui.Rect{}, ui.Rect{}
 	state.previewLinkHits = state.previewLinkHits[:0]
@@ -55,7 +55,7 @@ func (state *model) paintDocument(canvas *gfx.Canvas, theme ui.Theme, palette co
 	}
 	if state.find.open && (state.mode == renderedMode || state.mode == readMode) {
 		inset := float32(60)
-		if documentReplaceAvailable(state) {
+		if documentReplaceAvailable(state.mode, state.session.Current()) {
 			inset = 96
 		}
 		bounds.Y += inset
@@ -239,7 +239,7 @@ func (state *model) paintSource(canvas *gfx.Canvas, theme ui.Theme, palette colo
 	}
 	if view := state.navHistory.views[current]; view != nil && view.restoreScroll {
 		view.restoreScroll = false
-		if state.pendingSourceAnchor < 0 && snapshot.SelectionStart == snapshot.SelectionEnd && snapshot.Caret == view.position.Offset {
+		if state.viewport.PendingSourceAnchor < 0 && snapshot.SelectionStart == snapshot.SelectionEnd && snapshot.Caret == view.position.Offset {
 			state.source.SetScrollY(view.position.SourceScroll)
 			canvas.RequestFrame()
 		}
@@ -278,7 +278,22 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	state.preview.perf.frameSeq++
 	syncRemoteImageResults(state)
 	state.previewRect = bounds
-	state.stepPreviewGlide(canvas)
+	current := state.session.Current()
+	docID := 0
+	blocked := true
+	if current != nil {
+		docID = current.ID
+		blocked = state.viewport.PendingAnchor >= 0 || state.anchor.Active || state.historyReveal
+	}
+	glideMinimum, glideMaximum := state.previewLimits(state.previewRect)
+	if result := state.viewport.Step(canvas.Now(), canvas.HasClock(), canvas.ReduceMotion(), docID, state.mode, state.previewScroll, glideMinimum, glideMaximum, blocked); result.Apply {
+		state.previewScroll = result.Scroll
+		if result.RequestFrame {
+			canvas.RequestFrame()
+		}
+	} else if result.RequestFrame {
+		canvas.RequestFrame()
+	}
 	// The document has native viewport input routing. Auxiliary hover/reference/
 	// presentation previews keep their existing full-scene fit.
 	state.preview.technicalInteractive = true
@@ -286,7 +301,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	state.preview.appearance = appearance
 	palette = appearance.palette
 	canvas.Fill(bounds, palette.background)
-	current := state.session.Current()
+	current = state.session.Current()
 	source := current.Text()
 	state.preview.embeds = nil
 	if (state.mode == readMode || state.mode == splitMode) && current.Kind == workspace.MarkdownKind && state.session.Root != "" && strings.Contains(source, "![[") {
@@ -576,7 +591,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	markdownLook.Text = palette.ink
 	markdownLook.Muted = palette.muted
 	markdownLook.Link = appearance.link
-	if state.mode == renderedMode && state.selection.active || state.mode == readMode && !state.readingSelection.Empty() {
+	if state.mode == renderedMode && state.selection.active || state.mode == readMode && !state.reading.Selection.Empty() {
 		markdownLook.Selection = palette.accent
 		markdownLook.Selection.Alpha = 0.25
 	}
@@ -595,7 +610,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 			if top >= bounds.Y+bounds.Height {
 				break
 			}
-			if state.readingVisibleLength(index) == 0 || top+block.height < bounds.Y {
+			if state.preview.readingVisibleLength(index) == 0 || top+block.height < bounds.Y {
 				continue
 			}
 			label := renderedPlain(&state.parsed, index)
@@ -651,7 +666,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		state.preview.PaintExceptTableCell(canvas, paint, state.table.renderedIndex, state.table.row*columns+state.table.column)
 	} else if state.mode == renderedMode && state.selection.active {
 		state.preview.PaintSelectionRange(canvas, paint, &state.selection)
-	} else if state.mode == readMode && !state.readingSelection.Empty() {
+	} else if state.mode == readMode && !state.reading.Selection.Empty() {
 		selection := state.readingHighlight()
 		state.preview.PaintSelectionRange(canvas, paint, &selection)
 	} else {

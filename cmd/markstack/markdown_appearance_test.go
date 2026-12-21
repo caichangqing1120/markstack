@@ -98,7 +98,7 @@ func TestMarkdownReferenceAppearanceKeepsChromeAndEditorsSeparate(test *testing.
 	for _, dark := range []bool{false, true} {
 		for _, width := range []int{740, 1200} {
 			for _, mode := range []viewMode{readMode, renderedMode, splitMode} {
-				test.Run(fmt.Sprintf("dark-%v/width-%d/mode-%d", dark, width, mode), func(context *testing.T) {
+				test.Run(fmt.Sprintf("dark-%v/width-%d/mode-%s", dark, width, mode), func(context *testing.T) {
 					filename := filepath.Join(context.TempDir(), "appearance.md")
 					if err := os.WriteFile(filename, original, 0600); err != nil {
 						context.Fatal(err)
@@ -258,7 +258,7 @@ func TestReadingThemeAppearanceContrast(t *testing.T) {
 
 func TestStandardDarkLinksMatchUIAccentAndContrastWithPaper(t *testing.T) {
 	for _, mode := range []viewMode{readMode, renderedMode, splitMode} {
-		t.Run(fmt.Sprintf("mode-%d", mode), func(t *testing.T) {
+		t.Run(fmt.Sprintf("mode-%s", mode), func(t *testing.T) {
 			state := newModel()
 			state.mode, state.dark, state.preferences.ReadingTheme = mode, true, "standard"
 			_, chrome := state.look()
@@ -291,7 +291,7 @@ func appearanceContrast(front, back ui.Color) float64 {
 func TestMarkdownSoftAppearanceStaysReadingOnly(test *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, mode := range []viewMode{readMode, renderedMode} {
-			test.Run(fmt.Sprintf("dark-%v/mode-%d", dark, mode), func(context *testing.T) {
+			test.Run(fmt.Sprintf("dark-%v/mode-%s", dark, mode), func(context *testing.T) {
 				state, driver := testDriver(context)
 				state.dark, state.mode = dark, mode
 				state.preferences.ReadingTheme = "soft"

@@ -1,12 +1,12 @@
 package main
 
 import (
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
@@ -50,7 +50,7 @@ type tableEditor struct {
 	block         markdownedit.Block
 	cell          markdownedit.Cell
 	input         *text.Editor
-	textInput     app.TextInput
+	textInput     vivaapp.TextInput
 	columns       []float32
 	layoutWidth   float32
 	equalColumns  bool
@@ -565,7 +565,7 @@ func onTableControlKey(state *model, event gfx.KeyEvent) gfx.EventResult {
 	if event.Target == tableRowGripID || event.Target == tableColumnGripID {
 		return onTableGripKey(state, event)
 	}
-	if event.Target == tableInputID && state.preferences.Shortcuts.Matches(keybindings.TableMore, event) {
+	if event.Target == tableInputID && state.preferences.Shortcuts.Matches(keybindings.TableMore, keybindingsEvent(event)) {
 		if state.table.moreOpen {
 			return gfx.EventResult{Handled: true, Focus: tableActions.At(int(markdownedit.RowAbove))}
 		}

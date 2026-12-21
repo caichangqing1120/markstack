@@ -8,10 +8,11 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/vivaui/viva/app"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/aiclient"
 	"markstack/internal/imagehost"
+	"markstack/internal/mcpbridge"
 	"markstack/internal/syncbackup"
 	"markstack/internal/workspace"
 )
@@ -53,7 +54,7 @@ type startupAsyncCoord struct {
 }
 
 type desktopWindowState struct {
-	window             *app.Window
+	window             *vivaapp.Window
 	identity           WindowDocumentIdentity
 	hasIdentity        bool
 	deferWorkspaceScan bool
@@ -229,7 +230,7 @@ func (d *desktopWindowState) applyLoadedCredentials(state *model) {
 		state.ai.config = res.aiCfg
 		state.ai.loadErr = res.aiErr
 		state.mcpCoord().syncResources()
-		syncWorkspaceEmbeddingProvider(state.ai.config)
+		mcpbridge.SyncWorkspaceEmbeddingProvider(state.ai.config)
 		if autoMCP {
 			state.mcpCoord().startConfiguredServer()
 		}
@@ -292,11 +293,11 @@ func currentWindowDocumentIdentity(state *model) WindowDocumentIdentity {
 	return identity
 }
 
-func syncWindowDocumentIdentity(window *app.Window, identity WindowDocumentIdentity) error {
+func syncWindowDocumentIdentity(window *vivaapp.Window, identity WindowDocumentIdentity) error {
 	if err := window.SetTitle(identity.Title); err != nil {
 		return err
 	}
-	return window.SetDocumentIdentity(app.DocumentIdentity{Path: identity.Path, Edited: identity.Edited})
+	return window.SetDocumentIdentity(vivaapp.DocumentIdentity{Path: identity.Path, Edited: identity.Edited})
 }
 
 func syncNativeWindowIdentity(state *model) {
@@ -308,14 +309,14 @@ func syncNativeWindowIdentity(state *model) {
 	if desktop.hasIdentity && desktop.identity == identity {
 		return
 	}
-	if err := syncWindowDocumentIdentity(desktop.window, identity); err != nil && !errors.Is(err, app.ErrUnsupported) {
+	if err := syncWindowDocumentIdentity(desktop.window, identity); err != nil && !errors.Is(err, vivaapp.ErrUnsupported) {
 		state.message = err.Error()
 		return
 	}
 	desktop.identity, desktop.hasIdentity = identity, true
 }
 
-func bindNativeWindow(state *model, window *app.Window) {
+func bindNativeWindow(state *model, window *vivaapp.Window) {
 	state.runtime.desktop.window = window
 	syncNativeWindowIdentity(state)
 	var paths []string
@@ -334,7 +335,7 @@ func (state *model) recordOSRecentDocuments(paths []string) {
 		return
 	}
 	for _, path := range paths {
-		if err := app.AddRecentDocument(path); err != nil && !errors.Is(err, app.ErrUnsupported) {
+		if err := vivaapp.AddRecentDocument(path); err != nil && !errors.Is(err, vivaapp.ErrUnsupported) {
 			state.message = err.Error()
 		}
 	}
@@ -355,12 +356,12 @@ func syncDesktopActions(state *model) {
 	item := state.cmdReg().nativeItem(cmdIDFileNewWindow)
 	var err error
 	if runtime.GOOS == "darwin" {
-		err = state.runtime.appHandle.SetDockMenu([]app.MenuBarItem{item})
+		err = state.runtime.appHandle.SetDockMenu([]vivaapp.MenuBarItem{item})
 	} else {
-		err = state.runtime.appHandle.SetJumpList(app.JumpList{Recent: true, Tasks: []app.JumpListTask{{Title: item.Title, Arguments: []string{"--new-window"}}}})
+		err = state.runtime.appHandle.SetJumpList(vivaapp.JumpList{Recent: true, Tasks: []vivaapp.JumpListTask{{Title: item.Title, Arguments: []string{"--new-window"}}}})
 	}
 	if err != nil {
-		if !errors.Is(err, app.ErrUnsupported) {
+		if !errors.Is(err, vivaapp.ErrUnsupported) {
 			state.message = err.Error()
 		}
 		return

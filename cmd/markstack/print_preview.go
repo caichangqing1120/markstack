@@ -8,14 +8,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vivaui/viva/app"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/exportpdf"
+	"markstack/internal/exporttemplate"
 	"markstack/internal/workspace"
 )
 
 const printPreviewPrefix = "markstack-print-"
 
-func startPrintPreview(state *model) { printPreviewWithOpener(state, app.OpenPath) }
+func startPrintPreview(state *model) { printPreviewWithOpener(state, vivaapp.OpenPath) }
 
 func printPreviewWithOpener(state *model, opener func(string) error) {
 	current := state.session.Current()
@@ -47,7 +48,7 @@ func printPreviewWithOpener(state *model, opener func(string) error) {
 	options, _ := buildPDFExportOptions(state.preferences, current.Title, !state.preferences.HidePDFTOC, state.preferences.PDFHeader, state.preferences.PDFFooter, state.preferences.PDFPreset)
 	// Printing always uses publication paper and fonts, independently of screen appearance.
 	options.Theme = nil
-	options.Template, err = loadPDFTemplate(state.preferences.ExportTemplates.Set("pdf").Current())
+	options.Template, err = exporttemplate.LoadPDFTemplate(state.preferences.ExportTemplates.Set("pdf").Current())
 	if err != nil {
 		showFeedback(state, feedbackError, err.Error(), err.Error())
 		return

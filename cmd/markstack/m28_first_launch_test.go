@@ -8,13 +8,14 @@ import (
 	"strings"
 	"testing"
 
+	"markstack/internal/onboarding"
 	"markstack/internal/session"
 )
 
 func TestHeadlessM28FirstLaunchDefaultsAndStarterWorkspace(t *testing.T) {
 	// 1. Verify calm first-launch defaults (zero telemetry, Labs all OFF).
 	var prefs session.Preferences
-	applyFirstLaunchDefaults(&prefs)
+	onboarding.ApplyFirstLaunchDefaults(&prefs)
 	if !prefs.AutoSave || !prefs.CJKVisualSpacing || !prefs.HideFormatBar {
 		t.Fatalf("unexpected defaults: %+v", prefs)
 	}
@@ -36,7 +37,7 @@ func TestHeadlessM28FirstLaunchDefaultsAndStarterWorkspace(t *testing.T) {
 		t.Fatal(err)
 	}
 	firstPrefs := state.preferences
-	applyFirstLaunchDefaults(&firstPrefs)
+	onboarding.ApplyFirstLaunchDefaults(&firstPrefs)
 	if err := state.applyPreferences(firstPrefs); err != nil {
 		t.Fatalf("applyPreferences on first launch: %v", err)
 	}

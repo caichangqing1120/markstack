@@ -63,7 +63,7 @@ func TestTableMoreShortcutCanBeCapturedInSettingsAndRespectsIME(t *testing.T) {
 		t.Fatal(err)
 	}
 	clickShortcutBinding(t, state, driver, keybindings.TableMore)
-	if err := driver.Key(gfx.KeyF2, 0); err != nil || !state.preferences.Shortcuts.Matches(keybindings.TableMore, gfx.KeyEvent{Key: gfx.KeyF2}) {
+	if err := driver.Key(gfx.KeyF2, 0); err != nil || !state.preferences.Shortcuts.Matches(keybindings.TableMore, keybindingsEvent(gfx.KeyEvent{Key: gfx.KeyF2})) {
 		t.Fatalf("settings did not capture Table More: %v", err)
 	}
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil || state.settingsOpen {

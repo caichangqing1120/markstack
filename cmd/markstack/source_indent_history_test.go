@@ -14,6 +14,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 
+	"markstack/cmd/markstack/editoradapter"
 	"markstack/internal/workspace"
 )
 
@@ -149,7 +150,7 @@ func TestSourceIndentOrientedHistory(test *testing.T) {
 						if err := driver.Key(gfx.KeyTab, modifiers); err != nil {
 							test.Fatal(err)
 						}
-						assertSourceIndentHistoryState(test, current.Editor, after, mapped, backward)
+						assertSourceIndentHistoryState(test, editoradapter.Native(current.Editor), after, mapped, backward)
 						if before == after {
 							if current.Editor.CanUndo() || current.Editor.CanRedo() || current.Dirty() {
 								test.Fatal("no-op outdent changed history or dirty state")
@@ -164,7 +165,7 @@ func TestSourceIndentOrientedHistory(test *testing.T) {
 							if handled, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil || !handled {
 								test.Fatalf("Undo handled=%v, err=%v", handled, err)
 							}
-							assertSourceIndentHistoryState(test, current.Editor, before, selected, backward)
+							assertSourceIndentHistoryState(test, editoradapter.Native(current.Editor), before, selected, backward)
 							if current.Editor.CanUndo() {
 								test.Fatal("indent was not a single Undo unit")
 							}
@@ -175,7 +176,7 @@ func TestSourceIndentOrientedHistory(test *testing.T) {
 							if handled, err := driver.ShortcutChord(primaryModifier()|gfx.ModifierShift, 'z'); err != nil || !handled {
 								test.Fatalf("Redo handled=%v, err=%v", handled, err)
 							}
-							assertSourceIndentHistoryState(test, current.Editor, after, mapped, backward)
+							assertSourceIndentHistoryState(test, editoradapter.Native(current.Editor), after, mapped, backward)
 						}
 					})
 				}
@@ -222,7 +223,7 @@ func TestSourceIndentCompositionAndExternalConflict(test *testing.T) {
 				if !current.Editor.CancelComposition() {
 					test.Fatal("composition cancellation refused")
 				}
-				assertSourceIndentHistoryState(test, current.Editor, before, selected, false)
+				assertSourceIndentHistoryState(test, editoradapter.Native(current.Editor), before, selected, false)
 				if current.Editor.CanUndo() || current.Dirty() {
 					test.Fatal("refused composition indentation changed committed history")
 				}
@@ -285,7 +286,7 @@ func TestSourceIndentEarlierLaterEditsAndTypingAfterUndo(test *testing.T) {
 					if err := driver.Key(gfx.KeyTab, 0); err != nil {
 						test.Fatal(err)
 					}
-					assertSourceIndentHistoryState(test, current.Editor, after+"!", mapped, backward)
+					assertSourceIndentHistoryState(test, editoradapter.Native(current.Editor), after+"!", mapped, backward)
 					if err := driver.Type("L"); err != nil {
 						test.Fatal(err)
 					}
@@ -303,9 +304,9 @@ func TestSourceIndentEarlierLaterEditsAndTypingAfterUndo(test *testing.T) {
 						}
 					}
 					undo()
-					assertSourceIndentHistoryState(test, current.Editor, after+"!", mapped, backward)
+					assertSourceIndentHistoryState(test, editoradapter.Native(current.Editor), after+"!", mapped, backward)
 					undo()
-					assertSourceIndentHistoryState(test, current.Editor, before+"!", selected, backward)
+					assertSourceIndentHistoryState(test, editoradapter.Native(current.Editor), before+"!", selected, backward)
 					undo()
 					if current.Text() != before || current.Dirty() || current.Editor.CanUndo() {
 						test.Fatalf("earlier edit Undo = %q, dirty=%v", current.Text(), current.Dirty())
@@ -315,14 +316,14 @@ func TestSourceIndentEarlierLaterEditsAndTypingAfterUndo(test *testing.T) {
 						test.Fatal("earlier edit did not redo")
 					}
 					redo()
-					assertSourceIndentHistoryState(test, current.Editor, after+"!", mapped, backward)
+					assertSourceIndentHistoryState(test, editoradapter.Native(current.Editor), after+"!", mapped, backward)
 					redo()
 					if current.Text() != later {
 						test.Fatal("later edit did not redo")
 					}
 					undo()
 					undo()
-					assertSourceIndentHistoryState(test, current.Editor, before+"!", selected, backward)
+					assertSourceIndentHistoryState(test, editoradapter.Native(current.Editor), before+"!", selected, backward)
 					if err := driver.Type("Z"); err != nil {
 						test.Fatal(err)
 					}
@@ -367,7 +368,7 @@ func TestSourceIndentNoOpOutdentPreservesRedo(test *testing.T) {
 			if err := driver.Key(gfx.KeyTab, gfx.ModifierShift); err != nil {
 				test.Fatal(err)
 			}
-			assertSourceIndentHistoryState(test, current.Editor, before, text.Range{Start: 1, End: 8}, true)
+			assertSourceIndentHistoryState(test, editoradapter.Native(current.Editor), before, text.Range{Start: 1, End: 8}, true)
 			if !current.Editor.CanRedo() || current.Editor.CanUndo() || current.Dirty() {
 				test.Fatal("no-op outdent invalidated history or changed dirty state")
 			}

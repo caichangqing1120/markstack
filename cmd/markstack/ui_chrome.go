@@ -2,23 +2,18 @@ package main
 
 import (
 	"fmt"
-	"github.com/vivaui/viva/components"
+	"sort"
+	"strconv"
+	"strings"
+
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
-	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
-	"markstack/internal/workspace/treeindex"
-	"math"
-	"path/filepath"
-	"sort"
-	"strconv"
-	"strings"
-	"time"
 )
 
 var (
@@ -30,542 +25,6 @@ var (
 	inPaperTOCDockRightID = controlTree.ID(page, "inpaper-toc-dock-right")
 	inPaperTOCPopRows     = controlTree.Sub(page, controlTree.Name("inpaper-toc-pop-rows"))
 )
-
-func paintSidebarBrand(canvas *gfx.Canvas, palette colors, bounds ui.Rect, local func(string, string) string, reserveRight float32) {
-	leading, _ := canvas.TitlebarInsets()
-	if leading != 0 {
-		return
-	}
-	brandRight := bounds.Width - reserveRight
-	if brandRight < 36 {
-		return
-	}
-	canvas.DrawIcon(icons.MarkstackMark, ui.Rect{X: 12, Y: (topBarHeight - 16) / 2, Width: 16, Height: 16}, palette.accent)
-	if labelW := brandRight - 34; labelW >= 24 {
-		brand := local("墨栈 MarkStack", "MarkStack")
-		canvas.Label(ellipsizeWeight(canvas, brand, labelW, palette.textSize(12.5), gfx.WeightSemibold), ui.Rect{X: 34, Y: 0, Width: labelW, Height: topBarHeight}, gfx.TextStyle{Size: palette.textSize(12.5), Weight: gfx.WeightSemibold, Color: palette.ink})
-	}
-}
-
-func tabDisplayLabels(tabs []*session.Document, local func(string, string) string) []string {
-	labels := make([]string, len(tabs))
-	if len(tabs) == 0 {
-		return labels
-	}
-	diskGroups := make(map[string][]int)
-	diskBases := make(map[string]bool)
-	for i, doc := range tabs {
-		if doc == nil {
-			continue
-		}
-		labels[i] = doc.Title
-		if doc.Path != "" {
-			base := strings.ToLower(recentPathBase(filepath.Clean(doc.Path)))
-			diskGroups[base] = append(diskGroups[base], i)
-			diskBases[base] = true
-			if doc.Title != "" {
-				diskBases[strings.ToLower(doc.Title)] = true
-			}
-		}
-	}
-	for _, indices := range diskGroups {
-		if len(indices) <= 1 {
-			continue
-		}
-		paths := make([]string, len(indices))
-		for k, idx := range indices {
-			paths[k] = tabs[idx].Path
-		}
-		disambiguated := sidebarRecentLabels(paths)
-		for k, idx := range indices {
-			if disambiguated[k] != "" {
-				labels[idx] = disambiguated[k]
-			}
-		}
-	}
-	unsavedSuffix := local(" (未保存)", " (unsaved)")
-	for i, doc := range tabs {
-		if doc != nil && doc.Path == "" && diskBases[strings.ToLower(doc.Title)] {
-			labels[i] = doc.Title + unsavedSuffix
-		}
-	}
-	return labels
-}
-
-func tabTooltipHint(doc *session.Document, local func(string, string) string) string {
-	if doc == nil {
-		return ""
-	}
-	if doc.Path != "" {
-		return doc.Path
-	}
-	return doc.Title + local("（未保存）", " (unsaved)")
-}
-
-const (
-	autoCollapseWorkspaceThreshold = 200
-	lazySubtreeScanLimit           = 2000
-	lazySubtreeAutoCollapseLimit   = 60
-)
-
-func resetTreeForWorkspace(state *model) {
-	state.tree.collapsed = make(map[string]bool)
-	state.tree.lazyExpanded = nil
-	state.tree.scroll = 0
-	state.tree.resetTreeCache()
-	if len(state.session.Nodes) > autoCollapseWorkspaceThreshold {
-		for _, node := range state.session.Nodes {
-			if node.Dir {
-				state.tree.collapsed[node.Path] = true
-			}
-		}
-	}
-	if len(state.session.Nodes) >= workspace.MaxScanNodes {
-		state.message = fmt.Sprintf(state.local("工作区文件较多，已跳过依赖/构建目录并仅加载前 %d 项（建议打开具体子目录）", "Large workspace: skipped dependency/build folders and loaded first %d items (consider opening a subfolder)"), workspace.MaxScanNodes)
-	}
-}
-
-func toggleOrExpandTreeFolder(state *model, node workspace.Node) {
-	state.tree.selection = node.Path
-	if state.tree.collapsed == nil {
-		state.tree.collapsed = make(map[string]bool)
-	}
-	wasCollapsed := state.tree.collapsed[node.Path]
-	idx, childEnd, found := treeindex.FolderChildRange(state.session.Nodes, node.Path)
-	hasChildren := found && childEnd > idx+1
-	if wasCollapsed || !hasChildren {
-		if !hasChildren && found {
-			if subNodes, err := workspace.ScanSubtree(node.Path, node.Depth+1, lazySubtreeScanLimit); err == nil {
-				if len(subNodes) > lazySubtreeAutoCollapseLimit {
-					for _, sub := range subNodes {
-						if sub.Dir && sub.Depth > node.Depth {
-							state.tree.collapsed[sub.Path] = true
-						}
-					}
-				}
-				state.session.Nodes = treeindex.SpliceSubtree(state.session.Nodes, idx, subNodes, len(subNodes) < lazySubtreeScanLimit)
-				if state.tree.lazyExpanded == nil {
-					state.tree.lazyExpanded = make(map[string]bool)
-				}
-				state.tree.lazyExpanded[node.Path] = true
-				state.tree.collapsed[node.Path] = false
-				state.tree.invalidateTreeCache()
-				return
-			}
-		}
-		if wasCollapsed {
-			state.tree.collapsed[node.Path] = false
-			state.tree.invalidateTreeCache()
-			return
-		}
-	}
-	state.tree.collapsed[node.Path] = !wasCollapsed
-	state.tree.invalidateTreeCache()
-}
-
-func mergeLazyExpandedSubtrees(state *model, scanned []workspace.Node) []workspace.Node {
-	return treeindex.MergeLazyExpanded(scanned, state.tree.collapsed, state.tree.lazyExpanded, lazySubtreeScanLimit, workspace.ScanSubtree)
-}
-
-func visibleTreeRowRange(count int, scroll, viewportH, rowH float32) (int, int) {
-	if count <= 0 || viewportH <= 0 || rowH <= 0 {
-		return 0, 0
-	}
-	first := int(math.Floor(float64(scroll/rowH))) - 1
-	if first < 0 {
-		first = 0
-	}
-	if first >= count {
-		return count, count
-	}
-	last := int(math.Ceil(float64((scroll+viewportH)/rowH))) + 1
-	if last > count {
-		last = count
-	}
-	if last < first {
-		last = first
-	}
-	return first, last
-}
-
-func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette colors, bounds ui.Rect) {
-	if state.workspaceSearch.open {
-		state.paintWorkspaceSearch(canvas, theme, palette, bounds)
-		return
-	}
-	local := state.local
-	state.workspaceSearch.rect = ui.Rect{}
-	state.workspaceSearch.resultsRect = ui.Rect{}
-	canvas.Fill(bounds, palette.sidebar)
-	canvas.Fill(ui.Rect{X: bounds.Width - 1, Y: bounds.Y, Width: 1, Height: bounds.Height}, palette.border)
-
-	// Full-height sidebar topbar: macOS traffic lights occupy leading area; on Windows/Linux show draggable brand mark.
-	reserveRight := float32(42)
-	if state.session.Root == "" {
-		reserveRight = 72
-	}
-	paintSidebarBrand(canvas, palette, bounds, local, reserveRight)
-	iconButton(canvas, sidebarToggleID, icons.PanelLeft, "", state.keybindingHint(local("收起侧边栏", "Hide sidebar"), keybindings.ViewSidebar), ui.Rect{X: bounds.Width - 36, Y: (topBarHeight - 26) / 2, Width: 26, Height: 26}, true, false, palette, func() { state.sidebar = false })
-
-	const footerHeight = float32(40)
-	footerTop := bounds.Y + bounds.Height - footerHeight
-	searchHint := state.keybindingHint(local("筛选文件名", "Filter files"), keybindings.SearchFilename)
-
-	if state.session.Root == "" {
-		iconButton(canvas, workspaceOpenID, icons.Search, "", local("工作区全文搜索", "Search workspace content"), ui.Rect{X: bounds.Width - 66, Y: (topBarHeight - 26) / 2, Width: 26, Height: 26}, false, false, palette, state.openWorkspaceSearch)
-		state.tree.nameRect = ui.Rect{}
-		emptyTop := float32(topBarHeight + 8)
-		query := state.search.String()
-		if canvas.Focused() == searchID || state.focusRequest == searchID || query != "" {
-			searchW := max(40, bounds.Width-20)
-			if query != "" {
-				searchW = max(40, bounds.Width-46)
-			}
-			searchBounds := ui.Rect{X: 10, Y: topBarHeight + 6, Width: searchW, Height: 28}
-			searchTheme := theme
-			searchTheme.Metrics.FontSizeM = palette.textSize(12)
-			focused := canvas.Focused() == searchID
-			components.PaintInput(canvas, searchTheme, searchBounds, components.InputSnapshot{
-				ID: searchID, Label: local("筛选文件名", "Filter files"), Hint: searchHint, Value: query, Placeholder: local("筛选文件…", "Filter files…"), Focused: focused,
-				PlatformEditing: focused && query != "", ShowCaret: false,
-			})
-			if query != "" {
-				iconButton(canvas, clearSearchID, icons.X, "", local("清空文件筛选", "Clear file filter"), ui.Rect{X: searchBounds.X + searchBounds.Width + 2, Y: searchBounds.Y, Width: 24, Height: 28}, false, false, palette, func() {
-					state.search = text.NewEditor("")
-					state.searchInput.Editor = state.search
-					state.focusRequest = searchID
-				})
-			}
-			emptyTop = searchBounds.Y + searchBounds.Height + 8
-		}
-		if len(state.session.Tabs) > 1 || state.session.Current() != nil && state.session.Current().Path != "" {
-			emptyTop = state.paintStandaloneDocuments(canvas, palette, ui.Rect{X: 8, Y: emptyTop, Width: bounds.Width - 16})
-		}
-		state.tree.rect = ui.Rect{X: 8, Y: emptyTop, Width: bounds.Width - 16, Height: max(0, footerTop-emptyTop-8)}
-		state.tree.paintEmpty(state, canvas, palette, state.tree.rect)
-		state.visible = nil
-		state.tree.paintFooter(state, canvas, palette, ui.Rect{X: 0, Y: footerTop, Width: bounds.Width - 1, Height: footerHeight})
-		return
-	}
-
-	// Workspace header row: Folder switcher dropdown trigger + compact New File / New Folder / Refresh
-	headerY := float32(topBarHeight + 6)
-	state.tree.paintWorkspaceHeader(state, canvas, palette, bounds, headerY)
-
-	// Unified search bar: single rounded filter container with leading search icon, optional clear button, and embedded [全文] pill
-	searchY := headerY + 32
-	query := state.search.String()
-	focusedSearch := canvas.Focused() == searchID
-	filterShell := ui.Rect{X: 10, Y: searchY, Width: max(76, bounds.Width-20), Height: 28}
-	shellFill := palette.elevated.Mix(palette.sidebar, 0.25)
-	shellBorder, shellStroke := palette.borderControl, float32(1)
-	if focusedSearch {
-		shellBorder, shellStroke = palette.accent, 1.5
-		shellFill = palette.elevated
-	}
-	canvas.RoundedBorder(filterShell, radiusMD, shellStroke, shellBorder, shellFill)
-	canvas.DrawIcon(icons.Search, ui.Rect{X: filterShell.X + 8, Y: searchY + 7.5, Width: 13, Height: 13}, palette.muted)
-
-	fullLabel := local("全文", "All")
-	fullFont := palette.textSize(11)
-	fullPillW := max(32, canvas.TextWidthWeight(fullLabel, fullFont, gfx.WeightMedium)+12)
-	fullPillRect := ui.Rect{X: filterShell.X + filterShell.Width - fullPillW - 4, Y: searchY + 4, Width: fullPillW, Height: 20}
-
-	clearReserve := float32(0)
-	if query != "" {
-		clearReserve = 22
-	}
-	inputX := filterShell.X + 24
-	inputW := max(28, fullPillRect.X-inputX-clearReserve-4)
-	searchBounds := ui.Rect{X: inputX, Y: searchY + 1, Width: inputW, Height: 26}
-	searchTheme := theme
-	searchTheme.Metrics.FontSizeM = palette.textSize(12)
-	searchTheme.Background = ui.Color{}
-	searchTheme.Card = ui.Color{}
-	searchTheme.Border = ui.Color{}
-	searchTheme.Input = ui.Color{}
-	searchTheme.Ring = ui.Color{}
-	components.PaintInput(canvas, searchTheme, searchBounds, components.InputSnapshot{
-		ID: searchID, Label: local("筛选文件名", "Filter files"), Hint: searchHint, Value: query, Placeholder: local("筛选文件…", "Filter files…"), Focused: focusedSearch,
-		PlatformEditing: focusedSearch && query != "", ShowCaret: false,
-	})
-	if query != "" {
-		iconButton(canvas, clearSearchID, icons.X, "", local("清空文件筛选", "Clear file filter"), ui.Rect{X: fullPillRect.X - 23, Y: searchY + 3, Width: 21, Height: 22}, false, false, palette, func() {
-			state.search = text.NewEditor("")
-			state.searchInput.Editor = state.search
-			state.focusRequest = searchID
-		})
-	}
-	pillFill := palette.well
-	pillInk := palette.inkSecondary
-	if canvas.Pressed() == workspaceOpenID {
-		pillFill, pillInk = palette.pressed, palette.ink
-	} else if canvas.Hovered() == workspaceOpenID {
-		pillFill, pillInk = palette.hover, palette.ink
-	}
-	canvas.Rounded(fullPillRect, 5, pillFill)
-	canvas.LabelCenter(fullLabel, fullPillRect, gfx.TextStyle{Size: fullFont, Weight: gfx.WeightMedium, Color: pillInk})
-	if canvas.FocusVisible() == workspaceOpenID {
-		canvas.RoundedBorder(fullPillRect, 5, 1.5, palette.accent, ui.Color{})
-	}
-	canvas.HitWithOptions(workspaceOpenID, fullPillRect, local("工作区全文搜索", "Search workspace content"), gfx.HitOptions{
-		Role: gfx.RoleButton,
-		Hint: local("工作区全文搜索", "Search workspace content"),
-	})
-	if canvas.Clicked(workspaceOpenID) {
-		state.openWorkspaceSearch()
-	}
-
-	treeTop := state.paintTreeInlineInput(canvas, theme, palette, bounds.Width, searchY+34)
-	treeTop = state.paintStandaloneDocuments(canvas, palette, ui.Rect{X: 6, Y: treeTop, Width: bounds.Width - 12})
-	state.tree.rect = ui.Rect{X: 6, Y: treeTop, Width: bounds.Width - 12, Height: max(0, footerTop-treeTop-6)}
-	state.visible = state.visibleNodes(query)
-	rowH := palette.scaled(sidebarRowHeight)
-	state.tree.scroll = max(0, min(state.tree.scroll, max(0, float32(len(state.visible))*rowH-state.tree.rect.Height)))
-
-	// Determine which single row (if any) displays inline rename/trash actions on hover or keyboard focus (without permanently shrinking selected rows).
-	hovered := canvas.Hovered()
-	hoveredPath := ""
-	if node, ok := resolveVisibleTreeNode(state.visible, hovered); ok {
-		hoveredPath = node.Path
-	} else if hovered == treeOpenRootID || hovered == treeRenameID || hovered == treeTrashID {
-		hoveredPath = state.tree.actionNode
-	}
-	actionPath := hoveredPath
-	if actionPath == "" {
-		focused := canvas.Focused()
-		if node, ok := resolveVisibleTreeNode(state.visible, focused); ok {
-			actionPath = node.Path
-		} else if focused == treeOpenRootID || focused == treeRenameID || focused == treeTrashID {
-			actionPath = state.tree.actionNode
-		}
-	}
-	state.tree.actionNode = actionPath
-
-	canvas.Clip(state.tree.rect)
-	firstRow, lastRow := visibleTreeRowRange(len(state.visible), state.tree.scroll, state.tree.rect.Height, rowH)
-	fileIndex, folderIndex := 0, 0
-	for i := 0; i < firstRow; i++ {
-		if state.visible[i].Dir {
-			folderIndex++
-		} else {
-			fileIndex++
-		}
-	}
-	treeTheme := theme
-	treeTheme.MutedForeground = ui.Color{}
-	treeTheme.Accent = palette.navSelected
-	tree := components.BeginTree(canvas, treeTheme, ui.Rect{
-		X: state.tree.rect.X, Y: state.tree.rect.Y - state.tree.scroll + float32(firstRow)*rowH,
-		Width: state.tree.rect.Width, Height: max(0, float32(lastRow-firstRow)*rowH),
-	}).RowHeight(rowH).Indent(13)
-	textSize := palette.textSize(12.5)
-	for i := firstRow; i < lastRow; i++ {
-		node := state.visible[i]
-		showActions := node.Path != "" && node.Path == actionPath
-		rightReserve := float32(8)
-		if showActions {
-			if node.Dir {
-				rightReserve = 76
-			} else {
-				rightReserve = 52
-			}
-		}
-		if node.Dir {
-			index := folderIndex
-			folderIndex++
-			selected := state.tree.selection == node.Path
-			expanded := !state.tree.collapsed[node.Path]
-			mark := canvas.Mark()
-			row := tree.Item(components.TreeItem{
-				ID: folderRows.At(index), DisclosureID: folderRows.At(index + 100000), Label: node.Name,
-				Depth: uint8(max(node.Depth-1, 0)), Branch: true, Expanded: expanded, Selected: selected,
-			})
-			canvas.HintSince(mark, folderRows.At(index), node.Path)
-			targetAngle := float32(0)
-			if expanded {
-				targetAngle = float32(math.Pi / 2)
-			}
-			angle := state.motion.step(canvas, "tree-chev:"+node.Path, targetAngle, 140*time.Millisecond)
-			chevColor := palette.muted
-			if selected {
-				chevColor = palette.accent
-			}
-			chevBox := ui.Rect{
-				X:      row.Disclosure.X + (row.Disclosure.Width-13)/2,
-				Y:      row.Disclosure.Y + (row.Disclosure.Height-13)/2,
-				Width:  13,
-				Height: 13,
-			}
-			canvas.DrawIconTransformed(icons.ChevronRight, chevBox, chevColor, gfx.IconTransform{Rotate: angle})
-			icon := icons.Folder
-			if expanded {
-				icon = icons.FolderOpen
-			}
-			iconColor := palette.muted
-			textColor := palette.ink
-			if selected {
-				iconColor = palette.accent
-			}
-			canvas.DrawIcon(icon, ui.Rect{X: row.Content.X + 2, Y: row.Content.Y + (row.Content.Height-iconSizeMD)/2, Width: iconSizeMD, Height: iconSizeMD}, iconColor)
-			count := state.tree.folderDocumentCount(node.Path)
-			countLabel := strconv.Itoa(count.Count)
-			if !count.Complete {
-				countLabel += "+"
-			}
-			countWidth := canvas.TextWidth(countLabel, palette.textSize(10)) + 10
-			labelRect := ui.Rect{X: row.Content.X + 27, Y: row.Content.Y, Width: max(0, row.Content.Width-27-rightReserve-countWidth), Height: row.Content.Height}
-			canvas.Label(ellipsizeWeight(canvas, node.Name, labelRect.Width, textSize, gfx.WeightMedium), labelRect, gfx.TextStyle{Size: textSize, Weight: gfx.WeightMedium, Color: textColor})
-			canvas.LabelCenter(countLabel, ui.Rect{X: row.Content.Right() - rightReserve - countWidth, Y: row.Content.Y, Width: countWidth, Height: row.Content.Height}, gfx.TextStyle{Size: palette.textSize(10), Color: palette.muted})
-			if showActions {
-				paintTreeRowActions(state, canvas, palette, ui.Rect{X: state.tree.rect.X, Y: row.Content.Y, Width: state.tree.rect.Width, Height: row.Content.Height}, node.Path, true)
-			}
-			if canvas.Clicked(folderRows.At(index)) || canvas.Clicked(folderRows.At(index+100000)) {
-				toggleOrExpandTreeFolder(state, node)
-			}
-			continue
-		}
-		index := fileIndex
-		fileIndex++
-		isCurrent := state.session.Current() != nil && state.session.Current().Path == node.Path
-		selected := isCurrent || state.tree.selection == node.Path
-		mark := canvas.Mark()
-		row := tree.Item(components.TreeItem{ID: fileRows.At(index), Label: node.Name, Depth: uint8(node.Depth), Selected: selected})
-		canvas.HintSince(mark, fileRows.At(index), node.Path)
-		icon := icons.FileText
-		if workspace.KindOf(node.Path) == workspace.CodeKind {
-			icon = icons.FileCode2
-		}
-		iconColor, textColor, weight := palette.muted, palette.ink, float32(gfx.WeightRegular)
-		if isCurrent {
-			iconColor, textColor, weight = palette.accent, palette.ink, gfx.WeightMedium
-		}
-		canvas.DrawIcon(icon, ui.Rect{X: row.Content.X + 4, Y: row.Content.Y + (row.Content.Height-iconSizeMD)/2, Width: iconSizeMD, Height: iconSizeMD}, iconColor)
-		labelRect := ui.Rect{X: row.Content.X + 29, Y: row.Content.Y, Width: max(0, row.Content.Width-29-rightReserve), Height: row.Content.Height}
-		canvas.Label(ellipsizeWeight(canvas, state.navigationDocumentTitle(node.Name), labelRect.Width, textSize, weight), labelRect, gfx.TextStyle{Size: textSize, Weight: weight, Color: textColor})
-		if showActions {
-			paintTreeRowActions(state, canvas, palette, ui.Rect{X: state.tree.rect.X, Y: row.Content.Y, Width: state.tree.rect.Width, Height: row.Content.Height}, node.Path, false)
-		}
-		if canvas.Clicked(fileRows.At(index)) {
-			state.tree.selection = node.Path
-			state.openFile(node.Path)
-		}
-	}
-	canvas.Unclip()
-	state.tree.paintFooter(state, canvas, palette, ui.Rect{X: 0, Y: footerTop, Width: bounds.Width - 1, Height: footerHeight})
-}
-
-func (t *fileTreeController) paintFooter(state *model, canvas *gfx.Canvas, palette colors, bounds ui.Rect) {
-	local := state.local
-	canvas.Fill(ui.Rect{X: bounds.X + 10, Y: bounds.Y, Width: max(0, bounds.Width-20), Height: 1}, palette.border)
-	half := (bounds.Width - 20) / 2
-	btnY := bounds.Y + (bounds.Height-26)/2
-	paintStyledButton(canvas, sidebarRecentID, local("最近", "Recent"), local("最近打开", "Open recent"), icons.History, ui.Rect{X: bounds.X + 8, Y: btnY, Width: half - 2, Height: 26}, btnGhost, state.persistence.recentOpen, false, palette, func() {
-		if state.persistence.recentOpen {
-			state.persistence.recentOpen = false
-		} else {
-			state.openRecentPanel()
-		}
-	})
-	paintStyledButton(canvas, sidebarMediaID, local("图片", "Media"), local("图片资源管理", "Manage workspace images"), icons.Image, ui.Rect{X: bounds.X + 12 + half, Y: btnY, Width: half - 2, Height: 26}, btnGhost, state.media.manager.open, false, palette, func() {
-		if state.media.manager.open {
-			state.media.manager.open = false
-		} else {
-			state.openMediaManager()
-		}
-	})
-}
-
-var emptySidebarOpenID = controlTree.ID(page, "empty-sidebar-open-folder")
-
-func (t *fileTreeController) paintEmpty(state *model, canvas *gfx.Canvas, palette colors, bounds ui.Rect) {
-	local := state.local
-	center := bounds.X + bounds.Width/2
-	recents := state.persistence.recents.Workspaces
-	if len(recents) > 3 {
-		recents = recents[:3]
-	}
-	blockH := float32(158)
-	if len(recents) > 0 {
-		blockH += float32(34 + len(recents)*28)
-	}
-	top := bounds.Y + max(20, (bounds.Height-blockH)*0.38)
-
-	badge := ui.Rect{X: center - 22, Y: top, Width: 44, Height: 44}
-	canvas.Rounded(badge, radiusLG, palette.selected)
-	canvas.DrawIcon(icons.FolderOpen, ui.Rect{X: center - 11, Y: top + 11, Width: 22, Height: 22}, palette.accent)
-
-	title, subtitle := local("未打开工作区", "No workspace open"), local("打开文件夹整理笔记与文档", "Open a folder to organize notes")
-	if current := state.session.Current(); current != nil && current.Path != "" {
-		title, subtitle = local("独立文档", "Standalone file"), local("尚未关联本地工作区", "Not linked to a workspace")
-	}
-	titleSize := palette.textSize(13.5)
-	subSize := palette.textSize(11.5)
-	canvas.LabelCenter(ellipsizeWeight(canvas, title, bounds.Width-12, titleSize, gfx.WeightSemibold), ui.Rect{X: bounds.X + 6, Y: top + 52, Width: bounds.Width - 12, Height: 22}, gfx.TextStyle{Size: titleSize, Weight: gfx.WeightSemibold, Color: palette.ink})
-	canvas.LabelCenter(ellipsize(canvas, subtitle, bounds.Width-12, subSize), ui.Rect{X: bounds.X + 6, Y: top + 74, Width: bounds.Width - 12, Height: 20}, gfx.TextStyle{Size: subSize, Color: palette.muted})
-
-	label := local("打开文件夹", "Open Folder")
-	btnW := min(bounds.Width-24, max(124, canvas.TextWidthWeight(label, palette.textSize(12), gfx.WeightSemibold)+36))
-	openRect := ui.Rect{X: center - btnW/2, Y: top + 104, Width: btnW, Height: 32}
-	paintStyledButton(canvas, emptySidebarOpenID, label, label, icons.FolderOpen, openRect, btnPrimary, false, false, palette, func() {
-		canvas.AfterPaint(state.openFolder)
-	})
-
-	curY := openRect.Y + openRect.Height + 10
-	if len(recents) > 0 {
-		canvas.Fill(ui.Rect{X: bounds.X + 12, Y: curY + 4, Width: bounds.Width - 24, Height: 1}, palette.border)
-		curY += 14
-		canvas.Label(local("最近工作区", "Recent Workspaces"), ui.Rect{X: bounds.X + 12, Y: curY, Width: bounds.Width - 24, Height: 18}, gfx.TextStyle{Size: palette.textSize(11), Weight: gfx.WeightSemibold, Color: palette.muted})
-		curY += 20
-		labels := sidebarRecentLabels(recents)
-		for i, wsPath := range recents {
-			row := ui.Rect{X: bounds.X + 6, Y: curY, Width: bounds.Width - 12, Height: 26}
-			removeSize := float32(22)
-			removeRect := ui.Rect{X: row.X + row.Width - removeSize - 2, Y: row.Y + (row.Height-removeSize)/2, Width: removeSize, Height: removeSize}
-			openRect := ui.Rect{X: row.X, Y: row.Y, Width: max(0, removeRect.X-row.X), Height: row.Height}
-			id := emptyRecentRows.At(i)
-			removeID := emptyRecentRemoveIDs.At(i)
-			rowHovered := canvas.Hovered() == id || canvas.Hovered() == removeID
-			showRemove := rowHovered || canvas.FocusVisible() == id || canvas.FocusVisible() == removeID
-			if rowHovered {
-				canvas.Rounded(row, radiusSM, palette.hover)
-			}
-			canvas.DrawIcon(icons.Folder, ui.Rect{X: row.X + 8, Y: row.Y + 6, Width: 14, Height: 14}, palette.muted)
-			labelW := max(0, row.Width-32)
-			if showRemove {
-				labelW = max(0, removeRect.X-(row.X+27)-4)
-			}
-			canvas.Label(ellipsize(canvas, labels[i], labelW, palette.textSize(12)), ui.Rect{X: row.X + 27, Y: row.Y, Width: labelW, Height: row.Height}, gfx.TextStyle{Size: palette.textSize(12), Color: palette.inkSecondary})
-			if canvas.FocusVisible() == id {
-				canvas.RoundedBorder(openRect, radiusSM, 1.5, palette.accent, ui.Color{})
-			}
-			canvas.HitWithOptions(id, openRect, labels[i], gfx.HitOptions{Role: gfx.RoleButton, Hint: wsPath})
-			if canvas.Clicked(id) {
-				target := wsPath
-				canvas.AfterPaint(func() { state.openRecentWorkspace(target) })
-			}
-			removeLabel := local("从最近列表移除 ", "Remove from recent ") + labels[i]
-			removeHint := local("仅从最近列表移除，不删除本地文件夹", "Remove from recent list only; keeps folder on disk")
-			if paintRecentRemoveButton(canvas, removeID, removeRect, 5, showRemove, removeLabel, removeHint, palette) {
-				target := wsPath
-				canvas.AfterPaint(func() { removeRecentWithFeedback(state, target, false) })
-			}
-			curY += 28
-		}
-	} else {
-		newLabel := local("新建空白文档", "New Document")
-		newRect := ui.Rect{X: center - btnW/2, Y: curY, Width: btnW, Height: 28}
-		paintStyledButton(canvas, emptyNewDocID, newLabel, newLabel, icons.FilePlus2, newRect, btnGhost, false, false, palette, state.newDocumentFromControl)
-		curY += 32
-	}
-	guideLabel := local("欢迎指南", "Welcome Guide")
-	guideRect := ui.Rect{X: center - btnW/2, Y: curY + 4, Width: btnW, Height: 28}
-	paintStyledButton(canvas, emptyWelcomeID, guideLabel, guideLabel, icons.Info, guideRect, btnGhost, false, false, palette, state.openWelcomeGuide)
-}
-
-func (state *model) visibleNodes(query string) []workspace.Node {
-	return state.tree.computeVisibleNodes(state.session.Root, query, state.preferences.PruneEmptyFolders, state.session.Nodes)
-}
 
 func (state *model) paintTabs(canvas *gfx.Canvas, palette colors, main ui.Rect) {
 	canvas.PushLayer(layerChromeSurface)
@@ -605,7 +64,7 @@ func (state *model) paintTabs(canvas *gfx.Canvas, palette colors, main ui.Rect) 
 		capacity = max(1, int(available/minTabWidth))
 		maxStart := max(0, len(state.session.Tabs)-capacity)
 		state.tabStart = min(max(state.tabStart, 0), maxStart)
-		if state.session.Active != state.chrome.tabLastActive || capacity != state.chrome.tabVisibleCap {
+		if state.session.Active != state.chrome.view.TabLastActive || capacity != state.chrome.view.TabVisibleCap {
 			if state.session.Active < state.tabStart {
 				state.tabStart = state.session.Active
 			} else if state.session.Active >= state.tabStart+capacity {
@@ -629,8 +88,8 @@ func (state *model) paintTabs(canvas *gfx.Canvas, palette colors, main ui.Rect) 
 	} else {
 		state.tabStart = 0
 	}
-	state.chrome.tabVisibleCap = capacity
-	state.chrome.tabLastActive = state.session.Active
+	state.chrome.view.TabVisibleCap = capacity
+	state.chrome.view.TabLastActive = state.session.Active
 	visibleEnd := min(len(state.session.Tabs), state.tabStart+capacity)
 	width := min(float32(184), available/float32(max(1, visibleEnd-state.tabStart)))
 	activeBg := palette.background
@@ -720,7 +179,7 @@ func syncDocumentOutlines(state *model) ([]outlineEntry, int) {
 		// Avoid O(N) full-document re-indexing on every keystroke for huge (>=256 KiB) documents
 		// while actively typing in a non-heading block or quiet chrome; refresh once typing settles.
 		if len(committed) >= largeDocumentStatsThreshold && state.outlinePanel.documentID == current.ID && len(state.outlinePanel.entries) > 0 && state.outlinePanel.source != committed {
-			if state.chrome.quietChrome || (state.mode == renderedMode && state.rich.active && state.rich.block.Kind != markdownedit.Heading) {
+			if state.chrome.view.QuietChrome || (state.mode == renderedMode && state.rich.active && state.rich.block.Kind != markdownedit.Heading) {
 				entries := state.outlinePanel.entries
 				if !state.outline {
 					state.outlines = entries
@@ -756,7 +215,7 @@ func syncDocumentOutlines(state *model) ([]outlineEntry, int) {
 func canShowInlinePaperTOC(state *model, editorWidth float32, headingCount int) bool {
 	current := state.session.Current()
 	return current != nil && current.Kind == workspace.MarkdownKind && !current.ReadOnly() &&
-		!state.outline && !state.chrome.inPaperTOCHidden &&
+		!state.outline && !state.chrome.view.InPaperTOCHidden &&
 		state.mode != splitMode && !state.panels.refPane.open &&
 		state.preferences.EditorWidth != "full" &&
 		editorWidth >= 1040 && headingCount >= 2
@@ -765,7 +224,7 @@ func canShowInlinePaperTOC(state *model, editorWidth float32, headingCount int) 
 func reserveInlinePaperTOC(state *model, editorBounds ui.Rect) (railBounds, docBounds ui.Rect, entries []outlineEntry, active int, showRail bool) {
 	current := state.session.Current()
 	if current == nil || current.Kind != workspace.MarkdownKind || current.ReadOnly() ||
-		state.outline || state.chrome.inPaperTOCHidden ||
+		state.outline || state.chrome.view.InPaperTOCHidden ||
 		state.mode == splitMode || state.panels.refPane.open ||
 		state.preferences.EditorWidth == "full" || editorBounds.Width < 1040 {
 		return ui.Rect{}, editorBounds, nil, -1, false
@@ -817,7 +276,7 @@ func paintInPaperTOC(state *model, canvas *gfx.Canvas, palette colors, railBound
 		Hint: local("收起页内目录", "Hide in-paper TOC"),
 	})
 	if canvas.Clicked(inPaperTOCHideID) {
-		state.chrome.inPaperTOCHidden = true
+		state.chrome.view.InPaperTOCHidden = true
 		state.invalidator.Invalidate()
 	}
 
@@ -885,122 +344,6 @@ func paintInPaperTOC(state *model, canvas *gfx.Canvas, palette colors, railBound
 		})
 		if canvas.Clicked(id) {
 			state.navigateOutline(i)
-			if state.mode == editMode {
-				state.deferEditingFocus()
-			}
-		}
-	}
-}
-
-func paintInPaperTOCPopover(state *model, canvas *gfx.Canvas, palette colors, viewport ui.Rect, statusHeight float32) {
-	if !state.chrome.inPaperTOCPopover {
-		return
-	}
-	current := state.session.Current()
-	if current == nil || current.ReadOnly() {
-		state.chrome.inPaperTOCPopover = false
-		return
-	}
-	entries, active := syncDocumentOutlines(state)
-	local := state.local
-	const width = float32(248)
-	const pad = float32(10)
-	const rowH = float32(27)
-	maxRows := min(max(len(entries), 1), 10)
-	height := 38 + float32(maxRows)*rowH + 10
-	footerTop := viewport.Height - statusHeight
-	x := float32(12)
-	if state.sidebar {
-		sidebarW, _ := state.paneWidths(viewport.Width)
-		x = max(12, min(sidebarW+12, viewport.Width-width-12))
-	}
-	x = min(x, max(8, viewport.Width-width-12))
-	y := max(topBarHeight+6, footerTop-height-8)
-	box := ui.Rect{X: x, Y: y, Width: width, Height: height}
-
-	canvas.PushLayer(layerDropdownMenu)
-	defer canvas.PopLayer()
-	canvas.HitWithOptions(inPaperTOCBackdropID, viewport, local("关闭目录卡片", "Close TOC popover"), gfx.HitOptions{
-		Role:          gfx.RoleButton,
-		Backdrop:      true,
-		PassSecondary: true,
-		SkipFocus:     true,
-	})
-	if canvas.Clicked(inPaperTOCBackdropID) {
-		state.chrome.inPaperTOCPopover = false
-		state.focusRequest = statusTOCToggleID
-		return
-	}
-	paintPopoverSurface(canvas, palette, box)
-
-	// Header + Dock Right action
-	dockLabel := local("固定侧栏", "Pin right")
-	dockFont := palette.textSize(10.5)
-	dockW := canvas.TextWidthWeight(dockLabel, dockFont, gfx.WeightMedium) + 12
-	dockRect := ui.Rect{X: box.X + width - pad - dockW, Y: box.Y + 8, Width: dockW, Height: 20}
-	dockInk := palette.muted
-	if canvas.Hovered() == inPaperTOCDockRightID {
-		canvas.Rounded(dockRect, radiusSM, palette.hover)
-		dockInk = palette.ink
-	}
-	canvas.LabelCenter(dockLabel, dockRect, gfx.TextStyle{Size: dockFont, Weight: gfx.WeightMedium, Color: dockInk})
-	canvas.HitWithOptions(inPaperTOCDockRightID, dockRect, dockLabel, gfx.HitOptions{Role: gfx.RoleButton})
-	if canvas.Clicked(inPaperTOCDockRightID) {
-		state.chrome.inPaperTOCPopover = false
-		state.outline = true
-		state.aiChat.selected = false
-		state.invalidator.Invalidate()
-		return
-	}
-
-	canvas.Label(local("文档目录", "Contents"), ui.Rect{X: box.X + pad + 2, Y: box.Y + 8, Width: max(40, dockRect.X-(box.X+pad)-6), Height: 20}, gfx.TextStyle{
-		Size:   palette.textSize(11.5),
-		Weight: gfx.WeightSemibold,
-		Color:  palette.ink,
-	})
-	canvas.Fill(ui.Rect{X: box.X + pad, Y: box.Y + 33, Width: width - 2*pad, Height: 1}, palette.border)
-
-	rowsTop := box.Y + 38
-	if len(entries) == 0 {
-		canvas.LabelCenter(local("输入 # 标题 自动生成目录", "Add # Heading to build TOC"), ui.Rect{
-			X: box.X + pad, Y: rowsTop, Width: width - 2*pad, Height: rowH,
-		}, gfx.TextStyle{Size: palette.textSize(11.5), Color: palette.muted})
-		return
-	}
-	startIdx := 0
-	if len(entries) > maxRows && active > maxRows/2 {
-		startIdx = min(len(entries)-maxRows, active-maxRows/2)
-	}
-	fontSize := palette.textSize(12)
-	for i := startIdx; i < len(entries) && i-startIdx < maxRows; i++ {
-		entry := entries[i]
-		id := inPaperTOCPopRows.At(i)
-		row := ui.Rect{X: box.X + 6, Y: rowsTop + float32(i-startIdx)*rowH, Width: width - 12, Height: rowH - 1}
-		isActive := i == active
-		hovered := canvas.Hovered() == id
-		if isActive {
-			canvas.Rounded(row, radiusSM, palette.selected)
-			canvas.Rounded(ui.Rect{X: row.X + 2, Y: row.Y + 5, Width: 2, Height: row.Height - 10}, 1, palette.accent)
-		} else if hovered {
-			canvas.Rounded(row, radiusSM, palette.hover)
-		}
-		indent := float32(min(max(entry.Level-1, 0), 4)) * 9
-		tx := row.X + 10 + indent
-		tw := max(0, row.X+row.Width-tx-6)
-		ink, weight := palette.inkSecondary, float32(gfx.WeightRegular)
-		if entry.Level <= 2 {
-			ink, weight = palette.ink, gfx.WeightMedium
-		}
-		if isActive {
-			ink, weight = palette.accent, gfx.WeightMedium
-		}
-		canvas.Label(ellipsizeWeight(canvas, entry.Title, tw, fontSize, weight), ui.Rect{X: tx, Y: row.Y, Width: tw, Height: row.Height}, gfx.TextStyle{
-			Size: fontSize, Weight: weight, Color: ink,
-		})
-		canvas.HitWithOptions(id, row, entry.Title, gfx.HitOptions{Role: gfx.RoleButton, Selected: isActive})
-		if canvas.Clicked(id) {
-			state.navigateOutline(i)
-			state.chrome.inPaperTOCPopover = false
 			if state.mode == editMode {
 				state.deferEditingFocus()
 			}
@@ -1137,7 +480,7 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 				toggle()
 			}
 		}
-		paintModePill(statusUTF8CopyID, gfx.Icon{}, local("另存 UTF-8 副本", "Save UTF-8 Copy"), false, state.chrome.encodingFailureID == current.ID, state.saveUTF8Copy)
+		paintModePill(statusUTF8CopyID, gfx.Icon{}, local("另存 UTF-8 副本", "Save UTF-8 Copy"), false, state.chrome.view.EncodingFailureID == current.ID, state.saveUTF8Copy)
 		canShowOptionalModes := size.Width >= 960 && message == ""
 		paintModePill(statusFocusChipID, icons.ParagraphFocus, local("专注", "Focus"), state.preferences.FocusMode, canShowOptionalModes, func() {
 			state.toggleWritingMode(false)
@@ -1221,7 +564,7 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 				state.mode != splitMode && !state.panels.refPane.open &&
 				state.preferences.EditorWidth != "full" && edW >= 1040 && len(entries) >= 2
 			if canInlineNow {
-				state.chrome.inPaperTOCHidden = !state.chrome.inPaperTOCHidden
+				state.chrome.view.InPaperTOCHidden = !state.chrome.view.InPaperTOCHidden
 				state.chrome.inPaperTOCPopover = false
 			} else {
 				state.chrome.inPaperTOCPopover = !wasPopOpen
@@ -1301,100 +644,6 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 			})
 		}
 	}
-}
-
-func autoSaveStatusDisplay(state *model) (label string, showSavedDot bool) {
-	current := state.session.Current()
-	hasSavedFile := current != nil && !current.Dirty() && current.Path != "" && !current.ReadOnly() && !state.hasCardDraft()
-	if state.preferences.AutoSave {
-		if hasSavedFile {
-			return state.local("已保存", "Saved"), true
-		}
-		return state.local("自动保存", "Auto-save"), false
-	}
-	if hasSavedFile {
-		return state.local("已保存 · 自动保存已关", "Saved · Auto-save off"), true
-	}
-	return state.local("自动保存已关", "Auto-save off"), false
-}
-
-func (state *model) autoSavePillWidth(canvas *gfx.Canvas, palette colors) float32 {
-	size := state.uiSize(11)
-	label, showDot := autoSaveStatusDisplay(state)
-	extra := float32(12)
-	if showDot {
-		extra = 21
-	}
-	return canvas.TextWidth(label, size) + extra
-}
-
-func (state *model) paintAutoSavePill(canvas *gfx.Canvas, palette colors, x, y, width float32) {
-	label, showDot := autoSaveStatusDisplay(state)
-	height := palette.scaled(statusBarHeight)
-	bounds := ui.Rect{X: x, Y: y + 3, Width: width, Height: max(18, height-6)}
-	ink := palette.muted
-	if canvas.Hovered() == topAutoSaveID {
-		canvas.Rounded(bounds, radiusSM, palette.hover)
-		ink = palette.ink
-	}
-	if canvas.FocusVisible() == topAutoSaveID {
-		canvas.RoundedBorder(bounds, radiusSM, 1.5, palette.accent, ui.Color{})
-	}
-	tx := bounds.X + 6
-	if showDot {
-		dotCol := palette.success.WithAlpha(0.75)
-		canvas.Rounded(ui.Rect{X: tx, Y: bounds.Y + (bounds.Height-5.5)/2, Width: 5.5, Height: 5.5}, 2.75, dotCol)
-		tx += 9.5
-	}
-	canvas.Label(label, ui.Rect{X: tx, Y: bounds.Y, Width: max(0, bounds.Right()-tx-4), Height: bounds.Height}, gfx.TextStyle{
-		Size:  state.uiSize(11),
-		Color: ink,
-	})
-	canvas.HitWithOptions(topAutoSaveID, bounds, label, gfx.HitOptions{
-		Role:    gfx.RoleSwitch,
-		Checked: state.preferences.AutoSave,
-		Hint:    state.local("点击切换自动保存", "Click to toggle auto-save"),
-	})
-	if canvas.Clicked(topAutoSaveID) {
-		state.runFileMenuEditingAction(func() {
-			next := state.preferences
-			next.AutoSave = !next.AutoSave
-			state.changeSettings(next)
-		})
-	}
-}
-
-func (state *persistenceState) recoveryStatusWarning(local func(zh, en string) string) string {
-	if err := state.recovery.LoadErr(); err != nil {
-		return local("恢复快照不可用：", "Recovery snapshot unavailable: ") + err.Error()
-	}
-	if err := state.recovery.WriteErr(); err != nil {
-		return local("恢复快照失败：", "Recovery snapshot failed: ") + err.Error()
-	}
-	return ""
-}
-
-func (state *model) paintRecoveryStatusWarning(canvas *gfx.Canvas, palette colors, size ui.Size, warning string) {
-	canvas.PushLayer(layerStatusBar)
-	defer canvas.PopLayer()
-	statusH := palette.scaled(statusBarHeight)
-	bounds := ui.Rect{Y: size.Height - statusH - 22, Width: size.Width, Height: 22}
-	canvas.Clip(bounds)
-	defer canvas.Unclip()
-	canvas.Fill(bounds, palette.warningBg)
-	canvas.Fill(ui.Rect{Y: bounds.Y, Width: bounds.Width, Height: 1}, palette.warning.WithAlpha(0.3))
-	textSize := state.uiSize(11)
-	textBounds := bounds.Inset(gfx.Insets{Left: 14, Right: 14})
-	pending := state.persistence.recovery.Pending()
-	caption := state.local("重试备份", "Retry Backup")
-	if pending {
-		caption = state.local("备份中…", "Backing up…")
-	}
-	buttonWidth := canvas.TextWidth(caption, textSize) + 16
-	button := ui.Rect{X: bounds.Right() - buttonWidth - 10, Y: bounds.Y + 1, Width: buttonWidth, Height: bounds.Height - 2}
-	textBounds.Width = max(0, button.X-textBounds.X-8)
-	paintStyledButton(canvas, controlTree.ID(page, "recovery-retry"), caption, caption, gfx.Icon{}, button, btnGhost, false, !state.persistence.recovery.Active() || pending, palette, state.retryBackupFromUI)
-	canvas.Label(ellipsize(canvas, warning, textBounds.Width, textSize), textBounds, gfx.TextStyle{Size: textSize, Weight: gfx.WeightMedium, Color: palette.warning})
 }
 
 func (state *model) paintConfirmation(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {

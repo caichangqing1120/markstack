@@ -5,10 +5,10 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/editing"
 	"markstack/internal/richedit"
@@ -29,7 +29,7 @@ type richHTMLView struct {
 	leafIndex              int
 	leaf                   richedit.Leaf
 	input                  *text.Editor
-	textInput              app.TextInput
+	textInput              vivaapp.TextInput
 	inputRect              ui.Rect
 	segments               []htmlTextSegment
 	wrapCanvas             *gfx.Canvas
@@ -349,7 +349,7 @@ func (state *model) paintRichHTMLBlock(canvas *gfx.Canvas, palette colors, block
 				canvas.HitWithOptions(id, segment.bounds, state.local("打开 HTML 链接 ", "Open HTML link ")+leaf.Link, gfx.HitOptions{Role: gfx.RoleLink, Hint: leaf.Link})
 			}
 			if canvas.Clicked(id) {
-				if err := app.OpenURL(leaf.Link); err != nil {
+				if err := vivaapp.OpenURL(leaf.Link); err != nil {
 					state.message = err.Error()
 				}
 			}
@@ -479,30 +479,30 @@ func (state *model) activateHTMLLeafAt(blockIndex, leafIndex int) gfx.EventResul
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: htmlInputID}
 }
 
-func (state *model) onHTMLTextEvent(event app.TextEvent) (app.TextState, error) {
+func (state *model) onHTMLTextEvent(event vivaapp.TextEvent) (vivaapp.TextState, error) {
 	view := &state.html
 	current := state.session.Current()
-	if event.Kind == app.TextCommandEvent && (event.Command == app.TextUndo || event.Command == app.TextRedo) {
-		return state.stepHTMLHistory(event.Command == app.TextUndo), nil
+	if event.Kind == vivaapp.TextCommandEvent && (event.Command == vivaapp.TextUndo || event.Command == vivaapp.TextRedo) {
+		return state.stepHTMLHistory(event.Command == vivaapp.TextUndo), nil
 	}
 	if view.atomic {
 		return state.onHTMLAtomicText(event)
 	}
 	if !view.active || view.input == nil || current == nil || current.ID != view.documentID || current.Text() != view.source {
-		return app.TextStateOf(view.input), richedit.ErrStaleLeaf
+		return vivaapp.TextStateOf(view.input), richedit.ErrStaleLeaf
 	}
-	if event.Kind == app.TextPasteNoText {
+	if event.Kind == vivaapp.TextPasteNoText {
 		return state.pasteHTMLClipboardImage()
 	}
-	if event.Kind == app.TextCommandEvent && (event.Command == app.TextInsertNewline || event.Command == app.TextInsertLineBreak) {
+	if event.Kind == vivaapp.TextCommandEvent && (event.Command == vivaapp.TextInsertNewline || event.Command == vivaapp.TextInsertLineBreak) {
 		state.insertHTMLParagraph()
 		return view.nativeTextState(), nil
 	}
-	if event.Kind == app.TextCommandEvent && event.Command == app.TextInsertTab {
+	if event.Kind == vivaapp.TextCommandEvent && event.Command == vivaapp.TextInsertTab {
 		state.navigateHTMLTable(false)
 		return view.nativeTextState(), nil
 	}
-	if event.Kind == app.TextCancelComposition {
+	if event.Kind == vivaapp.TextCancelComposition {
 		event.Apply(view.input)
 		view.compositionLive = false
 		return view.nativeTextState(), nil
@@ -511,13 +511,13 @@ func (state *model) onHTMLTextEvent(event app.TextEvent) (app.TextState, error) 
 		return view.nativeTextState(), nil
 	}
 	if view.crossSelection != nil {
-		if event.Kind == app.TextSetMarked {
+		if event.Kind == vivaapp.TextSetMarked {
 			state.message = state.local("请先完成跨段选区替换，再开始输入法组合", "Finish replacing the cross-paragraph selection before starting IME composition")
 			return view.nativeTextState(), nil
 		}
-		if event.Kind == app.TextInsert || event.Kind == app.TextPaste || event.Kind == app.TextCommandEvent && (event.Command == app.TextDeleteBackward || event.Command == app.TextDeleteForward) {
+		if event.Kind == vivaapp.TextInsert || event.Kind == vivaapp.TextPaste || event.Kind == vivaapp.TextCommandEvent && (event.Command == vivaapp.TextDeleteBackward || event.Command == vivaapp.TextDeleteForward) {
 			value := event.Text
-			if event.Kind == app.TextCommandEvent {
+			if event.Kind == vivaapp.TextCommandEvent {
 				value = ""
 			}
 			if e := state.applyHTMLCrossSelection(value); e != nil {
@@ -530,7 +530,7 @@ func (state *model) onHTMLTextEvent(event app.TextEvent) (app.TextState, error) 
 		state.message = state.local("此选区包含受保护的 HTML 内容，原文未改", "This selection contains protected HTML content; the source is unchanged")
 		return view.nativeTextState(), nil
 	}
-	if event.Kind == app.TextCommandEvent && event.Command == app.TextDeleteBackward && (state.reverseHTMLListExit() || state.mergeHTMLParagraph()) {
+	if event.Kind == vivaapp.TextCommandEvent && event.Command == vivaapp.TextDeleteBackward && (state.reverseHTMLListExit() || state.mergeHTMLParagraph()) {
 		return view.nativeTextState(), nil
 	}
 	if err := view.markCommitRefusal(event); err != nil {
@@ -542,11 +542,11 @@ func (state *model) onHTMLTextEvent(event app.TextEvent) (app.TextState, error) 
 	previous := view.input.CommittedString()
 	before := orientedHTMLSelection(view.input)
 	_, wasComposing := view.input.Composition()
-	if event.Kind == app.TextSetMarked && !wasComposing {
+	if event.Kind == vivaapp.TextSetMarked && !wasComposing {
 		view.compositionStart = before
 		view.compositionLive = true
 	}
-	if event.Kind == app.TextPaste && strings.ContainsAny(event.Text, "\r\n\u0085\u2028\u2029") {
+	if event.Kind == vivaapp.TextPaste && strings.ContainsAny(event.Text, "\r\n\u0085\u2028\u2029") {
 		sel := view.input.Selection()
 		r := htmlcommand.InsertHTMLMultiline([]byte(view.source), view.blockIndex, byteOffsetOfRune(previous, sel.Start), view.blockIndex, byteOffsetOfRune(previous, sel.End), event.Text, current.Newline())
 		if e := state.applyHTMLCommand(r); e != nil {
@@ -597,8 +597,8 @@ func (state *model) onHTMLTextEvent(event app.TextEvent) (app.TextState, error) 
 	return view.nativeTextState(), nil
 }
 
-func (view *richHTMLView) markCommitRefusal(event app.TextEvent) error {
-	if event.Kind != app.TextInsert && event.Kind != app.TextUnmark {
+func (view *richHTMLView) markCommitRefusal(event vivaapp.TextEvent) error {
+	if event.Kind != vivaapp.TextInsert && event.Kind != vivaapp.TextUnmark {
 		return nil
 	}
 	mark, composing := view.input.Composition()
@@ -608,7 +608,7 @@ func (view *richHTMLView) markCommitRefusal(event app.TextEvent) error {
 	value := view.input.String()
 	a, z := view.input.ByteOffset(mark.Start), view.input.ByteOffset(mark.End)
 	inserted := event.Text
-	if event.Kind == app.TextUnmark {
+	if event.Kind == vivaapp.TextUnmark {
 		inserted = value[a:z]
 	} else if event.HasReplacement && (event.Replacement.Start != mark.Start || event.Replacement.End != mark.End) {
 		a, z = view.input.ByteOffset(event.Replacement.Start), view.input.ByteOffset(event.Replacement.End)
@@ -626,30 +626,30 @@ func unsupportedLeafText(value string) bool {
 	return strings.ContainsAny(value, "\x00\r\n") || !utf8.ValidString(value)
 }
 
-func htmlSelectionEvent(event app.TextEvent) bool {
-	if event.Kind == app.TextSetSelection {
+func htmlSelectionEvent(event vivaapp.TextEvent) bool {
+	if event.Kind == vivaapp.TextSetSelection {
 		return true
 	}
-	if event.Kind != app.TextCommandEvent {
+	if event.Kind != vivaapp.TextCommandEvent {
 		return false
 	}
 	switch event.Command {
-	case app.TextSelectAll,
-		app.TextMoveLeft, app.TextMoveRight, app.TextMoveLeftAndModifySelection, app.TextMoveRightAndModifySelection,
-		app.TextMoveLineStart, app.TextMoveLineEnd, app.TextMoveLineStartAndModifySelection, app.TextMoveLineEndAndModifySelection,
-		app.TextMoveDocumentStart, app.TextMoveDocumentEnd, app.TextMoveDocumentStartAndModifySelection, app.TextMoveDocumentEndAndModifySelection,
-		app.TextMoveWordLeft, app.TextMoveWordRight, app.TextMoveWordLeftAndModifySelection, app.TextMoveWordRightAndModifySelection:
+	case vivaapp.TextSelectAll,
+		vivaapp.TextMoveLeft, vivaapp.TextMoveRight, vivaapp.TextMoveLeftAndModifySelection, vivaapp.TextMoveRightAndModifySelection,
+		vivaapp.TextMoveLineStart, vivaapp.TextMoveLineEnd, vivaapp.TextMoveLineStartAndModifySelection, vivaapp.TextMoveLineEndAndModifySelection,
+		vivaapp.TextMoveDocumentStart, vivaapp.TextMoveDocumentEnd, vivaapp.TextMoveDocumentStartAndModifySelection, vivaapp.TextMoveDocumentEndAndModifySelection,
+		vivaapp.TextMoveWordLeft, vivaapp.TextMoveWordRight, vivaapp.TextMoveWordLeftAndModifySelection, vivaapp.TextMoveWordRightAndModifySelection:
 		return true
 	}
 	return false
 }
 
-func htmlMutation(event app.TextEvent) bool {
+func htmlMutation(event vivaapp.TextEvent) bool {
 	switch event.Kind {
-	case app.TextInsert, app.TextSetMarked, app.TextPaste:
+	case vivaapp.TextInsert, vivaapp.TextSetMarked, vivaapp.TextPaste:
 		return true
-	case app.TextCommandEvent:
-		return event.Command == app.TextDeleteBackward || event.Command == app.TextDeleteForward || event.Command == app.TextInsertNewline || event.Command == app.TextInsertLineBreak || event.Command == app.TextInsertTab
+	case vivaapp.TextCommandEvent:
+		return event.Command == vivaapp.TextDeleteBackward || event.Command == vivaapp.TextDeleteForward || event.Command == vivaapp.TextInsertNewline || event.Command == vivaapp.TextInsertLineBreak || event.Command == vivaapp.TextInsertTab
 	default:
 		return false
 	}

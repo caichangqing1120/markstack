@@ -5,11 +5,11 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
@@ -33,7 +33,7 @@ type renderedEditor struct {
 	source            string
 	block             markdownedit.Block
 	input             *text.Editor
-	textInput         app.TextInput
+	textInput         vivaapp.TextInput
 	rect              ui.Rect
 	clickX            float32
 	clickY            float32
@@ -436,7 +436,7 @@ func (state *model) refuseRenderedInput(previous, replacement string) {
 	rich.input = text.NewEditor(previous)
 	rich.input.MoveTo(caret, false)
 	rich.imeState.pendingCross = false
-	if sel, ok := state.markdownCommandSelection(app.TextEvent{}); ok {
+	if sel, ok := state.markdownCommandSelection(vivaapp.TextEvent{}); ok {
 		from, to := byteOffsetOfRune(previous, start), byteOffsetOfRune(previous, oldEnd)
 		locator := rich.readOnlyLocator(rich.documentID, rich.source)
 		if i := locator.BlockAt(rich.block.Start); i >= 0 {
@@ -508,7 +508,7 @@ func (state *model) insertRenderedNewline() gfx.EventResult {
 		state.syncRendered(current)
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
 	}
-	if sel, ok := state.markdownCommandSelection(app.TextEvent{}); ok {
+	if sel, ok := state.markdownCommandSelection(vivaapp.TextEvent{}); ok {
 		return applyMarkdownCommandWithSelection(state, sel, command.Split([]byte(current.Text()), sel, current.Newline()), false)
 	}
 	state.explainMarkdownRawBlock(state.rich.block.Start, state.rich.block.End)
@@ -666,49 +666,49 @@ func syncPendingRenderedForSelection(state *model) {
 	state.prepareInlineShortcut()
 }
 
-func tryRenderedSelectionSmartWrap(state *model, event app.TextEvent) (app.TextState, bool) {
+func tryRenderedSelectionSmartWrap(state *model, event vivaapp.TextEvent) (vivaapp.TextState, bool) {
 	current := state.session.Current()
 	rich := &state.rich
 	if current == nil || current.ReadOnly() || current.Kind != workspace.MarkdownKind ||
 		state.mode != renderedMode || !rich.active || rich.input == nil ||
-		rich.block.IsCard() || rich.virtualBlock.literal || state.slash.documentID != 0 || event.Kind == app.TextInsert && state.preferences.DisableSelectionWrap {
-		return app.TextState{}, false
+		rich.block.IsCard() || rich.virtualBlock.literal || state.slash.documentID != 0 || event.Kind == vivaapp.TextInsert && state.preferences.DisableSelectionWrap {
+		return vivaapp.TextState{}, false
 	}
 	if _, composing := rich.input.Composition(); composing || !state.pendingFormatCompositionFocus().IsZero() {
-		return app.TextState{}, false
+		return vivaapp.TextState{}, false
 	}
-	if event.Kind != app.TextInsert && event.Kind != app.TextPaste {
-		return app.TextState{}, false
+	if event.Kind != vivaapp.TextInsert && event.Kind != vivaapp.TextPaste {
+		return vivaapp.TextState{}, false
 	}
 	sel := rich.input.Selection()
 	if event.HasReplacement && (event.Replacement.Start != sel.Start || event.Replacement.End != sel.End) {
-		return app.TextState{}, false
+		return vivaapp.TextState{}, false
 	}
 	if sel.Start == sel.End {
-		return app.TextState{}, false
+		return vivaapp.TextState{}, false
 	}
 	if rich.revealState.active != nil {
 		if rich.input.String() != rich.revealState.active.value {
-			return app.TextState{}, false
+			return vivaapp.TextState{}, false
 		}
 		mapped := rich.revealState.active.selection(rich.input)
 		if min(mapped.Anchor, mapped.Head) < rich.block.Start || max(mapped.Anchor, mapped.Head) > rich.block.End {
-			return app.TextState{}, false
+			return vivaapp.TextState{}, false
 		}
 	}
 	lo, hi := min(sel.Start, sel.End), max(sel.Start, sel.End)
 	val := rich.input.String()
 	loByte, hiByte := byteOffsetOfRune(val, lo), byteOffsetOfRune(val, hi)
 	if loByte < 0 || hiByte > len(val) || loByte >= hiByte {
-		return app.TextState{}, false
+		return vivaapp.TextState{}, false
 	}
 	selected := val[loByte:hiByte]
 	if strings.TrimSpace(selected) == "" || strings.ContainsAny(selected, "\r\n") {
-		return app.TextState{}, false
+		return vivaapp.TextState{}, false
 	}
 
 	switch event.Kind {
-	case app.TextInsert:
+	case vivaapp.TextInsert:
 		var wrapCmd formatCommand
 		switch event.Text {
 		case "*":
@@ -720,40 +720,40 @@ func tryRenderedSelectionSmartWrap(state *model, event app.TextEvent) (app.TextS
 		case "=":
 			wrapCmd = cmdHighlight
 		default:
-			return app.TextState{}, false
+			return vivaapp.TextState{}, false
 		}
 		syncPendingRenderedForSelection(state)
 		if !state.rich.active || state.rich.input == nil || state.rich.input.Selection().Start == state.rich.input.Selection().End {
-			return app.TextState{}, false
+			return vivaapp.TextState{}, false
 		}
 		beforeSource := current.Text()
 		prevMessage := state.message
 		if !state.runRenderedInline(wrapCmd) || current.Text() == beforeSource {
 			state.message = prevMessage
-			return app.TextState{}, false
+			return vivaapp.TextState{}, false
 		}
 		state.refreshInlineReveal()
 		next := renderedInputState(state.rich.input)
 		next.Redraw = true
 		return next, true
 
-	case app.TextPaste:
+	case vivaapp.TextPaste:
 		normalizedURL := pastedWebAddress(strings.TrimSpace(event.Text))
 		if normalizedURL == "" {
-			return app.TextState{}, false
+			return vivaapp.TextState{}, false
 		}
 		syncPendingRenderedForSelection(state)
 		if !state.rich.active || state.rich.input == nil || state.rich.input.Selection().Start == state.rich.input.Selection().End {
-			return app.TextState{}, false
+			return vivaapp.TextState{}, false
 		}
 		srcSel, ok := state.renderedInlineSelection(false)
 		if !ok || srcSel.Anchor == srcSel.Head {
-			return app.TextState{}, false
+			return vivaapp.TextState{}, false
 		}
 		beforeSource := current.Text()
 		res := command.SetLink([]byte(beforeSource), srcSel, normalizedURL, current.Newline())
 		if res.Err != nil {
-			return app.TextState{}, false
+			return vivaapp.TextState{}, false
 		}
 		if len(res.Patches) == 0 {
 			next := renderedInputState(state.rich.input)
@@ -764,12 +764,12 @@ func tryRenderedSelectionSmartWrap(state *model, event app.TextEvent) (app.TextS
 		state.commitRenderedInline(srcSel, res, true)
 		if current.Text() == beforeSource {
 			state.message = prevMessage
-			return app.TextState{}, false
+			return vivaapp.TextState{}, false
 		}
 		state.refreshInlineReveal()
 		next := renderedInputState(state.rich.input)
 		next.Redraw = true
 		return next, true
 	}
-	return app.TextState{}, false
+	return vivaapp.TextState{}, false
 }

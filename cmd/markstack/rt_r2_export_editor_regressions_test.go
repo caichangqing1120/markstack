@@ -526,7 +526,7 @@ func TestR2P1_2_SmartPunctTableLinksReplacementCanvasUndoAndIMECommitCRLF(t *tes
 		st, dr := testDriver(t)
 		st.preferences.SmartPunctuation = true
 		st.preferences.Language = "en"
-		st.systemEnglish = true
+		st.chrome.locale.SetSystemEnglish(true)
 		st.session.Current().Replace(tc.initial)
 		if err := dr.Resize(1100, 780); err != nil {
 			t.Fatal(err)

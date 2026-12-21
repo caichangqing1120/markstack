@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/aiclient"
 	"markstack/internal/editproposal"
 	"markstack/internal/markdownedit"
+	"markstack/internal/mcpbridge"
 	"markstack/internal/mcpclient"
 	"markstack/internal/workspace"
 	"path/filepath"
@@ -85,7 +86,7 @@ type aiPromptBar struct {
 	actionOptions   []int
 	target          aiTarget
 	editor          *text.Editor
-	input           app.TextInput
+	input           vivaapp.TextInput
 	returnFocus     gfx.ID
 	resources       []mcpResourceRef
 	vaultRefs       []aiVaultCapsule
@@ -323,7 +324,7 @@ func (ctrl aiController) aiDocumentRange(value string, focus gfx.ID) (start, end
 	start, end = len(value), len(value)
 	switch ctrl.state.mode {
 	case editMode, splitMode:
-		if ctrl.state.mode == splitMode && focus == readModeID && ctrl.state.readingSelectionValid() {
+		if ctrl.state.mode == splitMode && focus == readModeID && readingSelectionValid(&ctrl.state.reading, ctrl.state.mode, ctrl.state.session.Current()) {
 			return ctrl.aiReadingRange(value)
 		}
 		if from, to, ok := ctrl.aiSelectionRange(sourceID); ok {
@@ -368,7 +369,7 @@ func (ctrl aiController) aiDocumentRange(value string, focus gfx.ID) (start, end
 }
 
 func (ctrl aiController) aiReadingRange(value string) (start, end int, selected bool) {
-	if !ctrl.state.readingSelection.Empty() && ctrl.state.readingSelectionValid() {
+	if !ctrl.state.reading.Selection.Empty() && readingSelectionValid(&ctrl.state.reading, ctrl.state.mode, ctrl.state.session.Current()) {
 		selection := ctrl.state.readingHighlight()
 		blocks := ctrl.state.preview.sourceBlocks
 		from, to, prefix, suffix, ok := renderedSelectionSourceRange([]byte(value), blocks, renderedMapping(&ctrl.state.parsed, blocks), selection.first, selection.last, selection.firstOffset, selection.lastOffset)
@@ -415,7 +416,7 @@ func (ctrl aiController) aiSelectionRange(focus gfx.ID) (start, end int, ok bool
 		selection := document.Editor.Selection()
 		start, end = byteOffsetOfRune(value, selection.Start), byteOffsetOfRune(value, selection.End)
 	case richInputID:
-		selection, valid := ctrl.state.markdownCommandSelection(app.TextEvent{})
+		selection, valid := ctrl.state.markdownCommandSelection(vivaapp.TextEvent{})
 		if !valid {
 			return 0, 0, false
 		}
@@ -594,7 +595,7 @@ func (ctrl aiController) newAIProposal(target aiTarget, source editproposal.Sour
 		return editproposal.Proposal{}, "", editproposal.ErrStaleDocument
 	}
 	return editproposal.Proposal{
-		ID: newMCPRequestID(), Source: source, DocumentID: document.ID, Generation: target.generation, Path: document.Path,
+		ID: mcpbridge.NewRequestID(), Source: source, DocumentID: document.ID, Generation: target.generation, Path: document.Path,
 		BaseHash: target.hash, Start: target.start, End: target.end, OriginalText: committed[target.start:target.end],
 		Mode: editproposal.ModeReplace, CreatedAt: time.Now(),
 	}, committed, nil

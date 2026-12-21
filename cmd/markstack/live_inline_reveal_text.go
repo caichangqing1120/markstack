@@ -5,53 +5,53 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/text"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/markdownedit"
 )
 
-func (c activeSurfaceController) onLiveSpanText(event app.TextEvent) (app.TextState, bool) {
+func (c activeSurfaceController) onLiveSpanText(event vivaapp.TextEvent) (vivaapp.TextState, bool) {
 	s := c.state
 	rich := &s.rich
 	draft := rich.revealState.live
 	if draft == nil || rich.input == nil {
-		return app.TextState{}, false
+		return vivaapp.TextState{}, false
 	}
 	current := s.session.Current()
 	if current == nil || current.ID != draft.docID || current.Text() != draft.baseSource || current.ReadOnly() {
 		c.exitLiveSpan(false)
-		return app.TextStateOf(rich.input), true
+		return vivaapp.TextStateOf(rich.input), true
 	}
-	if event.Kind == app.TextCommandEvent && (event.Command == app.TextUndo || event.Command == app.TextRedo) {
+	if event.Kind == vivaapp.TextCommandEvent && (event.Command == vivaapp.TextUndo || event.Command == vivaapp.TextRedo) {
 		if _, composing := rich.input.Composition(); !composing {
 			return s.stepSourceHistory(event.Command, false), true
 		}
 	}
-	if event.Kind == app.TextCommandEvent && (event.Command == app.TextInsertNewline || event.Command == app.TextInsertLineBreak) {
+	if event.Kind == vivaapp.TextCommandEvent && (event.Command == vivaapp.TextInsertNewline || event.Command == vivaapp.TextInsertLineBreak) {
 		if _, composing := rich.input.Composition(); !composing {
 			c.commitLiveSpan(false)
 			return renderedInputState(rich.input), true
 		}
 	}
-	if event.Kind == app.TextCancelComposition {
+	if event.Kind == vivaapp.TextCancelComposition {
 		event.Apply(rich.input)
 		c.syncLiveDraftDirty(draft)
-		return app.TextStateOf(rich.input), true
+		return vivaapp.TextStateOf(rich.input), true
 	}
-	if event.Kind == app.TextCommandEvent && event.Command == app.TextSelectAll {
+	if event.Kind == vivaapp.TextCommandEvent && event.Command == vivaapp.TextSelectAll {
 		value := rich.input.String()
 		if c.liveDraftRegionIntact(draft, value) {
 			start := utf8.RuneCountInString(value[:draft.viewPrefix])
 			end := utf8.RuneCountInString(value[:len(value)-draft.viewSuffix])
 			rich.input.SetSelection(text.Range{Start: start, End: end})
-			return app.TextStateOf(rich.input), true
+			return vivaapp.TextStateOf(rich.input), true
 		}
 	}
 	_, wasComposing := rich.input.Composition()
 	previous := rich.input.String()
 	previousSelection := rich.input.Selection()
-	if event.Kind == app.TextSetSelection && !wasComposing {
+	if event.Kind == vivaapp.TextSetSelection && !wasComposing {
 		event.Apply(rich.input)
 		return c.afterLiveSelection(draft, previousSelection), true
 	}
@@ -60,16 +60,16 @@ func (c activeSurfaceController) onLiveSpanText(event app.TextEvent) (app.TextSt
 		if _, composing := rich.input.Composition(); !composing {
 			c.commitLiveSpanAfterComposition(draft)
 		}
-		return app.TextStateOf(rich.input), true
+		return vivaapp.TextStateOf(rich.input), true
 	}
 	if _, composing := rich.input.Composition(); composing {
-		return app.TextStateOf(rich.input), true
+		return vivaapp.TextStateOf(rich.input), true
 	}
 	value := rich.input.String()
 	if !c.liveDraftRegionIntact(draft, value) {
 		rich.input = text.NewEditor(previous)
 		rich.input.SetSelection(previousSelection)
-		return app.TextStateOf(rich.input), true
+		return vivaapp.TextStateOf(rich.input), true
 	}
 	c.syncLiveDraftDirtyValue(draft, value)
 	// The native text system repaints from the returned TextState, so queuing
@@ -108,24 +108,24 @@ func (c activeSurfaceController) syncLiveDraftDirtyValue(draft *liveSpanDraft, v
 	}
 }
 
-func (c activeSurfaceController) afterLiveSelection(draft *liveSpanDraft, previous text.Range) app.TextState {
+func (c activeSurfaceController) afterLiveSelection(draft *liveSpanDraft, previous text.Range) vivaapp.TextState {
 	s := c.state
 	rich := &s.rich
 	value := rich.input.String()
 	sel := rich.input.Selection()
 	if sel.Start != sel.End {
-		return app.TextStateOf(rich.input)
+		return vivaapp.TextStateOf(rich.input)
 	}
 	caret := byteOffsetOfRune(value, sel.Start)
 	start, end := draft.viewPrefix, len(value)-draft.viewSuffix
 	if caret >= start && caret <= end {
-		return app.TextStateOf(rich.input)
+		return vivaapp.TextStateOf(rich.input)
 	}
 	if c.commitLiveSpan(false) {
 		return renderedInputState(rich.input)
 	}
 	rich.input.SetSelection(previous)
-	return app.TextStateOf(rich.input)
+	return vivaapp.TextStateOf(rich.input)
 }
 
 func validLiveRaw(kind, raw, baseSource string, span markdownedit.InlineSpan) bool {
@@ -223,15 +223,15 @@ func liveCandidateSnapshot(rich *renderedEditor, draft *liveSpanDraft, raw, cand
 	return nil, false
 }
 
-func liveSelectionMoveCommand(command app.TextCommand) bool {
+func liveSelectionMoveCommand(command vivaapp.TextCommand) bool {
 	switch command {
-	case app.TextMoveLeft, app.TextMoveRight,
-		app.TextMoveLeftAndModifySelection, app.TextMoveRightAndModifySelection,
-		app.TextMoveLineStart, app.TextMoveLineEnd,
-		app.TextMoveLineStartAndModifySelection, app.TextMoveLineEndAndModifySelection,
-		app.TextMoveDocumentStart, app.TextMoveDocumentEnd,
-		app.TextMoveWordLeft, app.TextMoveWordRight,
-		app.TextMoveWordLeftAndModifySelection, app.TextMoveWordRightAndModifySelection:
+	case vivaapp.TextMoveLeft, vivaapp.TextMoveRight,
+		vivaapp.TextMoveLeftAndModifySelection, vivaapp.TextMoveRightAndModifySelection,
+		vivaapp.TextMoveLineStart, vivaapp.TextMoveLineEnd,
+		vivaapp.TextMoveLineStartAndModifySelection, vivaapp.TextMoveLineEndAndModifySelection,
+		vivaapp.TextMoveDocumentStart, vivaapp.TextMoveDocumentEnd,
+		vivaapp.TextMoveWordLeft, vivaapp.TextMoveWordRight,
+		vivaapp.TextMoveWordLeftAndModifySelection, vivaapp.TextMoveWordRightAndModifySelection:
 		return true
 	}
 	return false

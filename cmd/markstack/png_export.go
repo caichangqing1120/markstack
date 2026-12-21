@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/vivaui/viva/app"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/exporthtml"
 	"markstack/internal/exportpng"
@@ -25,10 +25,10 @@ type shareCardExportSnapshot struct {
 }
 
 func (state *model) exportActivePNG() {
-	state.exportPNGWithPicker(app.SaveFile)
+	state.exportPNGWithPicker(vivaapp.SaveFile)
 }
 
-func (state *model) exportPNGWithPicker(pick func(app.SaveFileOptions) (string, error)) {
+func (state *model) exportPNGWithPicker(pick func(vivaapp.SaveFileOptions) (string, error)) {
 	runDocumentExport(state, pick, documentExportSpec{
 		useVaultAssets: true,
 		toastRenderErr: true,
@@ -66,10 +66,10 @@ func (state *model) activeShareCardTheme() string {
 }
 
 func (state *model) exportActiveShareCard() {
-	state.exportShareCardWithPicker(app.SaveFile)
+	state.exportShareCardWithPicker(vivaapp.SaveFile)
 }
 
-func (state *model) exportShareCardWithPicker(pick func(app.SaveFileOptions) (string, error)) {
+func (state *model) exportShareCardWithPicker(pick func(vivaapp.SaveFileOptions) (string, error)) {
 	runDocumentExport(state, pick, documentExportSpec{
 		useVaultAssets: true,
 		toastRenderErr: true,

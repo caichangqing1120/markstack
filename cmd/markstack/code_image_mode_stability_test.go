@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
+	"markstack/cmd/markstack/editoradapter"
 )
 
 func TestUnsupportedFenceClickStaysInRenderedMode(t *testing.T) {
@@ -108,7 +109,7 @@ func TestPendingImagePasteKeepsRenderedMode(t *testing.T) {
 	clickID(t, driver, renderedRows.At(0))
 	current := state.session.Current()
 	state.imageHost.paste = &pendingImagePaste{
-		document: current, editor: current.Editor, path: path, source: source,
+		document: current, editor: editoradapter.Native(current.Editor), path: path, source: source,
 		start: 6, end: 6, remoteURL: "https://cdn.example/image.png",
 	}
 	state.applyImagePaste()

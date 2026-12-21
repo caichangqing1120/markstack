@@ -50,7 +50,7 @@ func repairRange(r *publicationResult, issue publication.Issue) (int, int) {
 	switch issue.Kind {
 	case "diagram-text":
 		item := r.diagrams[issue.Block]
-		first, last = item.first, item.last
+		first, last = item.First, item.Last
 	case "wide-table":
 		item := r.proof.Tables[issue.Block]
 		first, last = item.FirstPage, item.LastPage
@@ -118,11 +118,11 @@ func (review *publicationRepair) paintParts(s *model, p *publicationPanel, c *gf
 
 func diagramOutcome(s *model, m diagramMeasurement) string {
 	layout := s.local("纵向", "Portrait")
-	if m.landscape {
+	if m.Landscape {
 		layout = s.local("横向", "Landscape")
 	}
-	if m.last > m.first {
-		layout += fmt.Sprintf(s.local(" · %d 页", " · %d pages"), m.last-m.first+1)
+	if m.Last > m.First {
+		layout += fmt.Sprintf(s.local(" · %d 页", " · %d pages"), m.Last-m.First+1)
 	}
-	return diagramPoints(m.pt) + " · " + layout
+	return publication.DiagramPoints(m.Pt) + " · " + layout
 }

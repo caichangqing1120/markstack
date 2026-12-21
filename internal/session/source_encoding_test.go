@@ -147,7 +147,7 @@ func TestLegacyEncodingNativeCompositionCommitsOnlyFinalText(t *testing.T) {
 	}
 	s, d, path := legacyDocument(t, raw)
 	d.Editor.SetSelection(text.Range{Start: 1, End: 2})
-	if !d.Editor.TentativeCompositionEnabled() || !d.Editor.ApplyComposition(text.CompositionEvent{Phase: text.CompositionUpdate, Text: "pin", Selected: text.Range{Start: 3, End: 3}}) {
+	if !d.Editor.TentativeCompositionEnabled() || !d.Editor.ApplyComposition(CompositionEvent{Phase: CompositionUpdate, Text: "pin", Selected: text.Range{Start: 3, End: 3}}) {
 		t.Fatal("source editor did not enable the native history-aware composition route")
 	}
 	if d.Text() != "apinb\r\n" || d.Editor.CommittedString() != "ab\r\n" || !d.Dirty() {
@@ -157,8 +157,8 @@ func TestLegacyEncodingNativeCompositionCommitsOnlyFinalText(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertDiskBytes(t, path, raw)
-	d.Editor.ApplyComposition(text.CompositionEvent{Phase: text.CompositionResult, Text: "新"})
-	d.Editor.ApplyComposition(text.CompositionEvent{Phase: text.CompositionCommit})
+	d.Editor.ApplyComposition(CompositionEvent{Phase: CompositionResult, Text: "新"})
+	d.Editor.ApplyComposition(CompositionEvent{Phase: CompositionCommit})
 	if err := d.SyncEncoding(); err != nil {
 		t.Fatal(err)
 	}
@@ -344,7 +344,7 @@ func TestLegacyEncodingNativeCompositionCancelPreservesAliasesAndCommittedRecove
 	raw := []byte{0x80, '|', 0xa2, 0xe3}
 	s, d, path := legacyDocument(t, raw)
 	d.Editor.SetSelection(text.Range{Start: 1, End: 2})
-	d.Editor.ApplyComposition(text.CompositionEvent{Phase: text.CompositionUpdate, Text: "pin"})
+	d.Editor.ApplyComposition(CompositionEvent{Phase: CompositionUpdate, Text: "pin"})
 	recovery := s.RecoverySnapshot()
 	if len(recovery.Drafts) != 1 || recovery.Drafts[0].Body != "€€" || !recovery.Drafts[0].SourceUnavailable {
 		t.Fatalf("preedit leaked into recovery or claimed unproved provenance: %+v", recovery)
@@ -362,7 +362,7 @@ func TestLegacyEncodingNativeCompositionCancelPreservesAliasesAndCommittedRecove
 	}
 	assertDiskBytes(t, path, raw)
 	d.Editor.SetSelection(text.Range{Start: 1, End: 1})
-	d.Editor.ApplyComposition(text.CompositionEvent{Phase: text.CompositionUpdate, Text: "new"})
+	d.Editor.ApplyComposition(CompositionEvent{Phase: CompositionUpdate, Text: "new"})
 	d.Editor.CancelComposition()
 	if d.Dirty() {
 		t.Fatal("an unselected cancelled preedit made the document dirty")

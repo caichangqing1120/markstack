@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -11,10 +10,10 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/vivaui/viva/app"
+	"markstack/cmd/markstack/vivaapp"
 
-	"markstack/internal/editorcore"
 	"markstack/internal/exporthtml"
+	"markstack/internal/exporttemplate"
 	"markstack/internal/i18n"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
@@ -169,13 +168,13 @@ func (c directExportCoordinator) preflightTemplate(format string) error {
 	t := c.state.preferences.ExportTemplates.Set(format).Current()
 	switch format {
 	case "docx":
-		_, err := loadWordTemplate(t)
+		_, err := exporttemplate.LoadWordTemplate(t)
 		return err
 	case "html":
-		_, err := loadHTMLTemplate(t)
+		_, err := exporttemplate.LoadHTMLTemplate(t)
 		return err
 	case "pdf":
-		_, err := loadPDFTemplate(t)
+		_, err := exporttemplate.LoadPDFTemplate(t)
 		return err
 	}
 	return nil
@@ -324,47 +323,11 @@ func checkTemplateOutputFiles(output string, files []string, protectPrefix strin
 		if file == "" {
 			continue
 		}
-		if cleanOutput == filepath.Clean(file) || info != nil && sameTemplateFile(info, file) {
+		if cleanOutput == filepath.Clean(file) || info != nil && exporttemplate.SameTemplateFile(info, file) {
 			return fmt.Errorf("%s: %s", protectPrefix, filepath.Base(file))
 		}
 	}
 	return nil
-}
-
-func expandDocumentBytesSnapshot(workspaceRoot, docPath string, kind workspace.DocumentKind, raw []byte) []byte {
-	if workspaceRoot == "" || kind != workspace.MarkdownKind || !bytes.Contains(raw, []byte("![[")) {
-		return raw
-	}
-	root, rel := workspace.DocumentReferenceRoot(workspaceRoot, docPath)
-	return workspace.ExpandTransclusions(root, rel, raw, 3)
-}
-
-func expandBibTeXSnapshot(workspaceRoot, docPath string, kind workspace.DocumentKind, raw []byte, preset string, local func(string, string) string) []byte {
-	if workspaceRoot == "" || kind != workspace.MarkdownKind || !strings.Contains(string(raw), "[@") {
-		return raw
-	}
-	root, _ := workspace.DocumentReferenceRoot(workspaceRoot, docPath)
-	if root != workspaceRoot {
-		return raw
-	}
-	entries, err := workspace.LoadWorkspaceBibTeX(root)
-	if err != nil || len(entries) == 0 {
-		return raw
-	}
-	style := "default"
-	lang := editorcore.DetectDocumentLanguage(string(raw))
-	if preset == "academic" {
-		if lang == "zh" {
-			style = "gbt7714"
-		} else {
-			style = "apa"
-		}
-	}
-	heading := local("参考文献", "References")
-	if lang == "en" {
-		heading = "References"
-	}
-	return workspace.ExpandCitationsWithStyle(raw, entries, heading, style)
 }
 
 // runDocumentExport enforces the fixed 6-step asynchronous export contract across
@@ -378,7 +341,7 @@ func expandBibTeXSnapshot(workspaceRoot, docPath string, kind workspace.Document
 //  5. Final pre-rename cancellation check and three-state atomic write.
 //  6. Explicit Delivery.Post check and at-most-once UI settlement guarded by
 //     window liveness and jobID.
-func runDocumentExport(state *model, pick func(app.SaveFileOptions) (string, error), spec documentExportSpec) {
+func runDocumentExport(state *model, pick func(vivaapp.SaveFileOptions) (string, error), spec documentExportSpec) {
 	coord := directExportCoordinator{state: state}
 	// Step 1: Preflight gates (never open picker when blocked).
 	if active := directExports.active(state); active != nil {
@@ -416,12 +379,12 @@ func runDocumentExport(state *model, pick func(app.SaveFileOptions) (string, err
 
 	// Step 2: Save Picker and template output protection.
 	baseTitle := strings.TrimSuffix(current.Title, filepath.Ext(current.Title))
-	path, err := pick(app.SaveFileOptions{
+	path, err := pick(vivaapp.SaveFileOptions{
 		Title:            spec.dialogTitle,
 		SuggestedName:    baseTitle + spec.nameSuffix,
 		DefaultExtension: spec.defaultExt,
 	})
-	if errors.Is(err, app.ErrCanceled) {
+	if errors.Is(err, vivaapp.ErrCanceled) {
 		return
 	}
 	if err != nil {
@@ -521,9 +484,9 @@ func executeDirectExportWorker(ctx context.Context, req directExportRequest, spe
 			canceledBeforeCommit: true,
 		}
 	}
-	source := expandDocumentBytesSnapshot(req.workspaceRoot, req.docPath, req.docKind, req.source)
+	source := workspace.ExpandDocumentBytesSnapshot(req.workspaceRoot, req.docPath, req.docKind, req.source)
 	if spec.expandBibTeX {
-		source = expandBibTeXSnapshot(req.workspaceRoot, req.docPath, req.docKind, source, req.pdfPreset, req.local)
+		source = workspace.ExpandBibTeXSnapshot(req.workspaceRoot, req.docPath, req.docKind, source, req.pdfPreset, req.local)
 	}
 	projected, mediaLoad, err := prepareExportMediaSnapshot(req.media, source)
 	if err != nil {

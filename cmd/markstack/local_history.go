@@ -7,6 +7,7 @@ import (
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/internal/editorcore"
 	"markstack/internal/historydiff"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
@@ -175,7 +176,7 @@ func (state *model) restoreLocalSnapshot(index int) bool {
 		if strings.HasPrefix(before, "\ufeff") {
 			start = len("\ufeff")
 		}
-		textValue := normalizeMarkdownNewlines(rawText, cur.Newline())
+		textValue := editorcore.NormalizeMarkdownNewlines(rawText, cur.Newline())
 		beforeRune := utf8.RuneCountInString(before[:start])
 		beforeRange := text.Range{Start: beforeRune, End: beforeRune}
 		if err := cur.ApplyPatches([]session.Patch{{Start: start, End: len(before), Text: textValue}}, beforeRange, beforeRange); err != nil {

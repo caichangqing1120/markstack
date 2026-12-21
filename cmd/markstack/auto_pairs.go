@@ -5,7 +5,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/vivaui/viva/app"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/markdownedit"
 	"markstack/internal/workspace"
 )
@@ -31,7 +31,7 @@ var punctuationPairs = map[string]string{
 
 // Return true when the edit is complete. Otherwise the normal native text
 // pipeline applies the (possibly paired) insertion as a single undo unit.
-func prepareAutoPair(state *model, event *app.TextEvent) (handled, moveInside bool) {
+func prepareAutoPair(state *model, event *vivaapp.TextEvent) (handled, moveInside bool) {
 	rich, current := &state.rich, state.session.Current()
 	if current == nil || current.ReadOnly() || current.Kind != workspace.MarkdownKind || !rich.active || rich.block.IsCard() ||
 		rich.source != current.Text() || current.ID != rich.documentID || rich.input.String() != rich.block.Visible || rich.imeState.pendingCross || state.slash.documentID != 0 {
@@ -42,7 +42,7 @@ func prepareAutoPair(state *model, event *app.TextEvent) (handled, moveInside bo
 		rich.pair = nil
 		return false, false
 	}
-	if sel.Start != sel.End && !state.preferences.DisableSelectionWrap && event.Kind == app.TextInsert {
+	if sel.Start != sel.End && !state.preferences.DisableSelectionWrap && event.Kind == vivaapp.TextInsert {
 		if close := punctuationPairs[event.Text]; close != "" {
 			rich.pair = nil
 			source, ok := state.markdownCommandSelection(*event)
@@ -65,13 +65,13 @@ func prepareAutoPair(state *model, event *app.TextEvent) (handled, moveInside bo
 	p := rich.pair
 	paired := p.atCloser(value, at)
 	empty := paired && at == p.start+len(p.open)
-	if event.Kind == app.TextCommandEvent && event.Command == app.TextDeleteBackward && empty {
+	if event.Kind == vivaapp.TextCommandEvent && event.Command == vivaapp.TextDeleteBackward && empty {
 		event.HasReplacement = true
-		event.Replacement = app.TextRange{Start: sel.End - utf8.RuneCountInString(p.open), End: sel.End + utf8.RuneCountInString(p.close)}
+		event.Replacement = vivaapp.TextRange{Start: sel.End - utf8.RuneCountInString(p.open), End: sel.End + utf8.RuneCountInString(p.close)}
 		rich.pair = p.parent
 		return false, false
 	}
-	if event.Kind != app.TextInsert || event.Text == "" {
+	if event.Kind != vivaapp.TextInsert || event.Text == "" {
 		return false, false
 	}
 	typed := event.Text
@@ -79,7 +79,7 @@ func prepareAutoPair(state *model, event *app.TextEvent) (handled, moveInside bo
 		// Whitespace makes a pending delimiter literal. Keep list, fence and
 		// wiki-link triggers available at the same caret.
 		event.HasReplacement = true
-		event.Replacement = app.TextRange{Start: sel.End, End: sel.End + utf8.RuneCountInString(p.close)}
+		event.Replacement = vivaapp.TextRange{Start: sel.End, End: sel.End + utf8.RuneCountInString(p.close)}
 		rich.pair = p.parent
 		return false, false
 	}
@@ -157,7 +157,7 @@ func stageMarkdownPair(state *model, marker, left, right string) bool {
 	if !ok {
 		// Only replace the triggering characters. The rest of the paragraph
 		// can contain markup that is absent from the native editor's text.
-		pos, valid := state.markdownCommandSelection(app.TextEvent{})
+		pos, valid := state.markdownCommandSelection(vivaapp.TextEvent{})
 		visible := rich.block.Visible
 		at := rich.input.ByteOffset(rich.input.Caret())
 		from := pos.Head - (at - len(left))

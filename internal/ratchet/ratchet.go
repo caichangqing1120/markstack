@@ -33,11 +33,16 @@ import (
 	"strings"
 )
 
-// Options configures AST metric extraction.
+// Options configures AST metric extraction and repository-wide file gates.
 type Options struct {
-	TargetType           string
-	SubsystemFiles       []string
-	ExtraOwnedSubsystems []string
+	TargetType             string
+	SubsystemFiles         []string
+	ExtraOwnedSubsystems   []string
+	ScanRoots              []string
+	BaselineNewFileMax     int
+	NewProdFiles           []string
+	BaselineNewTestFileMax int
+	NewTestFiles           []string
 }
 
 // DefaultOptions returns MarkStack's default Ratchet analysis options for cmd/markstack.
@@ -49,7 +54,7 @@ func DefaultOptions() Options {
 	}
 }
 
-// Report holds the AST-measured god-object metrics for a directory.
+// Report holds the AST-measured god-object metrics and repository file metrics.
 type Report struct {
 	FilesParsed        int
 	ModelFields        int
@@ -60,6 +65,16 @@ type Report struct {
 	SubsystemFields    int
 	SubsystemCount     int
 	FlattenedFields    int
+
+	CmdTotalLines    int
+	ProdFilesScanned int
+	ProdTotalLines   int
+	TestFilesScanned int
+	TestTotalLines   int
+	MaxProdFilePath  string
+	MaxProdFileLines int
+	MaxTestFilePath  string
+	MaxTestFileLines int
 }
 
 // Limits mirrors scripts/ratchet.json thresholds.
@@ -68,6 +83,14 @@ type Limits struct {
 	MaxModelMethods       int      `json:"maxModelMethods"`
 	MaxTotalModelRoutines int      `json:"maxTotalModelRoutines,omitempty"`
 	MaxFlattenedFields    int      `json:"maxFlattenedFields,omitempty"`
+	MaxFileLines          int      `json:"maxFileLines,omitempty"`
+	MaxTestFileLines      int      `json:"maxTestFileLines,omitempty"`
+	MaxCmdFiles           int      `json:"maxCmdFiles,omitempty"`
+	MaxCmdTotalLines      int      `json:"maxCmdTotalLines,omitempty"`
+	NewFileBaseCommit     string   `json:"newFileBaseCommit,omitempty"`
+	MaxNewFileLines       int      `json:"maxNewFileLines,omitempty"`
+	MaxNewTestFileLines   int      `json:"maxNewTestFileLines,omitempty"`
+	LineLimitExemptFiles  []string `json:"lineLimitExemptFiles,omitempty"`
 	WindowsExcludedTests  []string `json:"windowsExcludedTests"`
 }
 

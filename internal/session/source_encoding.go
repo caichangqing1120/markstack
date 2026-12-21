@@ -9,7 +9,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/vivaui/viva/text"
 	"markstack/internal/editing"
 	"markstack/internal/workspace"
 )
@@ -23,8 +22,8 @@ type encodingInsertion struct {
 	fragments workspace.SourceFragments
 }
 type encodingJournal struct {
-	editor      *text.Editor
-	cursor      text.HistoryCursor
+	editor      Editor
+	cursor      HistoryCursor
 	source      *workspace.SourceMap
 	ops         map[int]encodingOperation
 	first, last int
@@ -39,7 +38,7 @@ func (document *Document) EncodingExplicit() bool           { return document.sn
 
 // EncodingHistory distinguishes equal text backed by different original bytes
 // without encoding the whole document during recovery's unchanged-state check.
-func (document *Document) EncodingHistory() (text.HistoryCursor, bool) {
+func (document *Document) EncodingHistory() (HistoryCursor, bool) {
 	err := document.SyncEncoding()
 	return document.encoding.cursor, err == nil
 }
@@ -139,7 +138,7 @@ func (document *Document) SyncEncoding() error {
 	}
 	for _, frame := range frames {
 		for _, step := range frame.Steps {
-			if step.Primitive == text.HistoryNoPrimitive {
+			if step.Primitive == HistoryNoPrimitive {
 				continue
 			}
 			if j.source.Len() != step.BeforeBytes {
@@ -148,7 +147,7 @@ func (document *Document) SyncEncoding() error {
 			}
 			var err error
 			switch step.Operation {
-			case text.HistoryForward:
+			case HistoryForward:
 				key := step.Context.Current
 				for boundary := max(key, j.first); boundary <= j.last; boundary++ {
 					delete(j.ops, boundary)
@@ -158,9 +157,9 @@ func (document *Document) SyncEncoding() error {
 				}
 				j.last = key
 				op := encodingOperation{position: step.Position}
-				if step.Primitive == text.HistoryDelete {
+				if step.Primitive == HistoryDelete {
 					op.removed, err = j.source.Splice(step.Position, step.Position+step.Length, workspace.SourceFragments{})
-				} else if step.Primitive == text.HistoryInsert {
+				} else if step.Primitive == HistoryInsert {
 					op.inserted = workspace.NewSourceFragments(step.Length)
 					for i, insertion := range j.insertions {
 						if insertion.position == step.Position && insertion.fragments.Len() == step.Length {
@@ -176,9 +175,9 @@ func (document *Document) SyncEncoding() error {
 				if err == nil {
 					j.ops[key] = op
 				}
-			case text.HistoryUndo, text.HistoryRedo:
+			case HistoryUndo, HistoryRedo:
 				key := step.Context.Current
-				if step.Operation == text.HistoryRedo {
+				if step.Operation == HistoryRedo {
 					key++
 				}
 				op, exists := j.ops[key]
@@ -187,7 +186,7 @@ func (document *Document) SyncEncoding() error {
 					break
 				}
 				remove, insert := op.inserted, op.removed
-				if step.Operation == text.HistoryRedo {
+				if step.Operation == HistoryRedo {
 					remove, insert = op.removed, op.inserted
 				}
 				if remove.Len()+insert.Len() != step.Length {
@@ -252,8 +251,8 @@ func (document *Document) RestoreEncodedSnapshot(raw []byte) error {
 		return nil
 	}
 	before := directedNativeSelection(document.Editor)
-	after := text.Range{Start: min(before.Start, utf8.RuneCountInString(decoded.Text)), End: min(before.End, utf8.RuneCountInString(decoded.Text))}
-	edits := []text.Replacement{{Range: text.Range{End: document.Editor.RuneCount()}, Text: decoded.Text}}
+	after := Range{Start: min(before.Start, utf8.RuneCountInString(decoded.Text)), End: min(before.End, utf8.RuneCountInString(decoded.Text))}
+	edits := []Replacement{{Range: Range{End: document.Editor.RuneCount()}, Text: decoded.Text}}
 	if !document.trackLineEndingHistory() {
 		return ErrLineEndingHistoryUnavailable
 	}
@@ -265,7 +264,7 @@ func (document *Document) RestoreEncodedSnapshot(raw []byte) error {
 	}
 	beforeChoice := document.Newline()
 	afterChoice := lineEndingUndoValue(newline)
-	options := text.ReplaceRangesOptions{AfterSelection: &after, AfterUndoValue: &afterChoice}
+	options := ReplaceRangesOptions{AfterSelection: &after, AfterUndoValue: &afterChoice}
 	if err := document.Editor.ValidateReplaceRanges(edits, options); err != nil {
 		return err
 	}

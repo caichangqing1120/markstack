@@ -12,6 +12,7 @@ import (
 
 	"github.com/vivaui/viva/text"
 
+	_ "markstack/cmd/markstack/editoradapter"
 	"markstack/internal/editorcore"
 	"markstack/internal/exportdocx"
 	"markstack/internal/exporthtml"

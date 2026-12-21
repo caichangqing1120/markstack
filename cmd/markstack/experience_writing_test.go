@@ -9,6 +9,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"markstack/internal/markdownedit"
+	"markstack/internal/typolint"
 )
 
 func TestExperienceSentence(t *testing.T) {
@@ -56,8 +57,8 @@ func TestExperienceSentenceSourceSecondChineseLine(t *testing.T) {
 
 func TestExperienceProofreading(t *testing.T) {
 	s := "错词,示例。\r\n\r\n`错词` $错词$ [错词](x) <span>错词</span>\r\n\r\n~~~\r\n错词\r\n~~~"
-	findings := writingFindings(s, []writingTerm{{"错词", "正词"}})
-	if len(findings) != 2 || findings[0].replacement != "正词" || findings[1].replacement != "，" {
+	findings := typolint.Findings(s, []typolint.Term{{Original: "错词", Replacement: "正词"}})
+	if len(findings) != 2 || findings[0].Replacement != "正词" || findings[1].Replacement != "，" {
 		t.Fatalf("findings=%+v", findings)
 	}
 }
@@ -70,8 +71,8 @@ func TestExperienceProofreadingProtectsOnlyTechnicalRanges(t *testing.T) {
 		"<!-- 错词 -->", "<br title='错词'>",
 	} {
 		source := "错词 " + fragment + " 错词"
-		got := writingFindings(source, []writingTerm{{"错词", "正词"}})
-		if len(got) != 2 || got[0].start != 0 || got[1].start != strings.LastIndex(source, "错词") {
+		got := typolint.Findings(source, []typolint.Term{{Original: "错词", Replacement: "正词"}})
+		if len(got) != 2 || got[0].Start != 0 || got[1].Start != strings.LastIndex(source, "错词") {
 			t.Errorf("source %q findings=%+v", source, got)
 		}
 	}
@@ -84,11 +85,11 @@ func TestExperienceProofreadingTagLikeTextAndUnclosedHTML(t *testing.T) {
 		"<span title='错词'>", "<em title='错词'></b>", "<span>`</span>` 错词</span>",
 	} {
 		source := "前文 " + fragment + " 错词 中文Go"
-		got := writingFindings(source, []writingTerm{{"错词", "正词"}})
-		if len(got) != 1 || got[0].start != strings.LastIndex(source, "错词") {
+		got := typolint.Findings(source, []typolint.Term{{Original: "错词", Replacement: "正词"}})
+		if len(got) != 1 || got[0].Start != strings.LastIndex(source, "错词") {
 			t.Errorf("source %q findings=%+v", source, got)
 		}
-		if lint := lintWritingProse(source); !strings.HasSuffix(lint.FixedText, "错词 中文 Go") {
+		if lint := typolint.LintProse(source); !strings.HasSuffix(lint.FixedText, "错词 中文 Go") {
 			t.Errorf("missing spacing after %q: %q", fragment, lint.FixedText)
 		}
 	}
@@ -106,8 +107,8 @@ func TestExperienceProofreadingApplyBeforeLocate(t *testing.T) {
 
 func TestExperienceProofreadingTableHTMLIsCellLocal(t *testing.T) {
 	source := "| 文本 | 文本 |\n|---|---|\n| <span>错词 | 错词</span> |\n| <span>错词</span> | `<div>` 错词 |\n"
-	got := writingFindings(source, []writingTerm{{"错词", "正词"}})
-	if len(got) != 3 || got[0].start != strings.Index(source, "错词") || got[2].start != strings.LastIndex(source, "错词") {
+	got := typolint.Findings(source, []typolint.Term{{Original: "错词", Replacement: "正词"}})
+	if len(got) != 3 || got[0].Start != strings.Index(source, "错词") || got[2].Start != strings.LastIndex(source, "错词") {
 		t.Fatalf("table ranges %+v", got)
 	}
 }
@@ -121,11 +122,11 @@ func TestExperienceProofreadingTypographyAcrossStylesAndTables(t *testing.T) {
 		{"段落,示例 <span>HTML,中文</span> 中文Go", "段落，示例 <span>HTML,中文</span> 中文 Go"},
 		{"| 标题Go | 代码 |\r\n|---|---|\n| 值,示例 | `代码Go` |\r\n", "| 标题 Go | 代码 |\r\n|---|---|\n| 值，示例 | `代码Go` |\r\n"},
 	} {
-		got := lintWritingProse(tc.source)
+		got := typolint.LintProse(tc.source)
 		if got.FixedText != tc.want || !got.Changed || len(got.Issues) == 0 {
 			t.Errorf("source %q got %q want %q", tc.source, got.FixedText, tc.want)
 		}
-		if again := lintWritingProse(got.FixedText); again.Changed {
+		if again := typolint.LintProse(got.FixedText); again.Changed {
 			t.Errorf("second pass changed %q to %q", got.FixedText, again.FixedText)
 		}
 	}
@@ -329,7 +330,7 @@ func TestExperienceProofreadingRejectsStaleSuggestion(t *testing.T) {
 
 func TestExperienceProofreadingExistingTypographyEntry(t *testing.T) {
 	source := "第一段,示例。\r\n\n[链接,中文](safe.md)\r\n\r\n<span>HTML,中文</span>\n\n`代码,中文` 和 $x,中文$\r\n"
-	got := lintWritingProse(source)
+	got := typolint.LintProse(source)
 	want := strings.Replace(source, "第一段,示例", "第一段，示例", 1)
 	if !got.Changed || got.FixedText != want {
 		t.Fatalf("actual %q want %q", got.FixedText, want)

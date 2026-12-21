@@ -450,7 +450,7 @@ func (panel *outlinePanel) applyOutlinePlan(state *model, source string, plan ma
 
 	state.resetDocumentView()
 	current.Editor.MoveTo(afterRune, false)
-	state.pendingSourceAnchor = afterRune
+	state.viewport.PendingSourceAnchor = afterRune
 	nextSource := current.Editor.CommittedString()
 	panel.index(current.ID, nextSource)
 	state.outlines = panel.entries

@@ -168,7 +168,7 @@ func (d overlayDispatcher) handleCommandPaletteKey(event gfx.KeyEvent) (gfx.Even
 		return gfx.EventResult{}, false
 	}
 	if !event.Release && event.Key != gfx.KeyUnknown && event.Key != gfx.KeySpace &&
-		(s.preferences.Shortcuts.Matches(keybindings.PaletteFiles, event) || s.preferences.Shortcuts.Matches(keybindings.PaletteCommands, event)) {
+		(s.preferences.Shortcuts.Matches(keybindings.PaletteFiles, keybindingsEvent(event)) || s.preferences.Shortcuts.Matches(keybindings.PaletteCommands, keybindingsEvent(event))) {
 		return s.onShortcut(event), true
 	}
 	return s.paletteCtrl().onKey(event), true
@@ -390,7 +390,7 @@ func (d overlayDispatcher) handleSettingsKey(event gfx.KeyEvent) (gfx.EventResul
 		return result, true
 	}
 	if !event.Release && s.settings.capturing == keybindings.None && !s.confirmingShortcuts() &&
-		s.preferences.Shortcuts.Matches(keybindings.AppSettings, event) && s.pendingFormatCompositionFocus().IsZero() {
+		s.preferences.Shortcuts.Matches(keybindings.AppSettings, keybindingsEvent(event)) && s.pendingFormatCompositionFocus().IsZero() {
 		s.dismissSettings()
 		return gfx.EventResult{Handled: true, Repaint: true}, true
 	}
@@ -472,7 +472,14 @@ func (d overlayDispatcher) handleTreeTrashConfirmKey(event gfx.KeyEvent) (gfx.Ev
 }
 
 func (d overlayDispatcher) handlePresentationKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
-	return d.state.onPresentationKey(event)
+	result, handled, closed := d.state.panels.presentation.onKey(event)
+	if closed {
+		d.state.deferEditingFocus()
+	}
+	if result.Repaint || closed {
+		d.state.invalidator.Invalidate()
+	}
+	return result, handled
 }
 
 func (d overlayDispatcher) handleChangesetKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
@@ -650,7 +657,11 @@ func (d overlayDispatcher) dispatchInlineControlKey(event gfx.KeyEvent) (gfx.Eve
 			if event.Modifiers&gfx.ModifierShift != 0 {
 				direction = -1
 			}
-			stepDocumentFind(s, direction)
+			if focus, moved := s.find.step(direction); !focus.IsZero() {
+				s.focusRequest = focus
+			} else if moved {
+				selectDocumentMatch(s)
+			}
 			return gfx.EventResult{Handled: true, Repaint: true}, true
 		case gfx.KeyEscape:
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: closeDocumentFind(s)}, true

@@ -13,7 +13,7 @@ func smoothScrollFixture(t *testing.T) (*model, func(gfx.ScrollEvent), func(time
 	state, driver := testDriver(t)
 	state.session.Current().Replace(strings.Repeat("Paragraph line for wheel glide.\n\n", 400))
 	clickID(t, driver, readModeID)
-	state.wheel.enabled = true
+	state.viewport.Enabled = true
 	scroll := func(event gfx.ScrollEvent) {
 		t.Helper()
 		event.X, event.Y = state.previewRect.X+40, state.previewRect.Y+80
@@ -42,8 +42,8 @@ func TestWheelNotchGlidesToTarget(t *testing.T) {
 		t.Fatalf("glide should be in flight at 40ms, got %v", mid)
 	}
 	advance(400 * time.Millisecond)
-	if state.previewScroll != 120 || state.wheel.active {
-		t.Fatalf("glide should settle exactly on the target: scroll=%v active=%v", state.previewScroll, state.wheel.active)
+	if state.previewScroll != 120 || state.viewport.Active {
+		t.Fatalf("glide should settle exactly on the target: scroll=%v active=%v", state.previewScroll, state.viewport.Active)
 	}
 }
 
@@ -66,8 +66,8 @@ func TestWheelNotchesAccumulateWhileGliding(t *testing.T) {
 func TestPreciseScrollStaysImmediate(t *testing.T) {
 	state, scroll, _ := smoothScrollFixture(t)
 	scroll(gfx.ScrollEvent{DeltaY: 30, Precise: true})
-	if state.previewScroll != 30 || state.wheel.active {
-		t.Fatalf("touchpad scroll should apply immediately: scroll=%v active=%v", state.previewScroll, state.wheel.active)
+	if state.previewScroll != 30 || state.viewport.Active {
+		t.Fatalf("touchpad scroll should apply immediately: scroll=%v active=%v", state.previewScroll, state.viewport.Active)
 	}
 }
 
@@ -86,23 +86,23 @@ func TestWheelGlideYieldsToOtherScrollChanges(t *testing.T) {
 	scroll(gfx.ScrollEvent{DeltaY: 600})
 	state.previewScroll = 10 // navigation, find, or caret follow moved the view
 	advance(500 * time.Millisecond)
-	if state.previewScroll != 10 || state.wheel.active {
-		t.Fatalf("glide should abandon a scroll it no longer owns: scroll=%v active=%v", state.previewScroll, state.wheel.active)
+	if state.previewScroll != 10 || state.viewport.Active {
+		t.Fatalf("glide should abandon a scroll it no longer owns: scroll=%v active=%v", state.previewScroll, state.viewport.Active)
 	}
 }
 
 func TestWheelGlideHonorsReducedMotion(t *testing.T) {
 	state, scroll, _ := smoothScrollFixture(t)
-	state.wheel.reduce = true
+	state.viewport.Reduce = true
 	scroll(gfx.ScrollEvent{DeltaY: 120})
-	if state.previewScroll != 120 || state.wheel.active {
-		t.Fatalf("reduced motion should keep instant scrolling: scroll=%v active=%v", state.previewScroll, state.wheel.active)
+	if state.previewScroll != 120 || state.viewport.Active {
+		t.Fatalf("reduced motion should keep instant scrolling: scroll=%v active=%v", state.previewScroll, state.viewport.Active)
 	}
 }
 
 func TestWheelGlideRestoresEditorAfterScrollingBack(t *testing.T) {
 	state, driver := testDriver(t)
-	state.wheel.enabled = true
+	state.viewport.Enabled = true
 	state.session.Current().Replace("Plain prose.\n\n" + strings.Repeat("More text.\n\n", 60))
 	clickID(t, driver, renderedModeID)
 	clickID(t, driver, renderedRows.At(0))
@@ -134,7 +134,7 @@ func TestWheelGlideStopsOnEditorInputAndModeChange(t *testing.T) {
 	for _, action := range []string{"typing", "source", "arrow", "switch tab"} {
 		t.Run(action, func(t *testing.T) {
 			state, driver := testDriver(t)
-			state.wheel.enabled = true
+			state.viewport.Enabled = true
 			state.session.Current().Replace(strings.Repeat("这是一段中文长文，测试边滚动边输入。", 90))
 			if action == "switch tab" {
 				state.session.NewPlainText().Replace("Other")
@@ -145,7 +145,7 @@ func TestWheelGlideStopsOnEditorInputAndModeChange(t *testing.T) {
 			if err := driver.Scroll(gfx.ScrollEvent{X: state.previewRect.X + 40, Y: state.previewRect.Y + 80, DeltaY: 96}); err != nil {
 				t.Fatal(err)
 			}
-			if !state.wheel.active {
+			if !state.viewport.Active {
 				t.Fatal("expected an active wheel glide")
 			}
 			switch action {
@@ -166,7 +166,7 @@ func TestWheelGlideStopsOnEditorInputAndModeChange(t *testing.T) {
 			case "switch tab":
 				clickID(t, driver, tabRows.At(1))
 			}
-			if state.wheel.active {
+			if state.viewport.Active {
 				t.Fatal("prior glide is still active")
 			}
 			scroll := state.previewScroll
@@ -182,28 +182,33 @@ func TestWheelGlideSettlesAtLargeOffsets(t *testing.T) {
 	state.mode = readMode
 	state.preview.height = 3_000_000
 	state.previewScroll = 2_200_000
-	state.glidePreviewBy(48, 0, state.preview.height)
+	state.viewport.GlideBy(48, 0, state.preview.height, state.previewScroll, 0, state.mode)
 	var canvas gfx.Canvas
 	var now time.Duration
 	canvas.SetClock(func() time.Duration { return now })
 	for range 144 {
 		now += time.Second / 144
 		canvas.BeginFrame()
-		state.stepPreviewGlide(&canvas)
+		result := state.viewport.Step(now, canvas.HasClock(), canvas.ReduceMotion(), 0, state.mode, state.previewScroll, 0, state.preview.height, false)
+		if result.Apply {
+			state.previewScroll = result.Scroll
+		}
 		canvas.EndFrame()
 	}
-	if state.wheel.active || canvas.Animating() || state.previewScroll != 2_200_048 {
-		t.Fatalf("glide did not settle at 144Hz: offset=%v active=%v", state.previewScroll, state.wheel.active)
+	if state.viewport.Active || canvas.Animating() || state.previewScroll != 2_200_048 {
+		t.Fatalf("glide did not settle at 144Hz: offset=%v active=%v", state.previewScroll, state.viewport.Active)
 	}
 }
 
 func TestDetachedWindowGetsFreshWheelState(t *testing.T) {
 	parent := newModel()
 	t.Cleanup(parent.shutdownBackground)
-	parent.wheel = previewWheel{enabled: true, active: true, target: 100}
+	parent.viewport.Enabled = true
+	parent.viewport.Active = true
+	parent.viewport.Target = 100
 	child := newDetachedWindowModel(parent)
 	t.Cleanup(child.shutdownBackground)
-	if !child.wheelGlides(gfx.ScrollEvent{DeltaY: 48}) || child.wheel.active {
-		t.Fatalf("unexpected detached wheel: %+v", child.wheel)
+	if !child.viewport.WheelGlides(false, 0, child.mode) || child.viewport.Active {
+		t.Fatalf("unexpected detached wheel: %+v", child.viewport)
 	}
 }

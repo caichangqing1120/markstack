@@ -5,12 +5,11 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/keymap"
 )
 
 func TestPastePlainDefaultYieldsOnlyToAnExplicitBinding(t *testing.T) {
-	chord := keymap.Chord{Modifiers: keymap.Primary | gfx.ModifierShift, Char: 'v'}
+	chord := keymap.Chord{Modifiers: keymap.Primary | modShift, Char: 'v'}
 	event := shortcut("V", chord.Modifiers)
 	defaults := Overrides{}
 	if defaults.Resolve(event, ContextRich) != PastePlain || len(defaults.Chords(PastePlain)) != 1 {

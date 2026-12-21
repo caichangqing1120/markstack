@@ -6,11 +6,12 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 
+	"markstack/internal/exporttemplate"
 	"markstack/internal/i18n"
 	"markstack/internal/icons"
 	"markstack/internal/session"
@@ -42,7 +43,7 @@ type templateManager struct {
 	deleting string
 	original string
 	item     session.ExportTemplate
-	fields   map[gfx.ID]*app.TextInput
+	fields   map[gfx.ID]*vivaapp.TextInput
 }
 
 func templateText(s *model, key string) string {
@@ -52,9 +53,9 @@ func templateText(s *model, key string) string {
 func (m *templateManager) begin(s *model, item session.ExportTemplate) {
 	m.deleting = ""
 	m.original, m.item = item.Name, item
-	m.fields = map[gfx.ID]*app.TextInput{}
+	m.fields = map[gfx.ID]*vivaapp.TextInput{}
 	for id, value := range map[gfx.ID]string{templateNameID: item.Name, templateFileID: item.File, templateCSSID: item.CSSFile, templateHeaderID: item.Header, templateFooterID: item.Footer, templateAuthorID: item.Author, templateExtraID: item.ExtraHTML} {
-		m.fields[id] = &app.TextInput{Editor: text.NewEditor(value)}
+		m.fields[id] = &vivaapp.TextInput{Editor: text.NewEditor(value)}
 	}
 	s.settings.scroll, s.settings.feedback = 0, ""
 	s.focusRequest = templateNameID
@@ -104,7 +105,7 @@ func (m *templateManager) save(s *model) {
 		s.settings.feedback = templateText(s, "badname")
 		return
 	}
-	if err := validateTemplate(m.format, item); err != nil {
+	if err := exporttemplate.ValidateTemplate(m.format, item); err != nil {
 		s.settings.feedback = templateText(s, "failed") + " · " + err.Error()
 		return
 	}
@@ -129,8 +130,8 @@ func (m *templateManager) pickFile(s *model, id gfx.ID, ext string) {
 	if ext == "html" {
 		pattern += ";*.htm"
 	}
-	files, err := app.OpenFiles(app.OpenFileOptions{Title: templateText(s, "choose"), Filters: []app.FileFilter{{Name: strings.ToUpper(ext), Pattern: pattern}}})
-	if !s.settingsOpen || s.settings.section != settingsExport || m.fields[id] != field || errors.Is(err, app.ErrCanceled) {
+	files, err := vivaapp.OpenFiles(vivaapp.OpenFileOptions{Title: templateText(s, "choose"), Filters: []vivaapp.FileFilter{{Name: strings.ToUpper(ext), Pattern: pattern}}})
+	if !s.settingsOpen || s.settings.section != settingsExport || m.fields[id] != field || errors.Is(err, vivaapp.ErrCanceled) {
 		return
 	}
 	if err != nil {
@@ -223,7 +224,7 @@ func (view settingsView) paintTemplates(bounds ui.Rect) {
 		} else {
 			view.button(useID, i18n.Text(s.effectiveLocale(), "ui.use"), btn, false, true, func() {
 				if i >= 0 {
-					if err := validateTemplate(m.format, item); err != nil {
+					if err := exporttemplate.ValidateTemplate(m.format, item); err != nil {
 						s.settings.feedback = tr("failed") + " · " + err.Error()
 						return
 					}

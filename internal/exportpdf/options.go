@@ -13,21 +13,21 @@ import (
 )
 
 type Options struct {
-	sourceBlocks      []exporthtml.PDFBlock
-	Proof             *Proof
-	Repairs           Repairs
-	Paper             string
-	MarginMM, BodyPt  float64
-	Template          PageTemplate
-	Title             string
-	Header            bool
-	FooterPageNumbers bool
-	IncludeTOC        bool
-	KeepWithFigures   bool // Keep a heading with the first figure that follows it.
-	FallbackEmoji     bool
-	Preset            string // "standard", "compact", "tech", "academic", "official"
-	CJKVisualSpacing  bool
-	PunctCompression  string                    // "", "all", "edges", "off"
+	sourceBlocks       []exporthtml.PDFBlock
+	Proof              *Proof
+	Repairs            Repairs
+	Paper              string
+	MarginMM, BodyPt   float64
+	Template           PageTemplate
+	Title              string
+	Header             bool
+	FooterPageNumbers  bool
+	IncludeTOC         bool
+	KeepWithFigures    bool // Keep a heading with the first figure that follows it.
+	FallbackEmoji      bool
+	Preset             string // "standard", "compact", "tech", "academic", "official"
+	CJKVisualSpacing   bool
+	PunctCompression   string                    // "", "all", "edges", "off"
 	Language           string                    // "", "zh", "en" (auto-detected when empty)
 	SerifFont          []byte                    // optional TrueType serif body font for "academic" / "official" presets
 	BoldFont           []byte                    // optional TrueType bold sans-serif font for headings and strong text

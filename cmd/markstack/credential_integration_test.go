@@ -11,6 +11,7 @@ import (
 
 	"markstack/internal/aiclient"
 	"markstack/internal/imagehost"
+	"markstack/internal/portablemode"
 	"markstack/internal/secrets"
 	"markstack/internal/syncbackup"
 )
@@ -95,7 +96,7 @@ func TestPortableModeRoutesCredentialConfigurationAndPreservesOverrides(t *testi
 	for _, name := range []string{"MARKSTACK_SETTINGS_PATH", "MARKSTACK_SESSION_PATH", "MARKSTACK_RECOVERY_PATH", "MARKSTACK_RECENT_PATH", "MARKSTACK_SNAPSHOTS_DIR", "MARKSTACK_AI_CONFIG_PATH", "MARKSTACK_IMAGEHOST_PATH"} {
 		t.Setenv(name, "")
 	}
-	if _, active, err := applyPortableEnvironmentIfPresent(""); !active || err != nil {
+	if _, active, err := portablemode.ApplyEnvironmentIfPresent(""); !active || err != nil {
 		t.Fatal("explicit portable directory was not activated")
 	}
 	for name, file := range map[string]string{"MARKSTACK_AI_CONFIG_PATH": "ai.json", "MARKSTACK_IMAGEHOST_PATH": "imagehost.json"} {
@@ -105,7 +106,7 @@ func TestPortableModeRoutesCredentialConfigurationAndPreservesOverrides(t *testi
 	}
 	override := filepath.Join(canonicalTestDir(t), "explicit", "ai.json")
 	t.Setenv("MARKSTACK_AI_CONFIG_PATH", override)
-	applyPortableEnvironmentIfPresent("")
+	portablemode.ApplyEnvironmentIfPresent("")
 	if os.Getenv("MARKSTACK_AI_CONFIG_PATH") != override {
 		t.Fatal("portable mode overwrote an explicit credential config path")
 	}

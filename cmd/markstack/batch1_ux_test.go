@@ -19,6 +19,7 @@ import (
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/internal/editorcore"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
 	"markstack/internal/session"
@@ -1001,13 +1002,13 @@ func TestH29EllipsizeStyleSelectedWordCountAndDocInfoCardCache(t *testing.T) {
 			var words []text.Range
 			start, lastEnd := -1, 0
 			for offset, ch := range source {
-				if cjkLetter(ch) {
+				if editorcore.CJKLetter(ch) {
 					if start >= 0 {
 						words = append(words, text.Range{Start: start, End: lastEnd})
 						start = -1
 					}
 					words = append(words, text.Range{Start: offset, End: offset + utf8.RuneLen(ch)})
-				} else if wordLetter(ch) || start >= 0 && unicode.IsMark(ch) {
+				} else if editorcore.WordLetter(ch) || start >= 0 && unicode.IsMark(ch) {
 					if start < 0 {
 						start = offset
 					}
@@ -1015,7 +1016,7 @@ func TestH29EllipsizeStyleSelectedWordCountAndDocInfoCardCache(t *testing.T) {
 				} else if start >= 0 {
 					if ch == '\'' || ch == '’' {
 						next, _ := utf8.DecodeRuneInString(source[offset+utf8.RuneLen(ch):])
-						if wordLetter(next) && !cjkLetter(next) {
+						if editorcore.WordLetter(next) && !editorcore.CJKLetter(next) {
 							continue
 						}
 					}
@@ -1150,13 +1151,13 @@ func TestH29EllipsizeStyleSelectedWordCountAndDocInfoCardCache(t *testing.T) {
 			"\n\n\n",
 			"第一段\r\n\r\n第二段\n\n   \n\n第三段",
 		} {
-			gotNS, gotP := computeDocInfo(src)
+			gotNS, gotP := editorcore.ComputeDocInfo(src)
 			wantNS, wantP := refDocInfo(src)
 			if gotNS != wantNS || gotP != wantP {
-				t.Fatalf("computeDocInfo(%q) = (%d, %d), want (%d, %d)", src, gotNS, gotP, wantNS, wantP)
+				t.Fatalf("editorcore.ComputeDocInfo(%q) = (%d, %d), want (%d, %d)", src, gotNS, gotP, wantNS, wantP)
 			}
 		}
-		if _, p := computeDocInfo("a\n   \nb"); p != 1 {
+		if _, p := editorcore.ComputeDocInfo("a\n   \nb"); p != 1 {
 			t.Fatalf("pseudo-blank line \"a\\n   \\nb\" paragraphs = %d, want 1", p)
 		}
 

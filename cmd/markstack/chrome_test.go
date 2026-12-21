@@ -576,8 +576,8 @@ func TestChromePaperTopbarScrollHairlineTitleMenuAndQuietTyping(t *testing.T) {
 	if err := driver.Scroll(gfx.ScrollEvent{X: state.sourceRect.X + 20, Y: state.sourceRect.Y + 20, DeltaY: 200}); err != nil {
 		t.Fatal(err)
 	}
-	if state.chrome.scrollTopY <= 8 || !hasTopbarHairline(driver.Snapshot()) {
-		t.Fatalf("scrolled topbar should reveal 1px hairline: scrollTopY=%v", state.chrome.scrollTopY)
+	if state.chrome.view.ScrollTopY <= 8 || !hasTopbarHairline(driver.Snapshot()) {
+		t.Fatalf("scrolled topbar should reveal 1px hairline: scrollTopY=%v", state.chrome.view.ScrollTopY)
 	}
 
 	// Read mode scrolled renders a 1.5px reading progress hairline.
@@ -623,7 +623,7 @@ func TestChromePaperTopbarScrollHairlineTitleMenuAndQuietTyping(t *testing.T) {
 	if err := driver.Type("quiet typing"); err != nil {
 		t.Fatal(err)
 	}
-	if !state.chrome.quietChrome {
+	if !state.chrome.view.QuietChrome {
 		t.Fatal("plain typing into source editor did not enable quietChrome")
 	}
 	quietPal := quietChromePalette(state, pal)
@@ -636,20 +636,20 @@ func TestChromePaperTopbarScrollHairlineTitleMenuAndQuietTyping(t *testing.T) {
 	if err := driver.Move(400, 200); err != nil {
 		t.Fatal(err)
 	}
-	if state.chrome.quietChrome {
+	if state.chrome.view.QuietChrome {
 		t.Fatal("pointer move did not wake quietChrome")
 	}
 	// Typing again re-enters quietChrome; modifier shortcut wakes it cleanly.
 	if err := driver.Type("!"); err != nil {
 		t.Fatal(err)
 	}
-	if !state.chrome.quietChrome {
+	if !state.chrome.view.QuietChrome {
 		t.Fatal("second plain typing edit did not re-enable quietChrome")
 	}
 	if handled, err := driver.ShortcutChord(primaryModifier()|gfx.ModifierShift, 'm'); err != nil || !handled {
 		t.Fatalf("ViewFormatBar shortcut failed: handled=%v err=%v", handled, err)
 	}
-	if state.chrome.quietChrome {
+	if state.chrome.view.QuietChrome {
 		t.Fatal("modifier shortcut did not wake quietChrome")
 	}
 }

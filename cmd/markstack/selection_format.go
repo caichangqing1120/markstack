@@ -165,7 +165,7 @@ func paintSelectionFormat(state *model, canvas *gfx.Canvas, palette colors) {
 	bubbleShown := false
 	defer func() {
 		if !bubbleShown {
-			state.motion.pulseAlpha(canvas, "selection-bubble", false, 0, 0)
+			state.viewport.Motion.PulseAlpha(time.Now(), canvas.ReduceMotion(), canvas.RequestFrame, "selection-bubble", false, 0, 0)
 		}
 	}()
 
@@ -189,7 +189,7 @@ func paintSelectionFormat(state *model, canvas *gfx.Canvas, palette colors) {
 			return
 		}
 		// A glide can carry the editor offscreen several frames after the notch.
-		if (focus == richInputID && rich.rect.Width > 0 && !state.wheel.active) || state.mode != renderedMode || state.selection.active || !rich.active || rich.input != state.richScrollFocus || rich.documentID != current.ID || rich.documentID != state.richScrollDocument {
+		if (focus == richInputID && rich.rect.Width > 0 && !state.viewport.Active) || state.mode != renderedMode || state.selection.active || !rich.active || rich.input != state.richScrollFocus || rich.documentID != current.ID || rich.documentID != state.richScrollDocument {
 			state.richScrollFocus = nil
 		}
 	}
@@ -408,7 +408,7 @@ func paintSelectionFormat(state *model, canvas *gfx.Canvas, palette colors) {
 	}
 
 	bubbleShown = true
-	progress := state.motion.pulseAlpha(canvas, "selection-bubble", true, 0, 115*time.Millisecond)
+	progress := state.viewport.Motion.PulseAlpha(time.Now(), canvas.ReduceMotion(), canvas.RequestFrame, "selection-bubble", true, 0, 115*time.Millisecond)
 	entryOffset := (1 - progress) * 4
 	y := baseY + min(3, entryOffset)
 	if flippedBelow {
@@ -573,7 +573,7 @@ func (state *model) paintFloatingAIOnly(canvas *gfx.Canvas, palette colors, clip
 	if baseY+height > clip.Y+clip.Height {
 		return false
 	}
-	progress := state.motion.pulseAlpha(canvas, "selection-bubble", true, 0, 115*time.Millisecond)
+	progress := state.viewport.Motion.PulseAlpha(time.Now(), canvas.ReduceMotion(), canvas.RequestFrame, "selection-bubble", true, 0, 115*time.Millisecond)
 	y := baseY + (1-progress)*4
 	if flippedBelow {
 		y = baseY - (1-progress)*2

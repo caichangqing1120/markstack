@@ -19,8 +19,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/vivaui/viva/text"
-
 	"markstack/internal/workspace"
 )
 
@@ -644,7 +642,7 @@ func (session *Session) RestoreRecoveryWithOptions(snapshot RecoverySnapshot, op
 		if savedNewline == "" {
 			savedNewline = draft.Newline
 		}
-		editor := text.NewEditor(draft.Body)
+		editor := newEditor(draft.Body)
 		editor.MoveTo(0, false)
 		kind := workspace.KindOf(draft.Path)
 		if draft.Path == "" {

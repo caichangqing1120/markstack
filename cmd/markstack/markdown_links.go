@@ -10,7 +10,6 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
@@ -19,9 +18,12 @@ import (
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/parser"
 	mdtext "github.com/yuin/goldmark/text"
+	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownsyntax"
 	"markstack/internal/session"
+	"markstack/internal/viewportmotion"
 	"markstack/internal/workspace"
 )
 
@@ -383,7 +385,7 @@ func (state *model) followMarkdownLink(destination string) gfx.EventResult {
 	parsed, local := markdownLinkURL(destination)
 	if !local {
 		if markdownedit.SafeLinkURL(destination) {
-			if err := app.OpenURL(destination); err != nil {
+			if err := vivaapp.OpenURL(destination); err != nil {
 				state.message = err.Error()
 			}
 		}
@@ -434,14 +436,14 @@ func (state *model) followMarkdownLink(destination string) gfx.EventResult {
 	}
 	state.message = ""
 	if parsed.Fragment != "" {
-		if targetByte, ok := resolveFootnoteFragmentOffset(current.Text(), parsed.Fragment); ok {
+		if targetByte, ok := markdownsyntax.ResolveFootnoteFragmentOffset(current.Text(), parsed.Fragment); ok {
 			if state.mode == editMode || state.mode == splitMode {
-				state.sourceAnchor = scrollMotion{}
-				state.pendingSourceAnchor = byteOffsetToRune(current.Text(), targetByte)
+				state.viewport.SourceAnchor = viewportmotion.Motion{}
+				state.viewport.PendingSourceAnchor = markdownsyntax.ByteOffsetToRune(current.Text(), targetByte)
 				result.Focus = sourceID
 			}
 			if state.mode != editMode {
-				state.pendingAnchor = targetByte
+				state.viewport.PendingAnchor = targetByte
 				state.anchor = scrollMotion{}
 				state.writing = writingMotion{}
 			}
@@ -459,12 +461,12 @@ func (state *model) followMarkdownLink(destination string) gfx.EventResult {
 		}
 		entry := panel.entries[index]
 		if state.mode == editMode || state.mode == splitMode {
-			state.sourceAnchor = scrollMotion{}
-			state.pendingSourceAnchor = entry.Rune
+			state.viewport.SourceAnchor = viewportmotion.Motion{}
+			state.viewport.PendingSourceAnchor = entry.Rune
 			result.Focus = sourceID
 		}
 		if state.mode != editMode {
-			state.pendingAnchor = entry.start
+			state.viewport.PendingAnchor = entry.start
 			state.anchor = scrollMotion{}
 			state.writing = writingMotion{}
 		}
@@ -473,11 +475,11 @@ func (state *model) followMarkdownLink(destination string) gfx.EventResult {
 }
 
 func (state *model) paintSourceAnchor(canvas *gfx.Canvas, snapshotCaret int) bool {
-	if state.pendingSourceAnchor < 0 {
+	if state.viewport.PendingSourceAnchor < 0 {
 		return false
 	}
 	state.writing.tracking = false
-	position := state.stats.byteAt(state.pendingSourceAnchor)
+	position := state.stats.byteAt(state.viewport.PendingSourceAnchor)
 	target, ok := state.source.YAtOffset(position)
 	if !ok {
 		return true
@@ -491,24 +493,24 @@ func (state *model) paintSourceAnchor(canvas *gfx.Canvas, snapshotCaret int) boo
 		target = max(0, min(target, state.source.MaxScrollY()))
 	}
 	previous := state.sourceWritingScroll()
-	state.setSourceWritingScroll(state.sourceAnchor.step(canvas, previous, target))
+	state.setSourceWritingScroll(state.viewport.SourceAnchor.Step(canvas.Now(), canvas.RequestFrameIn, previous, target))
 	if state.sourceWritingScroll() != previous {
 		canvas.RequestFrame()
 	}
-	if !state.sourceAnchor.active {
+	if !state.viewport.SourceAnchor.Active {
 		if current := state.session.Current(); !current.Composing() && snapshotCaret != position {
-			current.Editor.MoveTo(state.pendingSourceAnchor, false)
+			current.Editor.MoveTo(state.viewport.PendingSourceAnchor, false)
 			canvas.RequestFrame()
 		}
-		state.pendingSourceAnchor = -1
+		state.viewport.PendingSourceAnchor = -1
 	}
 	return true
 }
 
 func (state *model) previewAnchor(canvas *gfx.Canvas, bounds ui.Rect) {
-	if state.pendingAnchor >= 0 {
-		start := state.preview.embeds.PreviewOffset(state.pendingAnchor)
-		state.pendingAnchor = -1
+	if state.viewport.PendingAnchor >= 0 {
+		start := state.preview.embeds.PreviewOffset(state.viewport.PendingAnchor)
+		state.viewport.PendingAnchor = -1
 		index := sort.Search(len(state.parsed.Blocks), func(index int) bool { return state.parsed.Blocks[index].Start > start }) - 1
 		if index >= 0 && index < len(state.preview.blocks) {
 			if state.mode == renderedMode && state.sourceLocation == nil && !(state.rich.active && state.rich.index == index) && !(state.codeBlock.active && state.codeBlock.renderedIndex == index) && !(state.table.active && state.table.renderedIndex == index) {
@@ -520,8 +522,8 @@ func (state *model) previewAnchor(canvas *gfx.Canvas, bounds ui.Rect) {
 			target := max(minimum, min(state.preview.blocks[index].top-8, maximum))
 			state.previewScroll = state.anchor.step(canvas, state.previewScroll, target)
 		}
-	} else if state.anchor.active {
-		state.previewScroll = state.anchor.step(canvas, state.previewScroll, state.anchor.target)
+	} else if state.anchor.Active {
+		state.previewScroll = state.anchor.step(canvas, state.previewScroll, state.anchor.Target)
 	}
 }
 
@@ -539,7 +541,7 @@ func (state *model) markdownLinkAt(event gfx.PointerEvent) string {
 			if dest := state.localLinks.at(offset); dest != "" {
 				return dest
 			}
-			return footnoteDestinationAt(source, offset)
+			return markdownsyntax.FootnoteDestinationAt(source, offset)
 		}
 	}
 	if !contains(state.previewRect, point) {

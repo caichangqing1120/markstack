@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/workspace"
 )
 
@@ -24,7 +24,7 @@ func paintDocumentAssets(state *model, canvas *gfx.Canvas, palette colors, box u
 	}
 	button := func(id int, caption string, x, y, w float32, disabled bool, action func() error) {
 		paintStyledButton(canvas, assetControls.At(id), caption, "", gfx.Icon{}, ui.Rect{X: box.X + x, Y: box.Y + y, Width: w, Height: 30}, btnSecondary, false, disabled, palette, func() {
-			if err := action(); err != nil && !errors.Is(err, app.ErrCanceled) {
+			if err := action(); err != nil && !errors.Is(err, vivaapp.ErrCanceled) {
 				a.status = assetErrorText(state, err)
 			}
 		})
@@ -153,14 +153,14 @@ func paintDocumentAssets(state *model, canvas *gfx.Canvas, palette colors, box u
 		return nil
 	})
 	button(9, state.local("重选图片", "Choose image"), 22, 222, 128, empty || isRemoteImage(a.refs[a.index].Destination) || locked, func() error {
-		files, err := app.OpenFiles(app.OpenFileOptions{Title: state.local("重选图片", "Choose image")})
+		files, err := vivaapp.OpenFiles(vivaapp.OpenFileOptions{Title: state.local("重选图片", "Choose image")})
 		if err != nil || len(files) != 1 {
 			return err
 		}
 		return a.prepare(state, map[string]string{a.refs[a.index].Destination: files[0]}, false)
 	})
 	button(10, state.local("批量重连", "Reconnect folder"), 158, 222, 148, empty || locked, func() error {
-		directory, err := app.OpenDirectory(app.OpenDirectoryOptions{Title: state.local("选择含同名图片的文件夹", "Choose folder containing matching images")})
+		directory, err := vivaapp.OpenDirectory(vivaapp.OpenDirectoryOptions{Title: state.local("选择含同名图片的文件夹", "Choose folder containing matching images")})
 		if err != nil || directory == "" {
 			return err
 		}
@@ -191,7 +191,7 @@ func paintDocumentAssets(state *model, canvas *gfx.Canvas, palette colors, box u
 	button(11, state.local("复制归集", "Collect copies"), 314, 222, 130, empty || locked, func() error { return a.prepare(state, nil, true) })
 	button(13, state.local("自动修复图片", "Auto-repair images"), 198, 268, 180, empty || locked, func() error { return a.startImageRepair(state, false) })
 	button(12, state.local("保存便携包", "Save ZIP package"), 22, 268, 165, false, func() error {
-		target, err := app.SaveFile(app.SaveFileOptions{Title: state.local("创建便携文章包", "Create portable article package"), SuggestedName: strings.TrimSuffix(filepath.Base(a.path), filepath.Ext(a.path)) + ".zip", DefaultExtension: "zip"})
+		target, err := vivaapp.SaveFile(vivaapp.SaveFileOptions{Title: state.local("创建便携文章包", "Create portable article package"), SuggestedName: strings.TrimSuffix(filepath.Base(a.path), filepath.Ext(a.path)) + ".zip", DefaultExtension: "zip"})
 		if err != nil || target == "" {
 			return err
 		}

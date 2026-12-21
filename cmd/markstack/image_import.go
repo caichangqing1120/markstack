@@ -8,11 +8,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 
+	"markstack/cmd/markstack/editoradapter"
 	"markstack/internal/imagehost"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
@@ -44,7 +45,7 @@ type imageImportBatch struct {
 }
 
 func (batch *imageImportBatch) original(current *session.Document) bool {
-	return current != nil && current == batch.document && current.Editor == batch.editor && current.Path == batch.path && current.Editor.CommittedString() == batch.source
+	return current != nil && current == batch.document && editoradapter.Native(current.Editor) == batch.editor && current.Path == batch.path && current.Editor.CommittedString() == batch.source
 }
 
 func (batch *imageImportBatch) stop() {
@@ -85,7 +86,7 @@ func pickMarkdownImageMarkup(state *model, current *session.Document, start, end
 		return "", err
 	}
 	source := current.Editor.CommittedString()
-	paths, err := app.OpenFiles(app.OpenFileOptions{Title: state.local("插入本地图片", "Insert local images"), Filters: []app.FileFilter{{Name: state.local("图片", "Images"), Pattern: "*.png;*.jpg;*.jpeg;*.gif;*.webp;*.svg"}}})
+	paths, err := vivaapp.OpenFiles(vivaapp.OpenFileOptions{Title: state.local("插入本地图片", "Insert local images"), Filters: []vivaapp.FileFilter{{Name: state.local("图片", "Images"), Pattern: "*.png;*.jpg;*.jpeg;*.gif;*.webp;*.svg"}}})
 	if err != nil || len(paths) == 0 {
 		return "", err
 	}
@@ -169,7 +170,7 @@ func startImageImport(state *model, current *session.Document, start, end int, i
 	if err := state.verifyMarkdownImagePaste(current, start, end); err != nil {
 		return err
 	}
-	batch := &imageImportBatch{document: current, editor: current.Editor, path: current.Path, source: current.Editor.CommittedString(), start: start, end: end, items: items, prefix: prefix, suffix: suffix, rendered: rendered, cfg: state.imageHost.cfg}
+	batch := &imageImportBatch{document: current, editor: editoradapter.Native(current.Editor), path: current.Path, source: current.Editor.CommittedString(), start: start, end: end, items: items, prefix: prefix, suffix: suffix, rendered: rendered, cfg: state.imageHost.cfg}
 	state.imageHost.batch = batch
 	if batch.cfg.Mode == imagehost.ModeHTTP || batch.cfg.Mode == imagehost.ModeS3 {
 		startNextImageImport(state)

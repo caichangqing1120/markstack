@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 	"maps"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/aiclient"
 	"markstack/internal/editproposal"
+	"markstack/internal/mcpbridge"
 	"markstack/internal/secrets"
 	"slices"
 	"strconv"
@@ -146,7 +147,7 @@ type aiMCPForm struct {
 	transport string
 
 	// Shared text inputs & async check state
-	fields        map[gfx.ID]*app.TextInput
+	fields        map[gfx.ID]*vivaapp.TextInput
 	feedback      string
 	lastLatencyMs int64
 	testSequence  int
@@ -166,7 +167,7 @@ func (ctrl aiController) initAIMCPForm() {
 		clientTarget:  clientTarget,
 		temperature:   cfg.Temperature,
 		transport:     "stdio",
-		fields:        make(map[gfx.ID]*app.TextInput),
+		fields:        make(map[gfx.ID]*vivaapp.TextInput),
 	}
 	for id, value := range map[gfx.ID]string{
 		mcpServerPortID:      strconv.Itoa(cfg.ServerPort),
@@ -231,7 +232,7 @@ func (ctrl aiController) closeAIMCPSubview() {
 }
 
 func (form *aiMCPForm) setField(id gfx.ID, value string) {
-	form.fields[id] = &app.TextInput{Editor: text.NewEditor(value)}
+	form.fields[id] = &vivaapp.TextInput{Editor: text.NewEditor(value)}
 }
 
 func (form *aiMCPForm) value(id gfx.ID) string {
@@ -445,10 +446,10 @@ func (ctrl aiController) saveLocalMCP() {
 	cfg.MCPClientTarget = form.clientTarget
 	if ctrl.saveAIConfig(cfg) {
 		ctrl.state.mcpCoord().applyServer(previousPort, preferred)
-		if ctrl.state.mcp.serverErr != "" {
-			ctrl.aiMCPFeedback(ctrl.state.mcp.serverErr)
-		} else if ctrl.state.mcp.portNotice != "" {
-			ctrl.aiMCPFeedback(ctrl.state.mcp.portNotice)
+		if ctrl.state.mcp.runtime.ServerErr != "" {
+			ctrl.aiMCPFeedback(ctrl.state.mcp.runtime.ServerErr)
+		} else if ctrl.state.mcp.runtime.PortNotice != "" {
+			ctrl.aiMCPFeedback(ctrl.state.mcp.runtime.PortNotice)
 		}
 	}
 }
@@ -497,7 +498,7 @@ func (ctrl aiController) aiProviderEditorDraft() (aiclient.AIProviderProfile, ai
 		FastModel: existingFastModel,
 	}
 	if profile.ID == "" || profile.ID == aiLegacyProfile {
-		profile.ID = newMCPRequestID()
+		profile.ID = mcpbridge.NewRequestID()
 	}
 	var err error
 	if aiclient.IsCLIProvider(form.provider) {

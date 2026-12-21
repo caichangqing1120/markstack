@@ -10,8 +10,8 @@ import (
 	"github.com/vivaui/viva/keymap"
 )
 
-func shortcut(char string, modifiers gfx.Modifiers) gfx.KeyEvent {
-	return gfx.KeyEvent{Text: char, Modifiers: modifiers}
+func shortcut(char string, modifiers gfx.Modifiers) KeyEvent {
+	return KeyEvent{Text: char, Modifiers: uint8(modifiers)}
 }
 
 func TestDefaultTableRightAlignmentAvoidsReservedSystemChord(t *testing.T) {
@@ -28,28 +28,28 @@ func TestDefaultActionsResolveInTheirContext(t *testing.T) {
 	bindings := Overrides{}
 	primary := keymap.Primary
 	for _, sample := range []struct {
-		event   gfx.KeyEvent
+		event   KeyEvent
 		context Context
 		want    Action
 	}{
 		{shortcut("S", primary), ContextGlobal, FileSave},
-		{shortcut("P", primary|gfx.ModifierShift), ContextGlobal, PaletteCommands},
-		{shortcut("1", gfx.ModifierAlt), ContextGlobal, TabSelect1},
-		{shortcut("{", primary|gfx.ModifierShift), ContextGlobal, TabPrevious},
-		{shortcut("}", primary|gfx.ModifierShift), ContextGlobal, TabNext},
-		{gfx.KeyEvent{Key: gfx.KeyTab, Modifiers: gfx.ModifierControl}, ContextGlobal, TabNext},
-		{gfx.KeyEvent{Key: gfx.KeyTab, Modifiers: gfx.ModifierControl | gfx.ModifierShift}, ContextGlobal, TabPrevious},
-		{shortcut("1", primary|gfx.ModifierAlt), ContextGlobal, ViewSource},
-		{shortcut("M", primary|gfx.ModifierShift), ContextGlobal, ViewFormatBar},
+		{shortcut("P", primary|modShift), ContextGlobal, PaletteCommands},
+		{shortcut("1", modAlt), ContextGlobal, TabSelect1},
+		{shortcut("{", primary|modShift), ContextGlobal, TabPrevious},
+		{shortcut("}", primary|modShift), ContextGlobal, TabNext},
+		{KeyEvent{Key: keyTab, Modifiers: modControl}, ContextGlobal, TabNext},
+		{KeyEvent{Key: keyTab, Modifiers: modControl | modShift}, ContextGlobal, TabPrevious},
+		{shortcut("1", primary|modAlt), ContextGlobal, ViewSource},
+		{shortcut("M", primary|modShift), ContextGlobal, ViewFormatBar},
 		{shortcut("1", primary), ContextMarkdown, FormatHeading1},
-		{shortcut("+", primary|gfx.ModifierShift), ContextGlobal, FontIncrease},
-		{shortcut("H", primary|gfx.ModifierShift), ContextMarkdown, FormatHighlight},
-		{shortcut("H", primary|gfx.ModifierShift), ContextTable, TableColumnLeft},
-		{shortcut("!", primary|gfx.ModifierShift), ContextTable, TableAlignLeft},
+		{shortcut("+", primary|modShift), ContextGlobal, FontIncrease},
+		{shortcut("H", primary|modShift), ContextMarkdown, FormatHighlight},
+		{shortcut("H", primary|modShift), ContextTable, TableColumnLeft},
+		{shortcut("!", primary|modShift), ContextTable, TableAlignLeft},
 		{shortcut("/", primary), ContextRich, SlashOpen},
 		{shortcut("/", primary), ContextMarkdown, None},
-		{shortcut("L", primary|gfx.ModifierAlt), ContextCode, CodeLanguage},
-		{gfx.KeyEvent{Key: gfx.KeyEnter, Modifiers: primary}, ContextCode, CodeExit},
+		{shortcut("L", primary|modAlt), ContextCode, CodeLanguage},
+		{KeyEvent{Key: keyEnter, Modifiers: uint8(primary)}, ContextCode, CodeExit},
 	} {
 		if got := bindings.Resolve(sample.event, sample.context); got != sample.want {
 			t.Errorf("resolve %+v in %v = %s, want %s", sample.event, sample.context, got.ID(), sample.want.ID())
@@ -62,7 +62,7 @@ func TestDefaultActionsResolveInTheirContext(t *testing.T) {
 
 func TestBindReplaceDisableAndRestore(t *testing.T) {
 	defaults := Overrides{}
-	chord, ok := keymap.Parse(keymap.Primary|gfx.ModifierAlt, "k")
+	chord, ok := keymap.Parse(keymap.Primary|modAlt, "k")
 	if !ok {
 		t.Fatal("invalid test chord")
 	}
@@ -87,7 +87,7 @@ func TestBindReplaceDisableAndRestore(t *testing.T) {
 
 func TestBindingOneDefaultAliasDoesNotRestoreEveryAlias(t *testing.T) {
 	defaults := Overrides{}
-	selected := keymap.Chord{Modifiers: keymap.Primary | gfx.ModifierShift, Char: '='}
+	selected := keymap.Chord{Modifiers: keymap.Primary | modShift, Char: '='}
 	changed, err := defaults.Bind(FontIncrease, selected)
 	if err != nil {
 		t.Fatal(err)
@@ -111,11 +111,11 @@ func TestRenderedViewStartsUnboundCanBindAndPersist(t *testing.T) {
 	if chords := defaults.Chords(ViewRendered); len(chords) != 0 {
 		t.Fatalf("rendered view unexpectedly has a default: %+v", chords)
 	}
-	event := shortcut("4", keymap.Primary|gfx.ModifierAlt)
+	event := shortcut("4", keymap.Primary|modAlt)
 	if got := defaults.Resolve(event, ContextGlobal); got != None {
 		t.Fatalf("unbound rendered action resolved as %s", got.ID())
 	}
-	bound, err := defaults.Bind(ViewRendered, keymap.Chord{Modifiers: event.Modifiers, Char: '4'})
+	bound, err := defaults.Bind(ViewRendered, setModifiers(keymap.Chord{Char: '4'}, event.Modifiers))
 	if err != nil || bound.Resolve(event, ContextGlobal) != ViewRendered {
 		t.Fatalf("rendered binding did not resolve: %v", err)
 	}
@@ -137,9 +137,9 @@ func TestBindRejectsCollisionsAndReservedKeysWithoutMutation(t *testing.T) {
 		with  Action
 	}{
 		{"format default", keymap.Chord{Modifiers: keymap.Primary, Char: 'i'}, FormatItalic},
-		{"table and format default", keymap.Chord{Modifiers: keymap.Primary | gfx.ModifierShift, Char: 'h'}, FormatHighlight},
-		{"shifted punctuation alias", keymap.Chord{Modifiers: keymap.Primary | gfx.ModifierShift, Char: '!'}, TableAlignLeft},
-		{"tab alias", keymap.Chord{Modifiers: gfx.ModifierControl, Key: gfx.KeyTab}, TabNext},
+		{"table and format default", keymap.Chord{Modifiers: keymap.Primary | modShift, Char: 'h'}, FormatHighlight},
+		{"shifted punctuation alias", keymap.Chord{Modifiers: keymap.Primary | modShift, Char: '!'}, TableAlignLeft},
+		{"tab alias", keymap.Chord{Modifiers: modControl, Key: keyTab}, TabNext},
 	} {
 		t.Run(sample.name, func(t *testing.T) {
 			unchanged, err := defaults.Bind(FormatBold, sample.chord)
@@ -151,24 +151,24 @@ func TestBindRejectsCollisionsAndReservedKeysWithoutMutation(t *testing.T) {
 	}
 	for _, chord := range []keymap.Chord{
 		{Char: 'a'},
-		{Modifiers: gfx.ModifierShift, Char: 'a'},
+		{Modifiers: modShift, Char: 'a'},
 		{Modifiers: keymap.Primary, Char: 'c'},
 		{Modifiers: keymap.Primary, Char: 'q'},
-		{Modifiers: gfx.ModifierAlt, Char: ' '},
-		{Modifiers: gfx.ModifierControl, Char: ' '},
-		{Modifiers: gfx.ModifierAlt, Key: gfx.KeyTab},
-		{Modifiers: keymap.Primary, Key: gfx.KeyEscape},
+		{Modifiers: modAlt, Char: ' '},
+		{Modifiers: modControl, Char: ' '},
+		{Modifiers: modAlt, Key: keyTab},
+		{Modifiers: keymap.Primary, Key: keyEscape},
 	} {
 		if unchanged, err := defaults.Bind(FormatBold, chord); err == nil || unchanged != defaults {
 			t.Errorf("reserved or text chord %+v was accepted: %v", chord, err)
 		}
 	}
-	if keymap.Primary == gfx.ModifierMeta {
+	if keymap.Primary == modMeta {
 		for _, chord := range []keymap.Chord{
-			{Modifiers: keymap.Primary | gfx.ModifierShift, Char: 'q'},
-			{Modifiers: keymap.Primary | gfx.ModifierControl, Char: 'q'},
-			{Modifiers: keymap.Primary | gfx.ModifierControl, Char: 'f'},
-			{Modifiers: keymap.Primary | gfx.ModifierAlt, Char: ' '},
+			{Modifiers: keymap.Primary | modShift, Char: 'q'},
+			{Modifiers: keymap.Primary | modControl, Char: 'q'},
+			{Modifiers: keymap.Primary | modControl, Char: 'f'},
+			{Modifiers: keymap.Primary | modAlt, Char: ' '},
 		} {
 			if unchanged, err := defaults.Bind(FormatBold, chord); err == nil || unchanged != defaults {
 				t.Errorf("macOS reserved chord %+v was accepted: %v", chord, err)
@@ -200,7 +200,7 @@ func TestOverridesJSONIsSparseValidatedAndComparable(t *testing.T) {
 	if err != nil || string(data) != "{}" {
 		t.Fatalf("default JSON = %q, %v", data, err)
 	}
-	custom := keymap.Chord{Modifiers: keymap.Primary | gfx.ModifierShift, Char: '9'}
+	custom := keymap.Chord{Modifiers: keymap.Primary | modShift, Char: '9'}
 	changed, err := defaults.Bind(FormatBold, custom)
 	if err != nil {
 		t.Fatal(err)
@@ -246,7 +246,7 @@ func TestOverridesJSONIsSparseValidatedAndComparable(t *testing.T) {
 }
 
 func TestBareFunctionKeyBindingRoundTripsWithoutAllowingBareText(t *testing.T) {
-	bound, err := (Overrides{}).Bind(PaletteFiles, keymap.Chord{Key: gfx.KeyF2})
+	bound, err := (Overrides{}).Bind(PaletteFiles, keymap.Chord{Key: keyF2})
 	if err != nil {
 		t.Fatal(err)
 	}

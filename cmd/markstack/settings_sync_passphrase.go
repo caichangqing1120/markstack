@@ -1,10 +1,10 @@
 package main
 
 import (
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/icons"
 )
 
@@ -66,7 +66,7 @@ func (view settingsView) paintSyncPassphraseDialog(viewport ui.Rect) {
 	buttonY := panel.Bottom() - 52
 	view.button(syncCancelPassID, local("取消", "Cancel"), ui.Rect{X: panel.X + 20, Y: buttonY, Width: 80, Height: 32}, false, true, dismiss)
 	view.button(syncCopyPassID, local("复制口令", "Copy"), ui.Rect{X: panel.Right() - 236, Y: buttonY, Width: 92, Height: 32}, false, true, func() {
-		if _, err := app.SetSensitiveClipboardText(form.generatedPassphrase); err != nil {
+		if _, err := vivaapp.SetSensitiveClipboardText(form.generatedPassphrase); err != nil {
 			form.generatedFeedback = toastState{label: local("复制口令失败：", "Could not copy passphrase: ") + err.Error(), tone: feedbackError}
 			return
 		}

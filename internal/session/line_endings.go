@@ -3,7 +3,6 @@ package session
 import (
 	"errors"
 
-	"github.com/vivaui/viva/text"
 	"markstack/internal/workspace"
 )
 
@@ -23,7 +22,7 @@ func (document *Document) ConvertLineEndings(newline string) (bool, error) {
 		return false, ErrCompositionPending
 	}
 	value := document.Editor.CommittedString()
-	var edits []text.Replacement
+	var edits []Replacement
 	delta := 0
 	for at := 0; at < len(value); {
 		start, end := at, at+1
@@ -38,7 +37,7 @@ func (document *Document) ConvertLineEndings(newline string) (bool, error) {
 			continue
 		}
 		if value[start:end] != newline {
-			edits = append(edits, text.Replacement{Range: text.Range{Start: document.Editor.RuneIndex(start), End: document.Editor.RuneIndex(end)}, Text: newline})
+			edits = append(edits, Replacement{Range: Range{Start: document.Editor.RuneIndex(start), End: document.Editor.RuneIndex(end)}, Text: newline})
 			delta += len(newline) - (end - start)
 		}
 		at = end
@@ -58,9 +57,9 @@ func (document *Document) ConvertLineEndings(newline string) (bool, error) {
 		return false, ErrLineEndingHistoryUnavailable
 	}
 	before := directedNativeSelection(document.Editor)
-	after := text.Range{Start: convertedLineEndingPosition(before.Start, edits), End: convertedLineEndingPosition(before.End, edits)}
+	after := Range{Start: convertedLineEndingPosition(before.Start, edits), End: convertedLineEndingPosition(before.End, edits)}
 	afterChoice := lineEndingUndoValue(newline)
-	options := text.ReplaceRangesOptions{AfterSelection: &after, AfterUndoValue: &afterChoice, RequireUndo: true}
+	options := ReplaceRangesOptions{AfterSelection: &after, AfterUndoValue: &afterChoice, RequireUndo: true}
 	if err := document.Editor.ValidateReplaceRanges(edits, options); err != nil {
 		return false, err
 	}
@@ -104,7 +103,7 @@ func (document *Document) ConvertLineEndings(newline string) (bool, error) {
 	return true, nil
 }
 
-func convertedLineEndingPosition(position int, edits []text.Replacement) int {
+func convertedLineEndingPosition(position int, edits []Replacement) int {
 	shift := 0
 	for _, edit := range edits {
 		if position <= edit.Range.Start {
@@ -122,7 +121,7 @@ func convertedLineEndingPosition(position int, edits []text.Replacement) int {
 // conversion. Its frozen baseline then gives that first native Undo a stable
 // choice even after Save updates the disk snapshot.
 type lineEndingJournal struct {
-	editor   *text.Editor
+	editor   Editor
 	current  string
 	baseline string
 }

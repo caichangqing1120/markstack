@@ -2,9 +2,9 @@ package main
 
 import (
 	"bytes"
-	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
@@ -60,7 +60,7 @@ func renderedContextCanCut(state *model, menu renderedContextMenu) bool {
 	if !state.renderedContextMatches(menu) || menu.target != richInputID || menu.owner == nil || menu.selection.Start == menu.selection.End {
 		return false
 	}
-	sel, ok := state.markdownCommandSelection(app.TextEvent{})
+	sel, ok := state.markdownCommandSelection(vivaapp.TextEvent{})
 	if !ok {
 		return false
 	}
@@ -428,7 +428,7 @@ func performRenderedContextAction(state *model, context renderedContextMenu, act
 	}
 	if action == renderedContextSelectAll {
 		if !selectAllRenderedDocument(state) {
-			_, err := state.onRenderedTextEvent(app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextSelectAll})
+			_, err := state.onRenderedTextEvent(vivaapp.TextEvent{Kind: vivaapp.TextCommandEvent, Command: vivaapp.TextSelectAll})
 			if err != nil {
 				state.message = err.Error()
 			}
@@ -451,15 +451,15 @@ func performRenderedContextAction(state *model, context renderedContextMenu, act
 			return result
 		}
 	}
-	event := app.TextEvent{Kind: app.TextPaste}
+	event := vivaapp.TextEvent{Kind: vivaapp.TextPaste}
 	if action == renderedContextPaste {
-		clipboard, err := app.ClipboardText()
+		clipboard, err := vivaapp.ClipboardText()
 		if err != nil {
 			state.message = err.Error()
 			return result
 		}
 		if clipboard == "" {
-			event.Kind = app.TextPasteNoText
+			event.Kind = vivaapp.TextPasteNoText
 		} else {
 			event.Text = clipboard
 		}
@@ -475,7 +475,7 @@ func performRenderedContextAction(state *model, context renderedContextMenu, act
 
 func performSourceContextAction(state *model, menu renderedContextMenu, action int) gfx.EventResult {
 	result := gfx.EventResult{Handled: true, Repaint: true, Focus: sourceID}
-	var event app.TextEvent
+	var event vivaapp.TextEvent
 	switch action {
 	case renderedContextCopy, renderedContextCopyMarkdown:
 		result.ClipboardText = menu.markdown
@@ -489,19 +489,19 @@ func performSourceContextAction(state *model, menu renderedContextMenu, action i
 		return pasteClipboardPlain(state)
 	case renderedContextCut:
 		result.ClipboardText = menu.markdown
-		event = app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextDeleteBackward}
+		event = vivaapp.TextEvent{Kind: vivaapp.TextCommandEvent, Command: vivaapp.TextDeleteBackward}
 	case renderedContextPaste:
-		clipboard, err := app.ClipboardText()
+		clipboard, err := vivaapp.ClipboardText()
 		if err != nil {
 			state.message = err.Error()
 			return result
 		}
-		event = app.TextEvent{Kind: app.TextPaste, Text: clipboard}
+		event = vivaapp.TextEvent{Kind: vivaapp.TextPaste, Text: clipboard}
 		if clipboard == "" {
-			event.Kind = app.TextPasteNoText
+			event.Kind = vivaapp.TextPasteNoText
 		}
 	case renderedContextSelectAll:
-		event = app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextSelectAll}
+		event = vivaapp.TextEvent{Kind: vivaapp.TextCommandEvent, Command: vivaapp.TextSelectAll}
 	default:
 		return result
 	}
@@ -558,7 +558,7 @@ func performSpecialContextAction(state *model, context renderedContextMenu, acti
 		return result
 	}
 	if action == renderedContextSelectAll {
-		command := app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextSelectAll}
+		command := vivaapp.TextEvent{Kind: vivaapp.TextCommandEvent, Command: vivaapp.TextSelectAll}
 		if context.target == tableInputID {
 			if !selectAllRenderedDocument(state) {
 				_, _ = state.onTableCellTextEvent(command)
@@ -594,7 +594,7 @@ func performSpecialContextAction(state *model, context renderedContextMenu, acti
 	inserted := ""
 	if action == renderedContextPaste {
 		var err error
-		inserted, err = app.ClipboardText()
+		inserted, err = vivaapp.ClipboardText()
 		if err != nil {
 			state.message = err.Error()
 			return result
@@ -605,10 +605,10 @@ func performSpecialContextAction(state *model, context renderedContextMenu, acti
 	}
 	before := current.Text()
 	if context.target == tableInputID {
-		_, _ = state.onTableCellTextEvent(app.TextEvent{Kind: app.TextPaste, Text: inserted})
+		_, _ = state.onTableCellTextEvent(vivaapp.TextEvent{Kind: vivaapp.TextPaste, Text: inserted})
 		syncTableCell(state, current)
 	} else {
-		_, _ = state.onCodeBlockTextEvent(app.TextEvent{Kind: app.TextPaste, Text: inserted})
+		_, _ = state.onCodeBlockTextEvent(vivaapp.TextEvent{Kind: vivaapp.TextPaste, Text: inserted})
 		state.syncCodeBlock(current)
 	}
 	if current.Text() != before && state.mode == renderedMode && action == renderedContextCut {
@@ -707,7 +707,7 @@ func renderedSelectionClipboard(state *model, key string) gfx.EventResult {
 		}
 		return result
 	case "v":
-		value, err := app.ClipboardText()
+		value, err := vivaapp.ClipboardText()
 		if err != nil {
 			state.message = err.Error()
 			return result
@@ -723,7 +723,7 @@ func renderedSelectionClipboard(state *model, key string) gfx.EventResult {
 // parser-proven source range. Raw/unknown payloads stay atomic.
 func contextBlockCommandSelection(state *model, menu renderedContextMenu) (editing.Selection, bool) {
 	if menu.target == richInputID {
-		return state.markdownCommandSelection(app.TextEvent{})
+		return state.markdownCommandSelection(vivaapp.TextEvent{})
 	}
 	if menu.target == renderedSelectionID && state.selection.active && state.selection.editable {
 		return editing.TextSelection(state.selection.start, state.selection.end), true

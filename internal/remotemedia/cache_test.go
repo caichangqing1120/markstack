@@ -501,3 +501,37 @@ func TestImageCodecProbeHeaderValidation(t *testing.T) {
 		t.Fatal("ProbeHeader accepted arbitrary non-image bytes")
 	}
 }
+
+func TestCachedMetaUsesMemoryOnlyWithoutDiskReads(t *testing.T) {
+	directory := privateCacheDir(t)
+	data := tinyPNG(t, 133)
+	cache, err := openWith(directory, nil, func(context.Context, string) ([]byte, error) {
+		return data, nil
+	}, defaultLimits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const target = "https://images.example/meta.png"
+	if digest, size, ok := cache.CachedMeta(target); ok || digest != "" || size != 0 {
+		t.Fatalf("uncached meta = %q %d %v", digest, size, ok)
+	}
+	cache.Request(target, false)
+	waitResult(t, cache, target, Ready)
+	digest, size, ok := cache.CachedMeta(target)
+	if !ok || size != int64(len(data)) || len(digest) != 64 {
+		t.Fatalf("cached meta = %q %d %v", digest, size, ok)
+	}
+	// Corrupt the on-disk image after the in-memory index is built: CachedMeta
+	// must still return the verified memory metadata without reading disk.
+	key := fmt.Sprintf("%x", sha256.Sum256([]byte(target)))
+	if err := os.WriteFile(filepath.Join(directory, key+".img"), []byte("corrupt"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if digest2, size2, ok2 := cache.CachedMeta(target); !ok2 || digest2 != digest || size2 != size {
+		t.Fatalf("CachedMeta read disk: %q %d %v", digest2, size2, ok2)
+	}
+	cache.Close()
+	if _, _, ok := cache.CachedMeta(target); ok {
+		t.Fatal("closed cache returned metadata")
+	}
+}

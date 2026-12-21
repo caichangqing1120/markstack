@@ -6,7 +6,6 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/vivaui/viva/text"
 	"markstack/internal/editing"
 	"markstack/internal/workspace"
 )
@@ -24,7 +23,7 @@ var ErrNewlineMismatch = editing.ErrNewlineMismatch
 // endings) while keeping new text under the ordinary newline contract. The
 // in-memory baseline is checked before changing native selection or history;
 // Save continues to own the existing on-disk revision/conflict gate.
-func (document *Document) ApplySourceSliceEdits(expectedSource string, edits []editing.SourceSliceEdit, before, after text.Range) error {
+func (document *Document) ApplySourceSliceEdits(expectedSource string, edits []editing.SourceSliceEdit, before, after Range) error {
 	if document.ReadOnly() {
 		return workspace.ErrReadOnlyPreview
 	}
@@ -80,9 +79,9 @@ func sourceBoundary(value string, offset int) bool {
 
 // ApplyPatches submits ordered, disjoint patches as one native Undo unit.
 // Before/after are directed rune ranges in the original/resulting source, as
-// required by viva/text.Editor. Patch offsets remain original-source bytes.
+// required by the native text editor. Patch offsets remain original-source bytes.
 // Validation completes before selection, composition or history can change.
-func (document *Document) ApplyPatches(patches []Patch, before, after text.Range) error {
+func (document *Document) ApplyPatches(patches []Patch, before, after Range) error {
 	if document.ReadOnly() {
 		return workspace.ErrReadOnlyPreview
 	}
@@ -104,22 +103,22 @@ func (document *Document) ApplyPatches(patches []Patch, before, after text.Range
 // Both entry points have established their replacement provenance/newline
 // policy. Native range validation, no-op handling and the single Undo commit
 // stay identical to ordinary source patches.
-func (document *Document) applyNativeBytePatches(value string, patches []Patch, before, after text.Range) error {
+func (document *Document) applyNativeBytePatches(value string, patches []Patch, before, after Range) error {
 	count := document.Editor.RuneCount()
 	if min(before.Start, before.End) < 0 || max(before.Start, before.End) > count {
 		return errors.New("invalid source selection")
 	}
-	edits := make([]text.Replacement, 0, len(patches))
+	edits := make([]Replacement, 0, len(patches))
 	previousStart, previousEnd := -1, -1
 	for index, patch := range patches {
 		if patch.End < patch.Start || !sourceBoundary(value, patch.Start) || !sourceBoundary(value, patch.End) ||
 			!utf8.ValidString(patch.Text) || patch.Start <= previousStart || patch.Start < previousEnd {
 			return fmt.Errorf("invalid UTF-8 or overlapping patch at index %d", index)
 		}
-		edits = append(edits, text.Replacement{Range: text.Range{Start: document.Editor.RuneIndex(patch.Start), End: document.Editor.RuneIndex(patch.End)}, Text: patch.Text})
+		edits = append(edits, Replacement{Range: Range{Start: document.Editor.RuneIndex(patch.Start), End: document.Editor.RuneIndex(patch.End)}, Text: patch.Text})
 		previousStart, previousEnd = patch.Start, patch.End
 	}
-	options := text.ReplaceRangesOptions{AfterSelection: &after}
+	options := ReplaceRangesOptions{AfterSelection: &after}
 	if len(edits) == 0 && (min(after.Start, after.End) < 0 || max(after.Start, after.End) > count) {
 		return errors.New("invalid final selection")
 	}
@@ -164,7 +163,7 @@ func (document *Document) ApplyTypingPatch(patch Patch, command ...TypingOperati
 	if source[patch.Start:patch.End] == patch.Text {
 		return nil
 	}
-	before := text.Range{Start: document.Editor.RuneIndex(patch.Start), End: document.Editor.RuneIndex(patch.End)}
+	before := Range{Start: document.Editor.RuneIndex(patch.Start), End: document.Editor.RuneIndex(patch.End)}
 	deletion := TypingInsert
 	if len(command) > 0 && patch.Text == "" {
 		deletion = command[0]
@@ -174,9 +173,9 @@ func (document *Document) ApplyTypingPatch(patch Patch, command ...TypingOperati
 		caret = before.End
 	}
 	if deletion == TypingBackspace || deletion == TypingDelete {
-		expected := text.Range{Start: caret, End: caret}
+		expected := Range{Start: caret, End: caret}
 		// Only a single native grapheme can use deletion coalescing.
-		if text.NextGraphemeBoundary(source, patch.Start) == patch.End {
+		if nextGraphemeBoundary(source, patch.Start) == patch.End {
 			document.rememberNativeSelection(expected, true)
 			if document.Editor.Selection() != expected {
 				document.Editor.SetSelection(expected)
@@ -202,7 +201,7 @@ func (document *Document) ApplyTypingPatch(patch Patch, command ...TypingOperati
 	document.rememberNativeSelection(directedNativeSelection(document.Editor), false)
 	return nil
 }
-func directedNativeSelection(editor *text.Editor) text.Range {
+func directedNativeSelection(editor Editor) Range {
 	r := editor.Selection()
 	if editor.Caret() == r.Start {
 		r.Start, r.End = r.End, r.Start

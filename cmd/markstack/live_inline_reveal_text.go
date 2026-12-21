@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/text"
 	"markstack/cmd/markstack/vivaapp"
 
+	"markstack/internal/grapheme"
 	"markstack/internal/markdownedit"
 )
 
@@ -25,27 +26,38 @@ func (c activeSurfaceController) onLiveSpanText(event vivaapp.TextEvent) (vivaap
 		c.handleStaleLiveSpan(draft)
 		return vivaapp.TextStateOf(rich.input), true
 	}
-	if event.Kind == vivaapp.TextCommandEvent && (event.Command == vivaapp.TextUndo || event.Command == vivaapp.TextRedo) {
-		if _, composing := rich.input.Composition(); !composing {
-			// The temporary editor owns uncommitted changes. Undoing the
-			// document here would discard the span and revert an older edit.
-			if event.Command == vivaapp.TextUndo && rich.input.CanUndo() ||
-				event.Command == vivaapp.TextRedo && rich.input.CanRedo() {
-				event.Apply(rich.input)
-				c.syncLiveDraftDirty(draft)
-				return renderedInputState(rich.input), true
-			}
-			if draft.dirty {
+	marked, wasComposing := rich.input.Composition()
+	if wasComposing {
+		switch event.Kind {
+		case vivaapp.TextInsert, vivaapp.TextSetMarked:
+			// Replacing a different range would commit the old marked text
+			// implicitly before the IME's update.
+			if event.HasReplacement && (event.Replacement.Start > marked.Start || event.Replacement.End < marked.End) {
 				return vivaapp.TextStateOf(rich.input), true
 			}
-			return s.stepSourceHistory(event.Command, false), true
+		case vivaapp.TextUnmark, vivaapp.TextCancelComposition:
+			event.HasReplacement = false
+		default:
+			return vivaapp.TextStateOf(rich.input), true
 		}
 	}
-	if event.Kind == vivaapp.TextCommandEvent && (event.Command == vivaapp.TextInsertNewline || event.Command == vivaapp.TextInsertLineBreak) {
-		if _, composing := rich.input.Composition(); !composing {
-			c.commitLiveSpan(false)
+	if event.Kind == vivaapp.TextCommandEvent && (event.Command == vivaapp.TextUndo || event.Command == vivaapp.TextRedo) {
+		// The temporary editor owns uncommitted changes. Undoing the
+		// document here would discard the span and revert an older edit.
+		if event.Command == vivaapp.TextUndo && rich.input.CanUndo() ||
+			event.Command == vivaapp.TextRedo && rich.input.CanRedo() {
+			event.Apply(rich.input)
+			c.syncLiveDraftDirty(draft)
 			return renderedInputState(rich.input), true
 		}
+		if draft.dirty {
+			return vivaapp.TextStateOf(rich.input), true
+		}
+		return s.stepSourceHistory(event.Command, false), true
+	}
+	if event.Kind == vivaapp.TextCommandEvent && (event.Command == vivaapp.TextInsertNewline || event.Command == vivaapp.TextInsertLineBreak) {
+		c.commitLiveSpan(false)
+		return renderedInputState(rich.input), true
 	}
 	if event.Kind == vivaapp.TextCancelComposition {
 		event.Apply(rich.input)
@@ -61,7 +73,9 @@ func (c activeSurfaceController) onLiveSpanText(event vivaapp.TextEvent) (vivaap
 			return vivaapp.TextStateOf(rich.input), true
 		}
 	}
-	_, wasComposing := rich.input.Composition()
+	if !c.allowLiveEdit(draft, event) {
+		return renderedInputState(rich.input), true
+	}
 	previous := rich.input.String()
 	previousSelection := rich.input.Selection()
 	if event.Kind == vivaapp.TextSetSelection && !wasComposing {
@@ -89,6 +103,72 @@ func (c activeSurfaceController) onLiveSpanText(event vivaapp.TextEvent) (vivaap
 	// The native text system repaints from the returned TextState, so queuing
 	// another wake here would schedule a redundant redraw on the next pump.
 	return renderedInputState(rich.input), true
+}
+
+// Verify the edit before applying it to the temporary editor. Rebuilding the
+// editor after an out-of-span edit would throw away the draft's undo history.
+func (c activeSurfaceController) allowLiveEdit(draft *liveSpanDraft, event vivaapp.TextEvent) bool {
+	input := c.state.rich.input
+	inserted := 0
+	switch event.Kind {
+	case vivaapp.TextPaste, vivaapp.TextInsert, vivaapp.TextSetMarked:
+		if strings.ContainsAny(event.Text, "\x00\r\n") || !utf8.ValidString(event.Text) {
+			c.liveWarn(draft, "行内编辑只接受单行文本，草稿未变", "Inline edits require a single line of text. Draft unchanged.")
+			return false
+		}
+		inserted = len(event.Text)
+	case vivaapp.TextCommandEvent:
+		switch event.Command {
+		case vivaapp.TextInsertTab:
+			inserted = 1
+		case vivaapp.TextDeleteBackward, vivaapp.TextDeleteForward,
+			vivaapp.TextDeleteWordBackward, vivaapp.TextDeleteWordForward,
+			vivaapp.TextDeleteToLineStart, vivaapp.TextDeleteToLineEnd:
+		default:
+			return true
+		}
+	default:
+		return true
+	}
+
+	value := input.String()
+	target := input.Selection()
+	if marked, composing := input.Composition(); composing {
+		target = marked
+	}
+	if event.HasReplacement {
+		target = text.Range{Start: min(event.Replacement.Start, event.Replacement.End), End: max(event.Replacement.Start, event.Replacement.End)}
+	}
+	start, end := input.ByteOffset(target.Start), input.ByteOffset(target.End)
+	if event.Kind == vivaapp.TextCommandEvent && start == end && inserted == 0 {
+		switch event.Command {
+		case vivaapp.TextDeleteBackward:
+			start = grapheme.Previous(value, start)
+		case vivaapp.TextDeleteForward:
+			end = grapheme.Next(value, end)
+		default:
+			// Let Viva resolve word and line boundaries without changing the
+			// actual selection, undo grouping or marked text.
+			probe := text.NewEditor(value)
+			probe.MoveTo(target.Start, false)
+			event.Apply(probe)
+			start = probe.ByteOffset(probe.Caret())
+			end = start + len(value) - len(probe.String())
+		}
+	}
+	if target.Start < 0 || target.End > input.RuneCount() || start < draft.viewPrefix || end > len(value)-draft.viewSuffix {
+		c.liveWarn(draft, "编辑超出当前块范围，已保持原位编辑", "Edit would escape the current block; keep editing in place")
+		return false
+	}
+	if inserted > end-start {
+		spanSize := len(value) - draft.viewPrefix - draft.viewSuffix - (end - start) + inserted
+		size := len(draft.baseSource) - len(draft.rawOriginal) + spanSize
+		if current := c.state.session.Current(); current != nil && !current.FitsSavedSize(size) {
+			c.liveWarn(draft, "内容超过文档大小限制，原文未改", "Content exceeds the document size limit; the source is unchanged")
+			return false
+		}
+	}
+	return true
 }
 
 func (rich *renderedEditor) liveDraftRegionIntact(draft *liveSpanDraft, value string) bool {

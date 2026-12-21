@@ -259,6 +259,9 @@ func rejectTableCellEdit(state *model) {
 func (state *model) onTableCellTextEvent(event vivaapp.TextEvent) (vivaapp.TextState, error) {
 	state.table.reorder = nil
 	state.viewport.Stop()
+	if state.table.tableComposing() && textSelectionEvent(event) {
+		return vivaapp.TextStateOf(state.table.input), nil
+	}
 	if grid, ok := state.csvGridFor(state.session.Current()); ok && state.table.active {
 		return editCSVCell(state, grid, event), nil
 	}

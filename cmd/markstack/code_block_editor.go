@@ -127,56 +127,6 @@ func (state *model) refuseCodeBlockInput(beforeSelection *text.Range) {
 	state.invalidator.Invalidate()
 }
 
-func (state *model) onCodeBlockTextEvent(event vivaapp.TextEvent) (vivaapp.TextState, error) {
-	state.viewport.Stop()
-	if event.Kind == vivaapp.TextPaste {
-		event.Text = normalizeRenderedClipboard(event.Text)
-	}
-	input := state.codeBlock.input
-	if input == nil {
-		return vivaapp.TextState{}, nil
-	}
-	if event.Kind == vivaapp.TextCommandEvent && event.Command == vivaapp.TextSelectAll {
-		state.selectFencedCode()
-		return vivaapp.TextStateOf(input), nil
-	}
-	state.codeBlock.emptySelected = false
-	if event.Kind == vivaapp.TextCommandEvent && (event.Command == vivaapp.TextUndo || event.Command == vivaapp.TextRedo) {
-		if _, composing := input.Composition(); composing {
-			return vivaapp.TextStateOf(input), nil
-		}
-		state.historyReveal = true
-		return state.stepCodeBlockHistory(event.Command), nil
-	}
-	if event.Kind == vivaapp.TextCommandEvent && !state.codeBlock.codeBlockComposing() {
-		if next, handled := state.handleCodeBlockHorizontalTextCommand(event.Command); handled {
-			return next, nil
-		}
-		switch event.Command {
-		case vivaapp.TextInsertNewline:
-			state.insertCodeNewline()
-			return renderedInputState(state.codeBlock.input), nil
-		case vivaapp.TextDeleteBackward, vivaapp.TextDeleteForward,
-			vivaapp.TextDeleteWordBackward, vivaapp.TextDeleteWordForward,
-			vivaapp.TextDeleteToLineStart, vivaapp.TextDeleteToLineEnd:
-			if result := state.deleteCodeBlockOnDelete(); result.Handled {
-				next := renderedInputState(state.codeBlock.input)
-				next.Redraw = result.Repaint
-				return next, nil
-			}
-		}
-	}
-	if _, composing := input.Composition(); !composing && input.CommittedString() == state.codeBlock.block.Code.Visible {
-		before := directedCodeSelection(input)
-		if event.HasReplacement && event.Replacement != (vivaapp.TextRange{Start: input.Selection().Start, End: input.Selection().End}) {
-			before = text.Range{Start: event.Replacement.Start, End: event.Replacement.End}
-		}
-		state.codeBlock.pendingBefore = &before
-	}
-	event.Apply(input)
-	return vivaapp.TextStateOf(input), nil
-}
-
 func (state *model) selectFencedCode() gfx.EventResult {
 	result := gfx.EventResult{Handled: true, Repaint: true, Focus: codeInputID}
 	if focus := state.pendingCompositionFocus(); !focus.IsZero() {

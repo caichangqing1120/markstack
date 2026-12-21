@@ -996,6 +996,7 @@
   "ui.inline.code": "インラインコード",
   "ui.inline.code.e4a466b85d": "インラインコード",
   "ui.inline.completion.empty.follows.main": "インライン補完。空はメインに続きます",
+  "ui.inline.edits.require.a.single.line.of.text.draft.unchanged": "インライン編集には1行のテキストを入力してください。下書きは変更されていません。",
   "ui.inline.formatting.is.not.available.inside.this.editor": "このエディタ内ではインライン書式設定は使用できません",
   "ui.inline.math": "インライン数学 ($…$)",
   "ui.insert": "挿入",

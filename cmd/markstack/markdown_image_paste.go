@@ -47,6 +47,9 @@ func (state *model) onMarkdownSourceTextEvent(event vivaapp.TextEvent) (vivaapp.
 	if current == nil {
 		return vivaapp.TextState{}, nil
 	}
+	if current.Composing() && textSelectionEvent(event) {
+		return vivaapp.TextStateOf(editoradapter.Native(current.Editor)), nil
+	}
 	current.Editor.EnableTentativeComposition()
 	before := current.Editor.CommittedString()
 	historyTraversal := event.Kind == vivaapp.TextCommandEvent && (event.Command == vivaapp.TextUndo || event.Command == vivaapp.TextRedo)

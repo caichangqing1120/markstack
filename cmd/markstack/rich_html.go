@@ -510,7 +510,7 @@ func (state *model) onHTMLTextEvent(event vivaapp.TextEvent) (vivaapp.TextState,
 		view.compositionLive = false
 		return view.nativeTextState(), nil
 	}
-	if _, composing := view.input.Composition(); composing && htmlSelectionEvent(event) {
+	if _, composing := view.input.Composition(); composing && textSelectionEvent(event) {
 		return view.nativeTextState(), nil
 	}
 	if view.crossSelection != nil {
@@ -627,24 +627,6 @@ func (view *richHTMLView) markCommitRefusal(event vivaapp.TextEvent) error {
 
 func unsupportedLeafText(value string) bool {
 	return strings.ContainsAny(value, "\x00\r\n") || !utf8.ValidString(value)
-}
-
-func htmlSelectionEvent(event vivaapp.TextEvent) bool {
-	if event.Kind == vivaapp.TextSetSelection {
-		return true
-	}
-	if event.Kind != vivaapp.TextCommandEvent {
-		return false
-	}
-	switch event.Command {
-	case vivaapp.TextSelectAll,
-		vivaapp.TextMoveLeft, vivaapp.TextMoveRight, vivaapp.TextMoveLeftAndModifySelection, vivaapp.TextMoveRightAndModifySelection,
-		vivaapp.TextMoveLineStart, vivaapp.TextMoveLineEnd, vivaapp.TextMoveLineStartAndModifySelection, vivaapp.TextMoveLineEndAndModifySelection,
-		vivaapp.TextMoveDocumentStart, vivaapp.TextMoveDocumentEnd, vivaapp.TextMoveDocumentStartAndModifySelection, vivaapp.TextMoveDocumentEndAndModifySelection,
-		vivaapp.TextMoveWordLeft, vivaapp.TextMoveWordRight, vivaapp.TextMoveWordLeftAndModifySelection, vivaapp.TextMoveWordRightAndModifySelection:
-		return true
-	}
-	return false
 }
 
 func htmlMutation(event vivaapp.TextEvent) bool {

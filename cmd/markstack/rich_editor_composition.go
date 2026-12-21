@@ -116,6 +116,9 @@ func (state *model) onRenderedTextEvent(event vivaapp.TextEvent) (vivaapp.TextSt
 
 func applyRenderedTextEvent(state *model, event vivaapp.TextEvent, automaticPaste bool) (vivaapp.TextState, error) {
 	state.viewport.Stop()
+	if state.rich.input != nil && state.rich.richComposing() && textSelectionEvent(event) {
+		return vivaapp.TextStateOf(state.rich.input), nil
+	}
 	if event.Kind == vivaapp.TextCommandEvent && (event.Command == vivaapp.TextMoveWordRight || event.Command == vivaapp.TextMoveLineEnd) && state.aiCtrl().ghostSuggestionValid() {
 		if state.aiCtrl().acceptAIGhost(true) {
 			return state.rich.m2TextResult(), nil

@@ -512,6 +512,9 @@ func (state *model) onTableSelectionTextEvent(event vivaapp.TextEvent) (vivaapp.
 	input := part.input
 	_, composing := input.Composition()
 	wasComposing := composing
+	if composing && textSelectionEvent(event) {
+		return vivaapp.TextStateOf(input), nil
+	}
 	if event.Kind == vivaapp.TextCommandEvent && !composing {
 		switch event.Command {
 		case vivaapp.TextSelectAll:

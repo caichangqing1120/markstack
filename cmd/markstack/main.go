@@ -351,9 +351,7 @@ func newConfig(state *model) vivaapp.Config {
 					})
 					return &loc.input
 				}
-				loc.input.OnEvent = nil
-				loc.input.Editor = loc.editor
-				return &loc.input
+				return state.runtime.bindDraftInput(&loc.input, loc.editor)
 			}
 		case linkLabelID:
 			if link := state.sourceLink.inline; state.chrome.linkOpen && link != nil {
@@ -391,8 +389,7 @@ func newConfig(state *model) vivaapp.Config {
 			}
 		case codeLanguageInputID:
 			if state.mode == renderedMode && state.codeBlock.active && state.codeBlock.languageInput != nil {
-				state.codeBlock.languageText.Editor = state.codeBlock.languageInput
-				return &state.codeBlock.languageText
+				return state.runtime.bindDraftInput(&state.codeBlock.languageText, state.codeBlock.languageInput)
 			}
 		case tableInputID:
 			if state.mode == renderedMode && state.table.active {
@@ -462,87 +459,6 @@ func newConfig(state *model) vivaapp.Config {
 	config.OnCloseRequest = state.requestWindowClose
 	config.OnClosed = state.shutdownBackground
 	return config
-}
-
-func (state *model) requestClose(allow func()) {
-	defer state.runtime.enterUI()()
-	if state.updates.installing {
-		return
-	}
-	if loc := state.sourceLocation; loc != nil && !loc.dismissDrawer(state) {
-		return
-	}
-	flushed := state.flushCardDraft()
-	state.media.closeMediaManager()
-	state.persistence.diskWatch.confirm = nil
-	state.media.imageInspector = imageInspectorState{}
-	state.imageHost.closeForm()
-	state.sync.closeForm()
-	state.closeFontPicker()
-	state.settingsOpen = false
-	state.chrome.fileMenuOpen = false
-	state.persistence.recentOpen = false
-	state.palette = commandPalette{}
-	if state.panels.publication.open {
-		state.panels.publication.close(state, false)
-	}
-	if state.panels.presentation.open {
-		state.panels.presentation.open = false
-		state.panels.presentation.slides = nil
-	}
-	if state.panels.vaultHealth.open {
-		state.closeVaultHealthModal()
-	}
-	if state.panels.changeset.open {
-		state.rejectAllChangeset()
-	}
-	if state.panels.vaultGraph.open {
-		state.closeVaultGraphModal()
-	}
-	if state.panels.manuscriptBinder.open {
-		state.closeManuscriptBinderModal()
-	}
-	if state.quickCapture.open {
-		state.quickCapture.open = false
-		state.quickCapture.rect = ui.Rect{}
-	}
-	if state.sync.conflictModal.open {
-		state.syncCoord().closeConflicts()
-	}
-	if state.panels.localHistory.open {
-		state.closeLocalHistory()
-	}
-	state.tree.tabRename = tabRenameModalState{}
-	if state.tree.fileAction != fileActionNone {
-		state.cancelFileAction()
-	}
-	dismissFileContextMenu(state)
-	state.updates.dismissUpdatePrompt()
-	state.aux.crashModalOpen = false
-	if state.session.Pending() != nil {
-		return
-	}
-	if dirtyChild := detachedWindowHasUnsaved(state.runtime.detachedWindows, map[*model]bool{state: true}); dirtyChild != nil {
-		msg := state.local("独立窗口存在未保存更改，请先保存或关闭独立窗口", "Another window has unsaved changes; save or close it before quitting")
-		state.message = msg
-		state.showToast(msg, msg)
-		dirtyChild.invalidator.Invalidate()
-		state.invalidator.Invalidate()
-		return
-	}
-	state.persistence.quitDiscarded = false
-	state.persistence.sessionWriter.markDirty()
-	if state.requestSessionQuit() {
-		if !flushed || state.hasCardDraft() || state.hasCommittedProjectionFor(state.session.Current()) {
-			state.invalidator.Invalidate()
-			return
-		}
-		state.workspaceSearch.cancelWorkspaceSearch()
-		allow()
-		return
-	}
-	state.allowClose = allow
-	state.invalidator.Invalidate()
 }
 
 func runApp(state *model) error {
@@ -757,6 +673,9 @@ func handlePlainSourceTextEvent(state *model, event vivaapp.TextEvent) (vivaapp.
 	current := state.session.Current()
 	if current == nil {
 		return vivaapp.TextState{}, nil
+	}
+	if current.Composing() && textSelectionEvent(event) {
+		return vivaapp.TextStateOf(editoradapter.Native(current.Editor)), nil
 	}
 	current.Editor.EnableTentativeComposition()
 	defer func() {

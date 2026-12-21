@@ -149,3 +149,46 @@ func TestLiveInlineIMEUpdatesLinkAndCommitsHistoryOnce(t *testing.T) {
 		t.Fatalf("IME commit not undone in one step: %q", got)
 	}
 }
+
+func TestLiveInlineOutsideEditCannotResetUndoOrReplaceSurroundingText(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		at    int
+		event app.TextEvent
+	}{
+		{"backspace", 3, app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextDeleteBackward}},
+		{"delete", 9, app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextDeleteForward}},
+		{"word-backward", 3, app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextDeleteWordBackward}},
+		{"word-forward", 9, app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextDeleteWordForward}},
+		{"line-start", 5, app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextDeleteToLineStart}},
+		{"line-end", 5, app.TextEvent{Kind: app.TextCommandEvent, Command: app.TextDeleteToLineEnd}},
+		{"replacement", 5, app.TextEvent{Kind: app.TextInsert, HasReplacement: true, Replacement: app.TextRange{Start: 2, End: 4}, Text: "外"}},
+		{"marked-replacement", 5, app.TextEvent{Kind: app.TextSetMarked, HasReplacement: true, Replacement: app.TextRange{Start: 8, End: 10}, Text: "wai"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			const source = "你好 $x+y$ 世界\n"
+			state, driver := liveTestDriver(t, source)
+			if err := driver.SelectText(4, 4); err != nil {
+				t.Fatal(err)
+			}
+			if err := driver.SelectText(5, 5); err != nil {
+				t.Fatal(err)
+			}
+			if err := driver.Type("甲"); err != nil {
+				t.Fatal(err)
+			}
+			if err := driver.SelectText(tc.at, tc.at); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := state.onRenderedTextEvent(tc.event); err != nil {
+				t.Fatal(err)
+			}
+			assertLiveDraftKept(t, state, "你好 $x甲+y$ 世界", source)
+			if state.rich.input.Caret() != tc.at || state.rich.richComposing() {
+				t.Fatal("rejected replacement changed caret or marked text")
+			}
+			m1Shortcut(t, driver, primaryModifier(), 'z')
+			assertLiveDraftKept(t, state, "你好 $x+y$ 世界", source)
+		})
+	}
+}

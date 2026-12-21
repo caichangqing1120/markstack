@@ -996,6 +996,7 @@
   "ui.inline.code": "Inline Code",
   "ui.inline.code.e4a466b85d": "Inline code",
   "ui.inline.completion.empty.follows.main": "Inline completion; empty follows main",
+  "ui.inline.edits.require.a.single.line.of.text.draft.unchanged": "Inline edits require a single line of text. Draft unchanged.",
   "ui.inline.formatting.is.not.available.inside.this.editor": "Inline formatting is not available inside this editor",
   "ui.inline.math": "Inline Math ($…$)",
   "ui.insert": "Insert",

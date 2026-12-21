@@ -996,6 +996,7 @@
   "ui.inline.code": "인라인 코드",
   "ui.inline.code.e4a466b85d": "인라인 코드",
   "ui.inline.completion.empty.follows.main": "인라인 완성; 비어 있음 메인을 따릅니다.",
+  "ui.inline.edits.require.a.single.line.of.text.draft.unchanged": "인라인 편집에는 한 줄 텍스트만 입력할 수 있습니다. 초안은 변경되지 않았습니다.",
   "ui.inline.formatting.is.not.available.inside.this.editor": "이 편집기에서는 인라인 형식을 사용할 수 없습니다.",
   "ui.inline.math": "인라인 수학($…$)",
   "ui.insert": "삽입",

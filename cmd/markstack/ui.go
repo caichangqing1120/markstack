@@ -38,113 +38,8 @@ func (state *model) showTabBar() bool {
 	return len(state.session.Tabs) > 1 || state.preferences.AlwaysShowTabs
 }
 
-var chromeTooltipOptions = components.TooltipOptions{
-	Layer:    layerTooltip,
-	MaxWidth: 360,
-	SideOf: func(id gfx.ID) components.TooltipSide {
-		switch id {
-		case rootSelectID:
-			return components.TooltipRight
-		case fileNewID, folderNewID, refreshID:
-			return components.TooltipTop
-		}
-		return components.TooltipBottom
-	},
-}
-
 func hasBlockingOverlay(state *model) bool {
 	return overlayDispatcher{state: state}.blocksCanvas()
-}
-
-func syncQuietChromeForTyping(state *model, canvas *gfx.Canvas) {
-	if _, clickPass := canvas.ClickTarget(); clickPass {
-		return
-	}
-	if state.preferences.DisableQuietChrome || hasBlockingOverlay(state) || state.mode == readMode {
-		state.chrome.view.QuietChrome = false
-		state.chrome.view.LastChromeWake = time.Time{}
-		return
-	}
-	wokeThisFrame := !state.chrome.view.LastChromeWake.IsZero()
-	state.chrome.view.LastChromeWake = time.Time{}
-	if wokeThisFrame {
-		return
-	}
-	current := state.session.Current()
-	if current == nil || current.ReadOnly() || (!canvas.Focused().IsZero() && !isDocumentEditorTarget(canvas.Focused())) {
-		state.chrome.view.QuietChrome = false
-		return
-	}
-	if canvas.Focused().IsZero() {
-		return
-	}
-	if current.Dirty() && state.stats.lines > 0 && state.chrome.view.TabLastActive == state.session.Active {
-		if committed := current.CommittedText(); committed != state.stats.source {
-			state.chrome.view.QuietChrome = true
-		}
-	}
-}
-
-func quietChromePalette(state *model, palette colors) colors {
-	if state.preferences.DisableQuietChrome || !state.chrome.view.QuietChrome || hasBlockingOverlay(state) || state.mode == readMode {
-		return palette
-	}
-	bg := palette.background
-	soft := palette
-	soft.ink = bg.Mix(palette.ink, 0.38)
-	soft.inkSecondary = bg.Mix(palette.inkSecondary, 0.38)
-	soft.muted = bg.Mix(palette.muted, 0.38)
-	soft.inkDisabled = bg.Mix(palette.inkDisabled, 0.38)
-	soft.accent = bg.Mix(palette.accent, 0.42)
-	soft.success = bg.Mix(palette.success, 0.42)
-	soft.warning = bg.Mix(palette.warning, 0.42)
-	soft.border = bg.Mix(palette.border, 0.55)
-	soft.selected = bg.Mix(palette.selected, 0.45)
-	return soft
-}
-
-func currentDocumentScrollTop(state *model) float32 {
-	current := state.session.Current()
-	if current == nil {
-		return 0
-	}
-	if current.Kind == workspace.RichHTMLKind && state.mode != editMode {
-		return max(0, state.html.scroll)
-	}
-	switch state.mode {
-	case editMode:
-		return max(0, state.source.ScrollY())
-	case splitMode:
-		return max(0, max(state.source.ScrollY(), state.previewScroll))
-	default:
-		return max(0, state.previewScroll)
-	}
-}
-
-func currentReadingProgress(state *model) float32 {
-	current := state.session.Current()
-	if current == nil {
-		return 0
-	}
-	if current.Kind == workspace.RichHTMLKind && state.mode != editMode {
-		maxScroll := max(0, state.html.height-state.html.rect.Height)
-		if maxScroll <= 1 {
-			return 0
-		}
-		return min(1, max(0, state.html.scroll/maxScroll))
-	}
-	if state.mode == editMode {
-		maxScroll := state.source.MaxScrollY()
-		if maxScroll <= 1 {
-			return 0
-		}
-		return min(1, max(0, state.source.ScrollY()/maxScroll))
-	}
-	_, maximum := state.previewLimits(state.previewRect)
-	if maximum <= 1 {
-		return 0
-	}
-	return min(1, max(0, state.previewScroll/maximum))
 }
 
 func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
@@ -166,6 +61,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 		perfTracePhase("recovery", tRec, "")
 	}()
 	defer state.scheduleAutoSave()
+	state.outlinePanel.peek.visible = false
 	state.chrome.paneViewport = size.Width
 	state.chrome.dropHeight = size.Height
 	if current := state.session.Current(); current != nil && current.Kind == workspace.RichHTMLKind && state.mode == splitMode {
@@ -368,7 +264,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	paintTabRenameModal(state, canvas, theme, palette, viewport)
 	if !hasBlockingOverlay(state) || (state.settingsOpen && state.palette.query == nil && !state.chrome.fileMenuOpen && !state.renderedContext.open && !state.tree.itemMenu.open && !state.updates.prompt) {
 		state.chrome.tooltip.ShowOnFocus()
-		if !state.chrome.titleHint.paint(canvas, theme, viewport, state.tree.singleDocTitleRect) {
+		if !state.chrome.titleHint.paint(canvas, theme, viewport, state.tree.singleDocTitleRect) && !state.outlinePanel.peek.visible {
 			state.chrome.tooltip.Paint(canvas, theme, viewport, chromeTooltipOptions, 420*time.Millisecond)
 		}
 	}

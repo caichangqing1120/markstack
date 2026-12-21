@@ -9,6 +9,8 @@ import (
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
+	"markstack/internal/workspace"
 )
 
 // Usage is scoped to the current window's Frequent group.
@@ -105,4 +107,109 @@ func (h *titleHover) paint(c *gfx.Canvas, theme ui.Theme, viewport, anchor ui.Re
 	}
 	components.BeginTooltip(c, theme, viewport, anchor, chromeTooltipOptions).Paint(h.value)
 	return true
+}
+
+var chromeTooltipOptions = components.TooltipOptions{
+	Layer:    layerTooltip,
+	MaxWidth: 360,
+	SideOf: func(id gfx.ID) components.TooltipSide {
+		switch id {
+		case rootSelectID:
+			return components.TooltipRight
+		case fileNewID, folderNewID, refreshID:
+			return components.TooltipTop
+		}
+		return components.TooltipBottom
+	},
+}
+
+func syncQuietChromeForTyping(state *model, canvas *gfx.Canvas) {
+	if _, clickPass := canvas.ClickTarget(); clickPass {
+		return
+	}
+	if state.preferences.DisableQuietChrome || hasBlockingOverlay(state) || state.mode == readMode {
+		state.chrome.view.QuietChrome = false
+		state.chrome.view.LastChromeWake = time.Time{}
+		return
+	}
+	wokeThisFrame := !state.chrome.view.LastChromeWake.IsZero()
+	state.chrome.view.LastChromeWake = time.Time{}
+	if wokeThisFrame {
+		return
+	}
+	current := state.session.Current()
+	if current == nil || current.ReadOnly() || (!canvas.Focused().IsZero() && !isDocumentEditorTarget(canvas.Focused())) {
+		state.chrome.view.QuietChrome = false
+		return
+	}
+	if canvas.Focused().IsZero() {
+		return
+	}
+	if current.Dirty() && state.stats.lines > 0 && state.chrome.view.TabLastActive == state.session.Active {
+		if committed := current.CommittedText(); committed != state.stats.source {
+			state.chrome.view.QuietChrome = true
+		}
+	}
+}
+
+func quietChromePalette(state *model, palette colors) colors {
+	if state.preferences.DisableQuietChrome || !state.chrome.view.QuietChrome || hasBlockingOverlay(state) || state.mode == readMode {
+		return palette
+	}
+	bg := palette.background
+	soft := palette
+	soft.ink = bg.Mix(palette.ink, 0.38)
+	soft.inkSecondary = bg.Mix(palette.inkSecondary, 0.38)
+	soft.muted = bg.Mix(palette.muted, 0.38)
+	soft.inkDisabled = bg.Mix(palette.inkDisabled, 0.38)
+	soft.accent = bg.Mix(palette.accent, 0.42)
+	soft.success = bg.Mix(palette.success, 0.42)
+	soft.warning = bg.Mix(palette.warning, 0.42)
+	soft.border = bg.Mix(palette.border, 0.55)
+	soft.selected = bg.Mix(palette.selected, 0.45)
+	return soft
+}
+
+func currentDocumentScrollTop(state *model) float32 {
+	current := state.session.Current()
+	if current == nil {
+		return 0
+	}
+	if current.Kind == workspace.RichHTMLKind && state.mode != editMode {
+		return max(0, state.html.scroll)
+	}
+	switch state.mode {
+	case editMode:
+		return max(0, state.source.ScrollY())
+	case splitMode:
+		return max(0, max(state.source.ScrollY(), state.previewScroll))
+	default:
+		return max(0, state.previewScroll)
+	}
+}
+
+func currentReadingProgress(state *model) float32 {
+	current := state.session.Current()
+	if current == nil {
+		return 0
+	}
+	if current.Kind == workspace.RichHTMLKind && state.mode != editMode {
+		maxScroll := max(0, state.html.height-state.html.rect.Height)
+		if maxScroll <= 1 {
+			return 0
+		}
+		return min(1, max(0, state.html.scroll/maxScroll))
+	}
+	if state.mode == editMode {
+		maxScroll := state.source.MaxScrollY()
+		if maxScroll <= 1 {
+			return 0
+		}
+		return min(1, max(0, state.source.ScrollY()/maxScroll))
+	}
+	_, maximum := state.previewLimits(state.previewRect)
+	if maximum <= 1 {
+		return 0
+	}
+	return min(1, max(0, state.previewScroll/maximum))
 }

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
@@ -134,5 +135,51 @@ func TestTableEdgeActionsLeaveTextAndPaneDividersAccessible(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+func TestOutlinePeekDoesNotCompeteWithHeadingTooltip(t *testing.T) {
+	for _, language := range []string{"zh-CN", "zh-TW", "en", "ja", "ko"} {
+		t.Run(language, func(t *testing.T) {
+			state, driver := testDriver(t)
+			state.preferences.Language = language
+			state.session.Current().Replace("# Chapter\n\n" + strings.Repeat("长段落 Mixed text and words ", 12) + "\n\n## Subtitle\n\nContent\n")
+			clickID(t, driver, renderedModeID)
+			clickID(t, driver, outlineToggleID)
+			row := outlineRowBounds(t, driver, 0)
+			if err := driver.Move(row.X+8, row.Y+10); err != nil {
+				t.Fatal(err)
+			}
+			if err := driver.Advance(time.Second); err != nil {
+				t.Fatal(err)
+			}
+			frame := driver.Snapshot()
+			heading := tableControlHit(t, frame.Hits, outlineRows.At(0))
+			if heading.Hint == "" {
+				t.Fatal("missing accessibility hint")
+			}
+			preview := false
+			for _, label := range frame.Texts {
+				if label.Layer == layerTooltip {
+					t.Fatalf("extra tooltip obscures section preview: %q", label.Value)
+				}
+				if label.Layer == layerInlinePopover && label.Value == "Chapter" {
+					preview = true
+				}
+			}
+			if !preview {
+				t.Fatal("missing chapter preview")
+			}
+			sidebar := tableControlHit(t, frame.Hits, sidebarResizeID)
+			if err := driver.Move(sidebar.Bounds.X+2, sidebar.Bounds.Y+10); err != nil {
+				t.Fatal(err)
+			}
+			if err := driver.Advance(time.Second); err != nil {
+				t.Fatal(err)
+			}
+			if state.chrome.tooltip.Showing() != sidebar.ID {
+				t.Fatal("leaving the preview did not restore other tooltips")
+			}
+		})
 	}
 }

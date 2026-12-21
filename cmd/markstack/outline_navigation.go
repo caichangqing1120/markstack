@@ -21,6 +21,7 @@ var (
 )
 
 type sectionPreview struct {
+	visible                bool // The preview already provides the hover hint for this frame.
 	held, hovered, blocked gfx.ID
 	pressing               gfx.ID
 	pressDue               time.Duration
@@ -244,6 +245,7 @@ func paintSectionPeek(s *model, c *gfx.Canvas, p colors, bounds ui.Rect) {
 	rows := c.WrapRows(nil, peek.excerpt, bodySize, gfx.WeightRegular, w-28)
 	maxRows = min(maxRows, len(rows), max(0, int((bounds.Height-84)/lineHeight)))
 	height := float32(66) + float32(maxRows)*lineHeight
+	peek.visible = true
 	card := ui.Rect{X: bounds.X - w - 10, Y: max(bounds.Y+4, min(y-5, bounds.Bottom()-height-4)), Width: w, Height: height}
 	c.PushLayer(layerInlinePopover)
 	defer c.PopLayer()

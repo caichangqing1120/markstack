@@ -56,14 +56,14 @@ func (review *publicationRepair) paintGuidance(s *model, p *publicationPanel, c 
 		if row.Y >= rows.Bottom() {
 			break
 		}
-		item := review.changes[i].issue
+		item := review.changes[i].Issue
 		id := publicationRepairRows.At(i)
 		if review.active == i {
 			c.Rounded(row, radiusMD, pal.selected)
 		} else if c.Hovered() == id || c.FocusVisible() == id {
 			c.Rounded(row, radiusMD, pal.hover)
 		}
-		label := review.changes[i].name(s)
+		label := review.changes[i].Name(s.effectiveLocale())
 		where := item.Location(s.effectiveLocale())
 		repairLabel(c, ui.Rect{X: row.X + 9, Y: row.Y + 3, Width: row.Width - 18, Height: 24}, label, pal.textSize(12), pal.ink, gfx.WeightMedium)
 		repairLabel(c, ui.Rect{X: row.X + 9, Y: row.Y + 27, Width: row.Width - 18, Height: 20}, where, pal.textSize(11), pal.muted, gfx.WeightRegular)
@@ -75,7 +75,7 @@ func (review *publicationRepair) paintGuidance(s *model, p *publicationPanel, c 
 	}
 	c.Unclip()
 	paintRepairScroll(c, rows, review.scroll, p.issueExtent, pal)
-	issue := review.changes[review.active].issue
+	issue := review.changes[review.active].Issue
 	card := body.Inset(gfx.All(22))
 	card.Height = min(card.Height, 244)
 	card.Width = min(card.Width, 555)
@@ -83,13 +83,13 @@ func (review *publicationRepair) paintGuidance(s *model, p *publicationPanel, c 
 	card.Y = body.Y + (body.Height-card.Height)/2
 	c.RoundedBorder(card, radiusLG, 1, pal.border, pal.elevated)
 	area := card.Inset(gfx.All(18))
-	caption := review.changes[review.active].name(s)
+	caption := review.changes[review.active].Name(s.effectiveLocale())
 	if issue.DiagramPt > 0 {
 		caption += " · " + publication.DiagramPoints(issue.DiagramPt)
 	}
 	repairLabel(c, ui.Rect{X: area.X, Y: area.Y, Width: area.Width, Height: 30}, caption, pal.textSize(16), pal.ink, gfx.WeightSemibold)
 	advice := issue.Advice(s.effectiveLocale())
-	if review.comparison != nil && review.comparison.trial.outsideProof(review.changes[review.active]) ||
+	if review.comparison != nil && review.comparison.trial.OutsideProof(review.changes[review.active]) ||
 		issue.Kind == "diagram-text" && p.result.Proof.Truncated && p.result.Diagrams[issue.Block].Pt == 0 {
 		advice = local("超出预览范围，无法确认", "Beyond the preview · Unverified")
 	}

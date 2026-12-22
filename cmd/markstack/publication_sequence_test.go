@@ -60,7 +60,7 @@ func TestPublicationSequenceAIFromPreflight(t *testing.T) {
 	clickID(t, d, publicationRepairStart)
 	pumpAIUntil(t, d, func() bool { return p.repair != nil && p.repair.ready() })
 	review := p.repair
-	after := review.trial.result
+	after := review.trial.Result
 	if review.fallback || calls.Load() != 1 || review.effectiveCount() != 1 || len(after.Issues) != 0 || len(after.Proof.Diagrams) != 1 {
 		t.Fatalf("failed sequence review %+v fallback=%t", after.Issues, review.fallback)
 	}
@@ -98,7 +98,7 @@ func TestPublicationMixedTableSequenceAndCode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	base, err := r.render(t.Context())
+	base, err := r.Render(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,22 +106,22 @@ func TestPublicationMixedTableSequenceAndCode(t *testing.T) {
 	choices := p.repairChoices(s)
 	kinds := map[string]int{}
 	for _, choice := range choices {
-		kinds[choice.issue.Kind]++
+		kinds[choice.Issue.Kind]++
 	}
 	for _, kind := range []string{"punctuation", "diagram-text", "wide-code", "wide-table"} {
 		if kinds[kind] != 1 {
 			t.Fatalf("missing %s in %+v", kind, kinds)
 		}
 	}
-	trial, err := renderRepairTrial(t.Context(), r, choices)
+	trial, err := r.RenderRepairTrial(t.Context(), choices)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(trial.result.Issues) != 0 || len(trial.unresolved) != 0 || trial.source != strings.Replace(src, "，，", "，", 1) || doc.Text() != src {
-		t.Fatalf("unresolved %+v %v", trial.result.Issues, trial.unresolved)
+	if len(trial.Result.Issues) != 0 || len(trial.Unresolved) != 0 || trial.Source != strings.Replace(src, "，，", "，", 1) || doc.Text() != src {
+		t.Fatalf("unresolved %+v %v", trial.Result.Issues, trial.Unresolved)
 	}
 	var joined strings.Builder
-	for _, page := range inspectExportedPDF(t, trial.result.Data).pageTexts {
+	for _, page := range inspectExportedPDF(t, trial.Result.Data).pageTexts {
 		joined.WriteString(strings.Join(page, ""))
 	}
 	if strings.Count(joined.String(), "value") != 43 || !strings.Contains(joined.String(), "row039") || !strings.Contains(joined.String(), "End.") {
@@ -154,7 +154,7 @@ func TestPublicationUsesMeasuredTableWidth(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			before, err := r.render(t.Context())
+			before, err := r.Render(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -166,12 +166,12 @@ func TestPublicationUsesMeasuredTableWidth(t *testing.T) {
 			if !tc.wantWarning {
 				return
 			}
-			if len(choices) != 1 || choices[0].mode != "wide-table" || choices[0].issue.Line != 3 {
+			if len(choices) != 1 || choices[0].Mode != "wide-table" || choices[0].Issue.Line != 3 {
 				t.Fatal(choices)
 			}
-			trial, err := renderRepairTrial(t.Context(), r, choices)
-			if err != nil || trial.pending(choices[0]) || !trial.result.Proof.Tables[2].FitsLandscape() || len(trial.result.Issues) != 0 {
-				t.Fatal(err, trial.result.Proof.Tables, trial.result.Issues)
+			trial, err := r.RenderRepairTrial(t.Context(), choices)
+			if err != nil || trial.Pending(choices[0]) || !trial.Result.Proof.Tables[2].FitsLandscape() || len(trial.Result.Issues) != 0 {
+				t.Fatal(err, trial.Result.Proof.Tables, trial.Result.Issues)
 			}
 		})
 	}
@@ -220,9 +220,9 @@ func TestPublicationSequencePageNavigationAndSheetOverride(t *testing.T) {
 			pumpAIUntil(t, d, func() bool { return p.repair != nil && p.repair.ready() })
 			review := p.repair
 			if len(review.changes) != 2 || review.effectiveCount() != 2 {
-				t.Fatal(review.trial.result.Issues)
+				t.Fatal(review.trial.Result.Issues)
 			}
-			if review.changes[0].title != "First" || review.changes[1].title != "Second" {
+			if review.changes[0].Title != "First" || review.changes[1].Title != "Second" {
 				t.Fatal("expected chapter names for similar diagrams", review.changes)
 			}
 			clickID(t, d, publicationDetail)
@@ -253,7 +253,7 @@ func TestPublicationSequencePageNavigationAndSheetOverride(t *testing.T) {
 			}
 			clickID(t, d, publicationDiagramModes.At(2))
 			pumpAIUntil(t, d, review.ready)
-			first, second := review.trial.result.Proof.Diagrams[0], review.trial.result.Proof.Diagrams[1]
+			first, second := review.trial.Result.Proof.Diagrams[0], review.trial.Result.Proof.Diagrams[1]
 			if !first.Landscape || second.Landscape || first.Pt < 8 || first.LastPage <= first.FirstPage {
 				t.Fatal(first, second)
 			}
@@ -264,8 +264,8 @@ func TestPublicationSequencePageNavigationAndSheetOverride(t *testing.T) {
 			}
 			clickID(t, d, publicationRepairSelect.At(1))
 			pumpAIUntil(t, d, review.ready)
-			if review.effectiveCount() != 1 || len(review.trial.result.Issues) != 1 {
-				t.Fatalf("wrong mixed state %+v", review.trial.result.Issues)
+			if review.effectiveCount() != 1 || len(review.trial.Result.Issues) != 1 {
+				t.Fatalf("wrong mixed state %+v", review.trial.Result.Issues)
 			}
 			clickID(t, d, publicationRepairRows.At(0))
 			clickID(t, d, publicationPartNext)
@@ -295,7 +295,7 @@ func TestPublicationSequencePageNavigationAndSheetOverride(t *testing.T) {
 			}
 			clickID(t, d, publicationRepairStart)
 			pumpAIUntil(t, d, func() bool { return p.repair != nil && p.repair.ready() })
-			if len(p.repair.changes) != 1 || len(p.repair.trial.result.Issues) > 0 || !p.repair.trial.result.Proof.Diagrams[0].Landscape {
+			if len(p.repair.changes) != 1 || len(p.repair.trial.Result.Issues) > 0 || !p.repair.trial.Result.Proof.Diagrams[0].Landscape {
 				t.Fatal("failed to preserve previously accepted layout")
 			}
 			clickID(t, d, publicationRepairApply)
@@ -342,21 +342,21 @@ func TestPublicationSequenceRetainsRangeAfterUndoInContinuousMode(t *testing.T) 
 }
 
 func TestPublicationSequenceAIHonorsChoiceAndRejectsForeignAction(t *testing.T) {
-	changes := []repairChange{
-		{issue: publication.Issue{Kind: "diagram-text"}, mode: "sequence-pages", selected: true},
-		{issue: publication.Issue{Kind: "wide-table"}, mode: "wide-table", selected: true},
-		{issue: publication.Issue{Kind: "diagram-text"}, mode: "fit-diagram", selected: true},
+	changes := []publication.RepairChange{
+		{Issue: publication.Issue{Kind: "diagram-text"}, Mode: "sequence-pages", Selected: true},
+		{Issue: publication.Issue{Kind: "wide-table"}, Mode: "wide-table", Selected: true},
+		{Issue: publication.Issue{Kind: "diagram-text"}, Mode: "fit-diagram", Selected: true},
 	}
 	answer := "[{\"id\":1,\"action\":\"sequence-pages\"},{\"id\":2,\"action\":\"wide-table\"},{\"id\":3,\"action\":\"wide-sheet\"}]"
-	if result, err := decodeRepairPlan(answer, changes); err != nil || len(result) != 3 || result[2].mode != "fit-diagram" || result[2].orientation != exportpdf.DiagramLandscape {
+	if result, err := publication.DecodeRepairPlan(answer, changes); err != nil || len(result) != 3 || result[2].Mode != "fit-diagram" || result[2].Orientation != exportpdf.DiagramLandscape {
 		t.Fatal("valid action rejected", err)
 	}
 	landscape := strings.Replace(answer, "sequence-pages", "sequence-landscape", 1)
-	if result, err := decodeRepairPlan(landscape, changes); err != nil || result[0].mode != "sequence-pages" || result[0].orientation != exportpdf.DiagramLandscape || changes[0].orientation != exportpdf.DiagramAuto {
+	if result, err := publication.DecodeRepairPlan(landscape, changes); err != nil || result[0].Mode != "sequence-pages" || result[0].Orientation != exportpdf.DiagramLandscape || changes[0].Orientation != exportpdf.DiagramAuto {
 		t.Fatal("invalid orientation choice", err)
 	}
 	for _, value := range []string{strings.Replace(answer, "wide-sheet", "sequence-landscape", 1), strings.Replace(answer, "sequence-pages", "wide-table", 1), strings.Replace(answer, "wide-sheet", "compact-flow", 1), strings.Replace(answer, "wide-table", "wide-sheet", 1), strings.Replace(answer, "sequence-pages", "dedupe", 1), strings.Replace(answer, "wide-sheet", "wrap72", 1)} {
-		if _, err := decodeRepairPlan(value, changes); err == nil {
+		if _, err := publication.DecodeRepairPlan(value, changes); err == nil {
 			t.Error("foreign action accepted")
 		}
 	}
@@ -461,10 +461,10 @@ func TestPublicationUnverifiedGuidanceAndDetailCancellation(t *testing.T) {
 	clickID(t, d, publicationRepairStart)
 	pumpAIUntil(t, d, func() bool { return p.repair != nil && p.repair.ready() })
 	review := p.repair
-	id := review.changes[0].issue.Block
-	review.trial.unverified[id] = true
-	review.trial.result.Proof.Truncated = true
-	review.trial.needsRecheck = true
+	id := review.changes[0].Issue.Block
+	review.trial.Unverified[id] = true
+	review.trial.Result.Proof.Truncated = true
+	review.trial.NeedsRecheck = true
 	s.invalidator.Invalidate()
 	if err := d.Pump(); err != nil {
 		t.Fatal(err)
@@ -485,7 +485,7 @@ func TestPublicationUnverifiedGuidanceAndDetailCancellation(t *testing.T) {
 }
 
 func TestPublicationPortraitTableKeepsOrphanCheck(t *testing.T) {
-	out := publicationResult{}
+	out := publication.Result{}
 	out.ProofFindings = publication.ProofFindings{Starts: []int{0}, Proof: exportpdf.Proof{BlockTags: []string{"table"}, Pages: [][]exportpdf.ProofItem{{{Block: 1, Text: "Header", Y: 260}}, {{Block: 1, Text: "First row", Y: 20}, {Block: 1, Text: "Next row", Y: 35}}}}}
 	out.PageFindings("| Header |\n|---|\n| First row |\n| Next row |")
 	if len(out.Issues) != 1 || out.Issues[0].Kind != "orphan-line" {
@@ -496,16 +496,16 @@ func TestPublicationPortraitTableKeepsOrphanCheck(t *testing.T) {
 func TestPublicationSameSectionKeepsIssueKinds(t *testing.T) {
 	s, _ := testDriver(t)
 	defer s.shutdownBackground()
-	out := publicationResult{}
+	out := publication.Result{}
 	out.ProofFindings = publication.ProofFindings{Proof: exportpdf.Proof{Pages: [][]exportpdf.ProofItem{{
 		{Heading: true, Block: 1, Y: 10, Text: "Report"}, {Heading: true, Block: 1, Y: 20, Text: "summary"}, {Block: 2, Text: "Row"}, {Block: 3, Text: "Then"}, {Block: 4, Text: "Figure"},
 	}}}}
-	changes := []repairChange{{issue: publication.Issue{Kind: "wide-table", Block: 2}, mode: "wide-table"}, {issue: publication.Issue{Kind: "diagram-text", Block: 4}, mode: "sequence-pages"}}
-	out.nameChanges(changes)
-	if changes[0].title != "Report summary" || changes[1].title != "Report summary" {
+	changes := []publication.RepairChange{{Issue: publication.Issue{Kind: "wide-table", Block: 2}, Mode: "wide-table"}, {Issue: publication.Issue{Kind: "diagram-text", Block: 4}, Mode: "sequence-pages"}}
+	out.NameChanges(changes)
+	if changes[0].Title != "Report summary" || changes[1].Title != "Report summary" {
 		t.Fatal("wrapped heading unreadable", changes)
 	}
-	if changes[0].name(s) != "表格 · Report summary" || changes[1].name(s) != "时序图 · Report summary" {
+	if changes[0].Name(s.effectiveLocale()) != "表格 · Report summary" || changes[1].Name(s.effectiveLocale()) != "时序图 · Report summary" {
 		t.Fatal("type was hidden", changes)
 	}
 }
@@ -522,7 +522,7 @@ func TestPublicationLongCodeDoesNotHideOtherFixes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := r.render(t.Context())
+	result, err := r.Render(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -531,9 +531,9 @@ func TestPublicationLongCodeDoesNotHideOtherFixes(t *testing.T) {
 	var code []int
 	var diagrams int
 	for _, change := range changes {
-		switch change.mode {
+		switch change.Mode {
 		case "wrap88":
-			code = append(code, change.count)
+			code = append(code, change.Count)
 		case "sequence-pages":
 			diagrams++
 		}
@@ -541,14 +541,14 @@ func TestPublicationLongCodeDoesNotHideOtherFixes(t *testing.T) {
 	if len(code) != 2 || code[0] != 321 || code[1] != 1 || diagrams != 1 {
 		t.Fatalf("long code hid later checks: code %v, diagrams %d", code, diagrams)
 	}
-	trial, err := renderRepairTrial(t.Context(), r, changes)
+	trial, err := r.RenderRepairTrial(t.Context(), changes)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if doc.Text() != src || trial.source != src || len(trial.result.Proof.WrappedCode) != 2 {
+	if doc.Text() != src || trial.Source != src || len(trial.Result.Proof.WrappedCode) != 2 {
 		t.Fatal("lost code or changed source")
 	}
-	for _, issue := range trial.result.Issues {
+	for _, issue := range trial.Result.Issues {
 		if issue.Kind == "truncated" || issue.Kind == "diagram-text" || issue.Kind == "wide-code" {
 			t.Fatal("stale finding after layout", issue)
 		}
@@ -565,7 +565,7 @@ func TestPublicationGanttEnlargesOnlySelectedVector(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	base, err := r.render(t.Context())
+	base, err := r.Render(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -579,25 +579,25 @@ func TestPublicationGanttEnlargesOnlySelectedVector(t *testing.T) {
 		if orientation == exportpdf.DiagramLandscape {
 			action = "wide-sheet"
 		}
-		plan, err := decodeRepairPlan(fmt.Sprintf(`[{"id":1,"action":"%s"}]`, action), choices)
-		if err != nil || plan[0].mode != "fit-diagram" || plan[0].orientation != orientation {
+		plan, err := publication.DecodeRepairPlan(fmt.Sprintf(`[{"id":1,"action":"%s"}]`, action), choices)
+		if err != nil || plan[0].Mode != "fit-diagram" || plan[0].Orientation != orientation {
 			t.Fatal("invalid chart decision", err, plan)
 		}
-		trial, err := renderRepairTrial(t.Context(), r, plan)
+		trial, err := r.RenderRepairTrial(t.Context(), plan)
 		if err != nil {
 			t.Fatal(err)
 		}
-		m := trial.result.Proof.Diagrams[0]
-		if m.Landscape != (orientation == exportpdf.DiagramLandscape) || m.Pt < 8 || trial.pending(plan[0]) || trial.source != src || len(trial.result.Issues) != 0 {
+		m := trial.Result.Proof.Diagrams[0]
+		if m.Landscape != (orientation == exportpdf.DiagramLandscape) || m.Pt < 8 || trial.Pending(plan[0]) || trial.Source != src || len(trial.Result.Issues) != 0 {
 			t.Fatal("unused sheet space or wrong orientation", m)
 		}
 		var text strings.Builder
-		for _, pg := range inspectExportedPDF(t, trial.result.Data).pageTexts {
+		for _, pg := range inspectExportedPDF(t, trial.Result.Data).pageTexts {
 			text.WriteString(strings.Join(pg, ""))
 		}
 		// The existing PDF text helper decodes the embedded UTF-16 font.
 		// Duration labels use Courier and are verified on the printed scene.
-		for _, pg := range trial.result.Proof.Pages {
+		for _, pg := range trial.Result.Proof.Pages {
 			for _, op := range pg {
 				if op.Scene != nil {
 					for _, label := range op.Scene.Ops {
@@ -633,7 +633,7 @@ func TestPublicationUndoSurvivesRefreshError(t *testing.T) {
 		t.Fatal("missing source edit")
 	}
 	p.err = exportpdf.ErrLayout
-	p.result = publicationResult{}
+	p.result = publication.Result{}
 	s.invalidator.Invalidate()
 	if err := d.Pump(); err != nil {
 		t.Fatal(err)
@@ -722,7 +722,7 @@ func TestPublicationCodepointPreviewIsExplicitAndUndoable(t *testing.T) {
 
 func TestPublicationMeasuredTableLocationsStayUnique(t *testing.T) {
 	table := exportpdf.TableMetric{FirstPage: 1, LastPage: 1, Columns: 8, Previewed: true, Narrow: true}
-	out := publicationResult{}
+	out := publication.Result{}
 	out.ProofFindings = publication.ProofFindings{Starts: []int{0, 4, 4, 9}, Proof: exportpdf.Proof{BlockTags: []string{"table", "table", "table", "p"}, Tables: map[int]exportpdf.TableMetric{1: table, 2: table, 3: table}},
 		Issues: []publication.Issue{{Kind: "wide-table", Start: 4, CheckedStart: 4}, {Kind: "task", Start: 9, CheckedStart: 9}}}
 	out.LocateProofIssues("one\ntwo!\nlast")
@@ -742,7 +742,7 @@ func TestPublicationNestedTableKeepsItsOwnWarning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := req.render(t.Context())
+	result, err := req.Render(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -758,7 +758,7 @@ func TestPublicationNestedTableKeepsItsOwnWarning(t *testing.T) {
 		t.Fatalf("measurements did not retain the wider table: %+v", m)
 	}
 	for _, change := range p.repairChoices(s) {
-		if change.issue.Kind == "wide-table" {
+		if change.Issue.Kind == "wide-table" {
 			t.Fatal("nested table cannot use a top-level-only layout")
 		}
 	}

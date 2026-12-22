@@ -12,32 +12,6 @@ import (
 	"markstack/internal/publication"
 )
 
-// The same paragraph can land on a different sheet after reflow. Follow its
-// proof ID rather than comparing unrelated text at the old page number.
-func repairPage(result *publicationResult, issue publication.Issue) int {
-	pages := result.Proof.Pages
-	if len(pages) == 0 {
-		return -1
-	}
-	target := min(len(pages)-1, max(0, issue.Page-1))
-	if issue.Block <= 0 {
-		return target
-	}
-	for dist := 0; dist < len(pages); dist++ {
-		for _, i := range []int{target + dist, target - dist} {
-			if i < 0 || i >= len(pages) {
-				continue
-			}
-			for _, op := range pages[i] {
-				if !op.Running && op.Block == issue.Block && (op.Text != "" || op.Image != "" || op.Scene != nil) {
-					return i
-				}
-			}
-		}
-	}
-	return -1
-}
-
 func (review *publicationRepair) paintComparison(s *model, p *publicationPanel, c *gfx.Canvas, pal colors, box ui.Rect, wide bool) {
 	local := s.local
 	if !review.ready() {
@@ -57,14 +31,14 @@ func (review *publicationRepair) paintComparison(s *model, p *publicationPanel, 
 	}
 	change := review.changes[review.active]
 	afterInk := pal.success
-	if !change.selected {
+	if !change.Selected {
 		afterInk = pal.inkSecondary
-	} else if review.trial.pending(change) {
+	} else if review.trial.Pending(change) {
 		afterInk = pal.warning
 	}
-	before, after := &p.result, &review.trial.result
-	oldPage, oldEnd := repairRange(before, change.issue)
-	newPage, newEnd := repairRange(after, change.issue)
+	before, after := &p.result, &review.trial.Result
+	oldPage, oldEnd := publication.RepairRange(before, change.Issue)
+	newPage, newEnd := publication.RepairRange(after, change.Issue)
 	showPages := p.options.Target == publication.PDF && oldPage >= 0 && newPage >= 0
 	a, b := review.excerpts(s, p, change, oldPage, newPage)
 	content := box.Inset(gfx.All(14))
@@ -87,10 +61,10 @@ func (review *publicationRepair) paintComparison(s *model, p *publicationPanel, 
 			right.Width = left.Width
 		}
 		if both || review.view == 1 {
-			p.paintComparisonPage(s, c, pal, left, before, oldPage, change.issue.Block, local("修复前", "Before"), pal.danger)
+			p.paintComparisonPage(s, c, pal, left, before, oldPage, change.Issue.Block, local("修复前", "Before"), pal.danger)
 		}
 		if both || review.view != 1 {
-			p.paintComparisonPage(s, c, pal, right, after, newPage, change.issue.Block, local("修复后", "After"), afterInk)
+			p.paintComparisonPage(s, c, pal, right, after, newPage, change.Issue.Block, local("修复后", "After"), afterInk)
 		}
 		content.Y = left.Bottom() + 12
 		content.Height = diffHeight
@@ -117,7 +91,7 @@ func (review *publicationRepair) paintComparison(s *model, p *publicationPanel, 
 	}
 }
 
-func (p *publicationPanel) paintComparisonPage(s *model, c *gfx.Canvas, pal colors, box ui.Rect, result *publicationResult, index, block int, caption string, tint ui.Color) {
+func (p *publicationPanel) paintComparisonPage(s *model, c *gfx.Canvas, pal colors, box ui.Rect, result *publication.Result, index, block int, caption string, tint ui.Color) {
 	proof := &result.Proof
 	if index < 0 || index >= len(proof.Pages) || proof.Width <= 0 || proof.Height <= 0 {
 		return
@@ -171,26 +145,26 @@ func excerptAt(src string, at, end int) string {
 	return strings.TrimSpace(src[a:b])
 }
 
-func (review *publicationRepair) excerpts(s *model, p *publicationPanel, change repairChange, oldPage, newPage int) (string, string) {
-	issue := change.issue
-	if !change.selected {
-		if change.needsVerification() && review.manual[issue.Block] {
+func (review *publicationRepair) excerpts(s *model, p *publicationPanel, change publication.RepairChange, oldPage, newPage int) (string, string) {
+	issue := change.Issue
+	if !change.Selected {
+		if change.NeedsVerification() && review.manual[issue.Block] {
 			return issue.Title(s.effectiveLocale()), s.local("需手动调整（已排除）", "Needs review · Excluded")
 		}
-		if change.added {
+		if change.Added {
 			return issue.Title(s.effectiveLocale()), s.local("复检新增，勾选后再调整", "New finding. Select to adjust.")
 		}
 		return issue.Title(s.effectiveLocale()), s.local("未选择", "Not selected")
 	}
-	if review.trial.outsideProof(change) || change.needsVerification() && (oldPage < 0 || newPage < 0) {
+	if review.trial.OutsideProof(change) || change.NeedsVerification() && (oldPage < 0 || newPage < 0) {
 		return issue.Title(s.effectiveLocale()), s.local("超出预览范围，无法确认", "Beyond the preview · Unverified")
 	}
-	if review.trial.pending(change) {
+	if review.trial.Pending(change) {
 		if issue.Kind == "wide-table" {
 			return issue.Title(s.effectiveLocale()), issue.Advice(s.effectiveLocale())
 		}
 		if issue.Kind == "diagram-text" {
-			if change.orientation == exportpdf.DiagramAuto {
+			if change.Orientation == exportpdf.DiagramAuto {
 				return publication.DiagramPoints(issue.DiagramPt), s.local("试排仍小于 8 磅，请拆分图表或换用更大纸张", "Still below 8 pt. Split the diagram or use larger paper.")
 			}
 			return publication.DiagramPoints(issue.DiagramPt), s.local("仍小于 8 磅，请换方向或拆图", "Below 8 pt. Try another orientation or split.")
@@ -202,27 +176,27 @@ func (review *publicationRepair) excerpts(s *model, p *publicationPanel, change 
 	}
 	switch issue.Kind {
 	case "diagram-text":
-		return p.result.Diagrams[issue.Block].Outcome(s.effectiveLocale()), review.trial.result.Diagrams[issue.Block].Outcome(s.effectiveLocale())
+		return p.result.Diagrams[issue.Block].Outcome(s.effectiveLocale()), review.trial.Result.Diagrams[issue.Block].Outcome(s.effectiveLocale())
 	case "wide-table":
 		format := s.local("%d 列 · 每列 %.1f mm", "%d columns · %.1f mm each")
-		old, newTable := p.result.Proof.Tables[issue.Block], review.trial.result.Proof.Tables[issue.Block]
+		old, newTable := p.result.Proof.Tables[issue.Block], review.trial.Result.Proof.Tables[issue.Block]
 		return fmt.Sprintf(format, old.Columns, old.ColumnWidth), fmt.Sprintf(format, newTable.Columns, newTable.ColumnWidth)
 	case "punctuation":
 		start := issue.Start
-		for _, patch := range review.trial.patches {
+		for _, patch := range review.trial.Patches {
 			if patch.Start >= issue.Start {
 				break
 			}
 			start += len(patch.Text) - (patch.End - patch.Start)
 		}
-		return excerptAt(p.request.Source, issue.Start, issue.End), excerptAt(review.trial.source, start, start+len(issue.Replacement))
+		return excerptAt(p.request.Source, issue.Start, issue.End), excerptAt(review.trial.Source, start, start+len(issue.Replacement))
 	case "glyph":
 		return fmt.Sprintf(s.local("%c  ·  字体缺少 U+%04X", "%c  ·  Missing U+%04X"), issue.Number, issue.Number), fmt.Sprintf(s.local("PDF 中显示为 %s", "Shown as %s in PDF"), exportpdf.KeyLabel(rune(issue.Number)))
 	case "wide-code":
-		return fmt.Sprintf(s.local("%d 行代码过长", "%d long code lines"), change.count), change.description(s)
+		return fmt.Sprintf(s.local("%d 行代码过长", "%d long code lines"), change.Count), change.Description(s.effectiveLocale())
 	case "orphan-heading":
 		return fmt.Sprintf(s.local("第 %d 页末仅有标题", "Heading at foot of page %d"), oldPage+1), fmt.Sprintf(s.local("标题与后续内容同在第 %d 页", "Heading and content together on page %d"), newPage+1)
 	default:
-		return p.result.BlockLineSummary(s.effectiveLocale(), issue.Block, oldPage), review.trial.result.BlockLineSummary(s.effectiveLocale(), issue.Block, newPage)
+		return p.result.BlockLineSummary(s.effectiveLocale(), issue.Block, oldPage), review.trial.Result.BlockLineSummary(s.effectiveLocale(), issue.Block, newPage)
 	}
 }

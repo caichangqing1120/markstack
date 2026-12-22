@@ -21,7 +21,7 @@ func TestH32PublicationGlyphFindingsFourBucketsZeroFalsePositives(t *testing.T) 
 	// with zero false positives for CJK fallback and mixed inline/block code.
 	boldFont := bundledfont.MonoBold()
 	src := "# Heading 标题\n\n行内代码 `foo中文bar` 与 **Bold 粗体**。\n\n```go\n// 中文注释\nfunc hello() { println(\"ok\") }\n```\n"
-	var out publicationResult
+	var out publication.Result
 	_, err = exportpdf.RenderMarkdownWithOptions([]byte(src), nil, primary, exportpdf.Options{
 		BoldFont: boldFont,
 		Proof:    &out.Proof,
@@ -49,7 +49,7 @@ func TestPublicationPDFRenderPassesBoldFontToGlyphFindings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := req.render(context.Background())
+	res, err := req.Render(context.Background())
 	if err != nil {
 		t.Fatalf("publication PDF render failed: %v", err)
 	}
@@ -70,7 +70,7 @@ func TestPublicationPDFRenderPassesBoldFontToGlyphFindings(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("MARKSTACK_PDF_FONT", customFont)
-	resCustom, err := req.render(context.Background())
+	resCustom, err := req.Render(context.Background())
 	if err != nil {
 		t.Fatalf("publication PDF render with custom MARKSTACK_PDF_FONT failed: %v", err)
 	}

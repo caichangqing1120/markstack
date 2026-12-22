@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/vivaui/viva/gfx"
+
+	"markstack/internal/publication"
 )
 
 func TestPublicationRepairAIOnlyPlansVerifiedChanges(t *testing.T) {
@@ -48,16 +50,16 @@ func TestPublicationRepairAIOnlyPlansVerifiedChanges(t *testing.T) {
 	p.beginRepair(s, true)
 	pumpAIUntil(t, d, func() bool { return p.repair != nil && p.repair.ready() })
 	review := p.repair
-	if review.fallback || calls.Load() != 1 || len(review.changes) != 3 || review.changes[1].selected || review.changes[2].mode != "wrap72" {
+	if review.fallback || calls.Load() != 1 || len(review.changes) != 3 || review.changes[1].Selected || review.changes[2].Mode != "wrap72" {
 		t.Fatalf("wrong model plan: %+v fallback=%v", review.changes, review.fallback)
 	}
-	if !strings.Contains(review.trial.source, "第一处，第二处。。") || s.session.Current().Text() != src {
+	if !strings.Contains(review.trial.Source, "第一处，第二处。。") || s.session.Current().Text() != src {
 		t.Fatal("proposal was applied before confirmation")
 	}
-	review.changes[1].selected = true
+	review.changes[1].Selected = true
 	review.reflow(s, p.request)
 	pumpAIUntil(t, d, review.ready)
-	if calls.Load() != 1 || len(review.trial.patches) != 2 {
+	if calls.Load() != 1 || len(review.trial.Patches) != 2 {
 		t.Fatal("selection should only reflow locally")
 	}
 	p.stopRepair()
@@ -96,7 +98,7 @@ func TestPublicationRepairFallbackRetryAndCancellation(t *testing.T) {
 	pumpAIUntil(t, d, func() bool { return p.scan.ready == nil })
 	clickID(t, d, publicationRepairStart)
 	pumpAIUntil(t, d, func() bool { return p.repair != nil && p.repair.ready() })
-	if !p.repair.fallback || p.repair.trial.source != "正文，一句。" || !m3HasHit(d, publicationRepairRetry) {
+	if !p.repair.fallback || p.repair.trial.Source != "正文，一句。" || !m3HasHit(d, publicationRepairRetry) {
 		t.Fatal("expected a labeled local fallback and retry action")
 	}
 	clickID(t, d, publicationRepairRetry)
@@ -122,13 +124,13 @@ func TestPublicationRepairFallbackRetryAndCancellation(t *testing.T) {
 }
 
 func TestPublicationRepairRejectsModelWrites(t *testing.T) {
-	original := []repairChange{{mode: "dedupe", selected: true}}
+	original := []publication.RepairChange{{Mode: "dedupe", Selected: true}}
 	for _, input := range []string{`[{"id":1,"action":"rewrite","text":"new"}]`, `[{"id":1,"action":"next"}]`, `[{"id":1,"action":"skip"},{"id":1,"action":"dedupe"}]`, `[]`, `[{"id":0,"action":"dedupe"}]`, `[{"id":1,"action":"skip"}] garbage`} {
-		if _, err := decodeRepairPlan(input, original); err == nil {
+		if _, err := publication.DecodeRepairPlan(input, original); err == nil {
 			t.Errorf("invalid response accepted: %s", input)
 		}
 	}
-	if !original[0].selected {
+	if !original[0].Selected {
 		t.Fatal("partial response changed original decisions")
 	}
 }

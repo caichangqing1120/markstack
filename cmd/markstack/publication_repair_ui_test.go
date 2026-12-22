@@ -39,7 +39,7 @@ func TestPublicationRepairGroupAndReviewChanges(t *testing.T) {
 	}
 	clickID(t, d, publicationRepairStart)
 	pumpAIUntil(t, d, func() bool { return p.repair != nil && p.repair.ready() })
-	if got := p.repair.trial.source; got != strings.ReplaceAll(strings.ReplaceAll(src, "，，", "，"), "。。", "。") {
+	if got := p.repair.trial.Source; got != strings.ReplaceAll(strings.ReplaceAll(src, "，，", "，"), "。。", "。") {
 		t.Fatal(got)
 	}
 	if !hasText(d, "修复前") || !hasText(d, "修复后") || !hasText(d, "代码，，段落。。") || !hasText(d, "代码，段落。") {
@@ -76,7 +76,7 @@ func TestPublicationRepairContinuePreservesEarlierChoicesAndUndo(t *testing.T) {
 	pumpAIUntil(t, d, func() bool { return p.scan.ready == nil })
 	clickID(t, d, publicationRepairStart)
 	pumpAIUntil(t, d, func() bool { return p.repair != nil && p.repair.ready() })
-	if len(p.repair.changes) != 3 || p.repair.changes[2].issue.Kind != "orphan-line" {
+	if len(p.repair.changes) != 3 || p.repair.changes[2].Issue.Kind != "orphan-line" {
 		t.Fatal("missing split paragraph or original decisions")
 	}
 	clickID(t, d, publicationRepairSelect.At(1))
@@ -89,7 +89,7 @@ func TestPublicationRepairContinuePreservesEarlierChoicesAndUndo(t *testing.T) {
 	}
 	clickID(t, d, publicationRepairStart)
 	pumpAIUntil(t, d, func() bool { return p.repair != nil && p.repair.ready() })
-	if !p.repair.trial.layout.Blocks[2].Balance || len(p.repair.trial.result.Issues) != 0 || doc.Text() != first {
+	if !p.repair.trial.Layout.Blocks[2].Balance || len(p.repair.trial.Result.Issues) != 0 || doc.Text() != first {
 		t.Fatal("second round lost the previous layout or changed the source before review")
 	}
 	clickID(t, d, publicationRepairApply)
@@ -118,7 +118,7 @@ func TestPublicationRepairReadModeAndProtectedRanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := r.render(context.Background())
+	out, err := r.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}

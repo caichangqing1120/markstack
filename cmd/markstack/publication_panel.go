@@ -44,8 +44,10 @@ type publicationPanel struct {
 	saving                                   bool
 	options                                  publication.Settings
 	request                                  publicationRequest
-	scan                                     panelScan[publicationResult]
-	result                                   publicationResult
+	scan                                     panelScan[publication.Result]
+	result                                   publication.Result
+	sheetWidth                               float32
+	sheetStarts                              []float32
 	err                                      error
 	message                                  string
 	receipt                                  *publication.UploadReceipt
@@ -129,17 +131,17 @@ func (p *publicationPanel) start(s *model, r publicationRequest) {
 	r.IRCache = p.irCache
 	p.request = r
 	p.err, p.wheel = nil, 0
-	p.result = publicationResult{}
+	p.setResult(publication.Result{})
 	p.width = 0
 	p.message = ""
-	p.scan.start(s.invalidator.Invalidate, func(ctx context.Context) (publicationResult, error) {
+	p.scan.start(s.invalidator.Invalidate, func(ctx context.Context) (publication.Result, error) {
 		// Coalesce rapid preset changes before starting font and image decoding.
 		select {
 		case <-ctx.Done():
-			return publicationResult{}, ctx.Err()
+			return publication.Result{}, ctx.Err()
 		case <-time.After(75 * time.Millisecond):
 		}
-		return r.render(ctx)
+		return r.Render(ctx)
 	})
 }
 
@@ -159,6 +161,7 @@ func (p *publicationPanel) buildManuscriptRequest(s *model, root, bookTitle stri
 	anchor := filepath.Join(root, "_binder_anchor.md")
 	src := string(compiled)
 	r := publicationRequest{Build: publication.Build{
+		ResolveAnchors: publicationAnchors,
 		Access: markdownmedia.Access{
 			Root:  root,
 			Path:  anchor,
@@ -240,7 +243,7 @@ func (p *publicationPanel) close(s *model, back bool) {
 		}
 	}
 	p.open, p.returning = false, back
-	p.result = publicationResult{}
+	p.setResult(publication.Result{})
 	p.proofView = previewView{}
 	p.parsed = markdown.Document{}
 	if back {
@@ -255,6 +258,11 @@ func (p *publicationPanel) close(s *model, back bool) {
 	s.invalidator.Invalidate()
 }
 
+func (p *publicationPanel) setResult(result publication.Result) {
+	p.result = result
+	p.sheetStarts = nil
+}
+
 func (p *publicationPanel) drain(s *model) {
 	if !p.open {
 		return
@@ -266,14 +274,15 @@ func (p *publicationPanel) drain(s *model) {
 	if !p.request.matches(s) {
 		p.stop()
 		p.err = workspace.ErrConflict
-		p.result = publicationResult{}
+		p.setResult(publication.Result{})
 		return
 	}
 	if p.repair != nil {
 		p.repair.drain(s, p)
 	}
 	if r, ok := p.scan.receive(); ok {
-		p.result, p.err = r.data, r.err
+		p.setResult(r.data)
+		p.err = r.err
 		if r.err == nil {
 			p.irCache = r.data.IRCache
 		}

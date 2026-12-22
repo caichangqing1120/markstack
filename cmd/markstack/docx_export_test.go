@@ -134,7 +134,7 @@ func TestPublicationDOCXRenderIncludesFooterPageNumbersAndFootnotes(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := req.render(context.Background())
+	res, err := req.Render(context.Background())
 	if err != nil {
 		t.Fatalf("publication DOCX render failed: %v", err)
 	}

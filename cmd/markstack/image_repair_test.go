@@ -238,7 +238,7 @@ func TestImageFileURIPreflightAndMixedEscapes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := r.render(t.Context())
+	result, err := r.Render(t.Context())
 	if err != nil || len(result.Issues) > 0 || len(result.Images) == 0 {
 		t.Fatalf("preflight rejected local file: %v %+v", err, result.Issues)
 	}

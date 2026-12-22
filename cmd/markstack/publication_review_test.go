@@ -30,7 +30,7 @@ func TestPublicationNavigatesPastListsAndMetadata(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		out, err := r.render(context.Background())
+		out, err := r.Render(context.Background())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -225,7 +225,7 @@ func TestPublicationPreflightGlyphLocation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := request.render(context.Background())
+	result, err := request.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -357,7 +357,7 @@ func TestPublicationEmbeddedPreflightAndOutsideWorkspace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := r.render(context.Background())
+	out, err := r.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -465,7 +465,7 @@ func TestPublicationEmbeddedPendingAfterPartialUpload(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := r.render(context.Background())
+	out, err := r.Render(context.Background())
 	if err != nil || len(out.Clip.LocalImagesPending) != 2 {
 		t.Fatalf("expected two pending images, got %v %v", out.Clip.LocalImagesPending, err)
 	}
@@ -487,7 +487,7 @@ func TestPublicationFindingsSortedAfterExpansion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := publicationResult{}
+	out := publication.Result{}
 	out.ProofFindings = publication.ProofFindings{Embeds: positions, Issues: issues}
 	out.MapFindings(source, string(expanded))
 	if len(issues) != 3 || issues[0].Kind != "punctuation" || issues[1].Kind != "placeholder" || issues[2].Kind != "footnote" || issues[0].Line != 3 || issues[1].Line != 3 || issues[2].Line != 5 {
@@ -502,7 +502,7 @@ func TestPublicationCitationBoundaryRepairs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := publicationResult{}
+	out := publication.Result{}
 	out.ProofFindings = publication.ProofFindings{Issues: issues, Citations: positions}
 	out.MapFindings(src, string(raw))
 	var found int

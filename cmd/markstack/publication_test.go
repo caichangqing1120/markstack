@@ -33,7 +33,7 @@ func TestExperiencePublicationSnapshot(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		got, err := request.render(context.Background())
+		got, err := request.Render(context.Background())
 		if err != nil || len(got.Issues) != 1 || got.Issues[0].Kind != "punctuation" {
 			t.Fatalf("%v: %v %+v", target, err, got.Issues)
 		}
@@ -162,7 +162,7 @@ func TestExperiencePublicationUploads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	baseline, err := request.render(context.Background())
+	baseline, err := request.Render(context.Background())
 	if err != nil || calls != 0 || len(baseline.Clip.LocalImagesPending) != 3 {
 		t.Fatalf("unexpected preview %v %d %v", err, calls, baseline.Clip.LocalImagesPending)
 	}
@@ -238,7 +238,7 @@ func TestExperiencePublicationChannels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := req.render(context.Background())
+	r, err := req.Render(context.Background())
 	if err != nil || !strings.Contains(r.Clip.PlainText, "only this") || strings.Contains(r.Clip.PlainText, "more") {
 		t.Fatalf("selection %v %s", err, r.Clip.PlainText)
 	}

@@ -43,42 +43,23 @@ func (review *publicationRepair) scrollDetail(delta float32) {
 	}
 }
 
-// Only verified sheets can be navigated. A truncated continuation is never
-// offered as the last sheet of a successful repair.
-func repairRange(r *publicationResult, issue publication.Issue) (int, int) {
-	var first, last int
-	switch issue.Kind {
-	case "diagram-text":
-		item := r.Diagrams[issue.Block]
-		first, last = item.First, item.Last
-	case "wide-table":
-		item := r.Proof.Tables[issue.Block]
-		first, last = item.FirstPage, item.LastPage
-	}
-	if first > 0 && last >= first && last <= len(r.Proof.Pages) {
-		return first - 1, last - 1
-	}
-	page := repairPage(r, issue)
-	return page, page
-}
-
 func (review *publicationRepair) pageCount(p *publicationPanel) int {
 	if !review.ready() || review.active < 0 || review.active >= len(review.changes) {
 		return 1
 	}
-	issue := review.changes[review.active].issue
+	issue := review.changes[review.active].Issue
 	if issue.Kind != "diagram-text" && issue.Kind != "wide-table" {
 		return 1
 	}
-	start, end := repairRange(&review.trial.result, issue)
-	oldStart, oldEnd := repairRange(&p.result, issue)
+	start, end := publication.RepairRange(&review.trial.Result, issue)
+	oldStart, oldEnd := publication.RepairRange(&p.result, issue)
 	return 1 + max(end-start, oldEnd-oldStart)
 }
 
 func (review *publicationRepair) paintParts(s *model, p *publicationPanel, c *gfx.Canvas, pal colors, content *ui.Rect) {
 	change := &review.changes[review.active]
 	count := review.pageCount(p)
-	switchable := change.issue.Kind == "diagram-text"
+	switchable := change.Issue.Kind == "diagram-text"
 	if !switchable && count <= 1 {
 		return
 	}
@@ -105,11 +86,11 @@ func (review *publicationRepair) paintParts(s *model, p *publicationPanel, c *gf
 	for i, label := range labels {
 		r := ui.Rect{X: bar.X + float32(i)*bar.Width/3 + 2, Y: bar.Y + 2, Width: bar.Width/3 - 4, Height: bar.Height - 4}
 		mode := exportpdf.DiagramOrientation(i)
-		active := change.orientation == mode
+		active := change.Orientation == mode
 		labeledButton(c, publicationDiagramModes.At(i), ellipsize(c, label, r.Width-6, pal.textSize(12)), label, r, active, pal, func() {
-			if !active || !change.selected {
-				change.orientation = mode
-				change.selected = true
+			if !active || !change.Selected {
+				change.Orientation = mode
+				change.Selected = true
 				review.reflow(s, p.request)
 			}
 		})

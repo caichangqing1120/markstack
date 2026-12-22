@@ -1,7 +1,6 @@
 package main
 
 import (
-	"context"
 	"errors"
 	"os"
 	"strings"
@@ -17,11 +16,6 @@ type publicationRequest struct {
 	identity documentIdentity
 	revision workspace.DiskRevision
 }
-type publicationResult struct {
-	publication.Result
-	sheetWidth  float32
-	sheetStarts []float32
-}
 
 func publicationAnchors(source string) map[string]bool {
 	anchors := map[string]bool{}
@@ -29,12 +23,6 @@ func publicationAnchors(source string) map[string]bool {
 		anchors[entry.anchor] = true
 	}
 	return anchors
-}
-
-func (r publicationRequest) render(ctx context.Context) (publicationResult, error) {
-	r.ResolveAnchors = publicationAnchors
-	out, err := r.Render(ctx)
-	return publicationResult{Result: out}, err
 }
 
 func newPublicationRequest(s *model, opts publication.Settings, selection bool) (publicationRequest, error) {
@@ -47,8 +35,9 @@ func newPublicationRequest(s *model, opts publication.Settings, selection bool) 
 	}
 	src := d.Editor.CommittedString()
 	r := publicationRequest{identity: identifyDocument(d), revision: d.SavedRevision(), Build: publication.Build{
-		Access: markdownmedia.Access{Root: s.session.Root, Path: d.Path, Saved: d.SavedLocation(), Roots: append([]string(nil), s.imageHost.cfg.Local.AuthorizedRoots...)},
-		Title:  d.Title, Original: src, Source: src, Options: opts, Rich: d.Kind == workspace.RichHTMLKind,
+		ResolveAnchors: publicationAnchors,
+		Access:         markdownmedia.Access{Root: s.session.Root, Path: d.Path, Saved: d.SavedLocation(), Roots: append([]string(nil), s.imageHost.cfg.Local.AuthorizedRoots...)},
+		Title:          d.Title, Original: src, Source: src, Options: opts, Rich: d.Kind == workspace.RichHTMLKind,
 		Prefs: s.preferences, HTML: publication.HTMLOptions(&s.preferences, exportThemeSnapshot(s)), Profile: opts.Template(s.preferences.ExportTemplates), Locale: s.effectiveLocale()}}
 	if selection && !r.Rich {
 		r.Source = selectedMarkdownForCopy(s, d)

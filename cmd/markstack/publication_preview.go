@@ -53,17 +53,17 @@ func (p *publicationPanel) paintPDF(s *model, c *gfx.Canvas, pal colors, box ui.
 func (p *publicationPanel) paintContinuousPDF(s *model, c *gfx.Canvas, box ui.Rect) {
 	proof := &p.result.Proof
 	width := max(1, box.Width-32)
-	if p.result.sheetWidth != width || len(p.result.sheetStarts) != len(proof.Pages)+1 {
-		p.result.sheetWidth = width
+	if p.sheetWidth != width || len(p.sheetStarts) != len(proof.Pages)+1 {
+		p.sheetWidth = width
 		starts := make([]float32, len(proof.Pages)+1)
 		for i := range proof.Pages {
 			pw, ph := proof.PageSize(i)
 			starts[i+1] = starts[i] + width*float32(ph/pw) + 16
 		}
-		p.result.sheetStarts = starts
+		p.sheetStarts = starts
 		p.previousPage = -1
 	}
-	starts := p.result.sheetStarts
+	starts := p.sheetStarts
 	p.extent = max(0, starts[len(proof.Pages)]+12-box.Height)
 	if p.page != p.previousPage {
 		p.scroll = starts[p.page]
@@ -86,7 +86,7 @@ func (p *publicationPanel) paintContinuousPDF(s *model, c *gfx.Canvas, box ui.Re
 }
 
 // The publication and comparison screens share the PDF writer's display list.
-func (p *publicationPanel) paintProofPage(s *model, c *gfx.Canvas, box, pageBox ui.Rect, result *publicationResult, i, highlight int, tint ui.Color) {
+func (p *publicationPanel) paintProofPage(s *model, c *gfx.Canvas, box, pageBox ui.Rect, result *publication.Result, i, highlight int, tint ui.Color) {
 	proof := &result.Proof
 	left, y := pageBox.X, pageBox.Y
 	width, _ := proof.PageSize(i)

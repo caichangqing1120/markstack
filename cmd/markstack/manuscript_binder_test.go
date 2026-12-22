@@ -133,7 +133,7 @@ func TestH46ManuscriptBinderPreviewAndNonBlockingExport(t *testing.T) {
 			t.Fatalf("expected punctuation preflight issue from compiled manuscript, got %+v", p.result.Issues)
 		}
 		for _, choice := range p.repairChoices(s) {
-			if choice.mode == "dedupe" {
+			if choice.Mode == "dedupe" {
 				t.Fatalf("manuscript preview must not offer single-doc source text repair: %+v", choice)
 			}
 		}

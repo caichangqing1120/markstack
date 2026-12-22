@@ -364,7 +364,7 @@ func (state *model) pasteRenderedCommand(event vivaapp.TextEvent, automatic bool
 	state.focusRequest = result.Focus
 	input := state.rich.input
 	if strings.HasSuffix(event.Text, ")") && rich.active && rich.source != before && input != nil && r.Sel.Head > 0 && r.Sel.Head <= rich.block.End {
-		_, _, inlines := inlineMarkerData(state)
+		_, _, inlines := state.rich.inlineMarkerData()
 		for _, in := range inlines {
 			if in.Kind == "link" && in.Span.End == r.Sel.Head && in.MarkerClose.End > in.MarkerClose.Start {
 				rich.caretState.inlineExit, rich.caretState.exitCaret = in.Span.End, input.Caret()

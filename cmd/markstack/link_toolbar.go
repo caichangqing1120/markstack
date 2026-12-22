@@ -78,7 +78,7 @@ func activeInlineLink(state *model) (inlineLink, bool) {
 	if m := rich.markers; m != nil && m.base == rich.block.Visible {
 		locator, i, spans = m.locator, m.owner, m.inlines
 	} else {
-		locator, i, spans = inlineMarkerData(state)
+		locator, i, spans = state.rich.inlineMarkerData()
 		if i < 0 || locator.Blocks[i].Visible != rich.block.Visible {
 			return inlineLink{}, false
 		}

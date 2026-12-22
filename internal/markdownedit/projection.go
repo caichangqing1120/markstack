@@ -5,7 +5,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/yuin/goldmark/ast"
-	gmparser "github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/text"
 	"markstack/internal/markdownsyntax"
 	"markstack/internal/mathrender"
@@ -54,13 +53,9 @@ func ParseProjection(source []byte) Projection {
 		collector.walk(root)
 		result.Blocks = []Block{{Kind: Raw, Start: 0, End: len(source), source: fingerprint}}
 	} else {
-		var context *inlineRangeContext
-		root := parseHeadingSource(source, func(reader text.Reader) ast.Node {
-			context = &inlineRangeContext{Context: gmparser.NewContext(), captured: make(map[ast.Node]InlineSpan)}
-			return inlineRangesParser().Parse(reader, gmparser.WithContext(context))
-		})
-		result.Blocks = blocksFromAST(source, root, fingerprint, metadata, hasMetadata, context.captured)
-		result.Inlines = collectSourceInlines(source, root, context.captured, func(node ast.Node) bool {
+		root, captured := parseInlineTree(source)
+		result.Blocks = blocksFromAST(source, root, fingerprint, metadata, hasMetadata, captured)
+		result.Inlines = collectSourceInlines(source, root, captured, func(node ast.Node) bool {
 			switch node.(type) {
 			case *ast.FencedCodeBlock, *ast.CodeBlock:
 				lines := node.Lines()

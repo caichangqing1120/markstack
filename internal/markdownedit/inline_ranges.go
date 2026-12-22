@@ -30,12 +30,39 @@ func ParseInlines(source []byte) []InlineSpan {
 	if len(source) == 0 || !utf8.Valid(source) {
 		return nil
 	}
+	root, captured := parseInlineTree(source)
+	return sourceInlines(source, root, captured)
+}
+
+// LocateInlines derives caret positions and exact delimiters from the same
+// parse. The locator owns its input so a shifted fragment stays independent.
+func LocateInlines(source string) (*Locator, []InlineSpan) {
+	if source == "" || !utf8.ValidString(source) {
+		return NewLocator([]byte(source)), nil
+	}
+	raw := []byte(source)
+	root, projection := parseInlineBlocks(raw)
+	return buildLocator(raw, root, projection.Blocks), projection.Inlines
+}
+
+// parseInlineBlocks is for validated UTF-8. Callers that need editable
+// block data must take it before handing the blocks to buildLocator.
+func parseInlineBlocks(source []byte) (ast.Node, Projection) {
+	root, captured := parseInlineTree(source)
+	_, metadata, hasMetadata := projectionReader(source)
+	return root, Projection{
+		Blocks:  blocksFromAST(source, root, sourceFingerprint(source), metadata, hasMetadata, captured),
+		Inlines: sourceInlines(source, root, captured),
+	}
+}
+
+func parseInlineTree(source []byte) (ast.Node, map[ast.Node]InlineSpan) {
 	var context *inlineRangeContext
 	root := parseHeadingSource(source, func(reader text.Reader) ast.Node {
 		context = &inlineRangeContext{Context: gmparser.NewContext(), captured: make(map[ast.Node]InlineSpan)}
 		return inlineRangesParser().Parse(reader, gmparser.WithContext(context))
 	})
-	return sourceInlines(source, root, context.captured)
+	return root, context.captured
 }
 
 // Keep capture state on this parse only. Registering another global goldmark

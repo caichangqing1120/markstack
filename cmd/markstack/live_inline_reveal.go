@@ -26,7 +26,7 @@ func (c activeSurfaceController) inlineContext() (*markdownedit.Locator, int, []
 	if rich.input == nil || rich.input.String() != rich.block.Visible {
 		return nil, -1, nil, false
 	}
-	locator, index, inlines := inlineMarkerData(s)
+	locator, index, inlines := s.rich.inlineMarkerData()
 	if locator == nil || index < 0 || index >= len(locator.Blocks) {
 		return nil, -1, nil, false
 	}

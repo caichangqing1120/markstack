@@ -315,7 +315,7 @@ func exitInline(state *model, typed string) bool {
 	if rich.virtual || rich.block.IsCard() || !rich.block.Styled() || rich.input.String() != rich.block.Visible || rich.atInlineExit() {
 		return false
 	}
-	locator, i, spans := inlineMarkerData(state)
+	locator, i, spans := state.rich.inlineMarkerData()
 	if i < 0 || locator.Blocks[i].Visible != rich.block.Visible {
 		return false
 	}

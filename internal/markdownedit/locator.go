@@ -33,12 +33,19 @@ type Locator struct {
 	Spans  []Span
 	parts  [][]locatorPart
 	source []byte
+	origin int // document offset of the first source byte
 }
 
 func NewLocator(source []byte) *Locator {
 	source = bytes.Clone(source)
 	var root ast.Node
 	blocks := parseBlocks(source, func(node ast.Node) { root = node })
+	return buildLocator(source, root, blocks)
+}
+
+// buildLocator takes ownership of source and blocks, replacing each block's
+// display text and inline metadata with its caret projection.
+func buildLocator(source []byte, root ast.Node, blocks []Block) *Locator {
 	if root == nil {
 		root = ast.NewDocument()
 	}
@@ -320,6 +327,7 @@ func (l *Locator) Shift(delta int) {
 	if l == nil || delta == 0 {
 		return
 	}
+	l.origin += delta
 	for i := range l.Blocks {
 		shiftBlock(&l.Blocks[i], delta)
 		l.Spans[i].Start += delta
@@ -334,7 +342,7 @@ func (l *Locator) Shift(delta int) {
 // BlockAt resolves structural prefixes and whitespace to the adjacent block.
 // At a shared boundary the downstream block wins; EOF belongs to the last block.
 func (l *Locator) BlockAt(offset int) int {
-	if offset < 0 || offset > len(l.source) || len(l.Blocks) == 0 {
+	if offset < 0 || offset < l.origin || offset-l.origin > len(l.source) || len(l.Blocks) == 0 {
 		return -1
 	}
 	previous := 0

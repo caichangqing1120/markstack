@@ -89,7 +89,7 @@ func (state *model) refreshMarkerView(canvas *gfx.Canvas) {
 		rich.markers = nil
 		return
 	}
-	l, i, inlines := inlineMarkerData(state)
+	l, i, inlines := state.rich.inlineMarkerData()
 	if i < 0 || l.Blocks[i].Visible != rich.input.String() {
 		rich.markers = nil
 		return
@@ -140,40 +140,16 @@ func (state *model) refreshMarkerView(canvas *gfx.Canvas) {
 	}
 }
 
-func inlineMarkerData(state *model) (*markdownedit.Locator, int, []markdownedit.InlineSpan) {
-	rich := &state.rich
-	var l *markdownedit.Locator
-	var i int
-	var inlines []markdownedit.InlineSpan
-	localStart := markdownedit.FormatLineStart(rich.source, rich.block.Start)
-	if localStart == 0 && strings.HasPrefix(rich.source, "\ufeff") {
-		localStart = 3
+func (rich *renderedEditor) inlineMarkerData() (*markdownedit.Locator, int, []markdownedit.InlineSpan) {
+	if loc, i, spans := markdownedit.LocalInlineMarkers(rich.source, rich.block); loc != nil {
+		return loc, i, spans
 	}
-	localEnd := min(len(rich.source), markdownedit.FormatLineEnd(rich.source, rich.block.End)+2)
-	if !strings.Contains(rich.source[localStart:localEnd], "][") && !strings.Contains(rich.source[localStart:localEnd], "]:") {
-		fragment := []byte(rich.source[localStart:localEnd])
-		l = markdownedit.NewLocator(fragment)
-		l.Shift(localStart)
-		inlines = state.preview.parseInlines(string(fragment))
-		for ii := range inlines {
-			for _, r := range []*markdownedit.Span{&inlines[ii].Span, &inlines[ii].MarkerOpen, &inlines[ii].Content, &inlines[ii].MarkerClose} {
-				r.Start += localStart
-				r.End += localStart
-			}
-		}
-		i = l.BlockAt(rich.block.Start)
+	cache := &rich.markerCache
+	if cache.locator == nil || cache.source != rich.source {
+		cache.locator, cache.inlines = markdownedit.LocateInlines(rich.source)
+		cache.source = rich.source
 	}
-	if l == nil || i < 0 || l.Blocks[i].Visible != rich.input.String() {
-		if rich.markerCache.locator == nil || rich.markerCache.source != rich.source {
-			rich.markerCache.locator = markdownedit.NewLocator([]byte(rich.source))
-			rich.markerCache.source = rich.source
-			rich.markerCache.inlines = state.preview.parseInlines(rich.source)
-		}
-		l = rich.markerCache.locator
-		i = l.BlockAt(rich.block.Start)
-		inlines = rich.markerCache.inlines
-	}
-	return l, i, inlines
+	return cache.locator, cache.locator.BlockAt(rich.block.Start), cache.inlines
 }
 
 func (v *renderedMarkerView) prepare(input string, inlines []markdownedit.InlineSpan, heading bool) {

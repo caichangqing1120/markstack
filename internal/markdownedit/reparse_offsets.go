@@ -105,8 +105,12 @@ func shiftBlock(b *Block, d int) {
 			}
 		}
 	}
-	for i := range b.Inlines {
-		p := &b.Inlines[i]
+	shiftInlines(b.Inlines, d)
+}
+
+func shiftInlines(inlines []InlineSpan, d int) {
+	for i := range inlines {
+		p := &inlines[i]
 		for _, r := range []*Span{&p.Span, &p.MarkerOpen, &p.Content, &p.MarkerClose} {
 			r.Start += d
 			r.End += d

@@ -29,7 +29,40 @@ func SnapshotEditedBlock(snapshot *Snapshot, patch SourcePatch) (int, Block, boo
 	return snapshotBlockAt(snapshot, patch.Start, newEnd)
 }
 
-// blockLocator projects a single block fragment instead of reparsing the whole
+// LocalInlineMarkers projects complete lines around the active block. Reject
+// reference links and fragment parses that need surrounding document context.
+// All returned coordinates are byte offsets in the original document.
+func LocalInlineMarkers(source string, block Block) (*Locator, int, []InlineSpan) {
+	if block.Start < 0 || block.End < block.Start || block.End > len(source) {
+		return nil, -1, nil
+	}
+	start := FormatLineStart(source, block.Start)
+	if start == 0 && strings.HasPrefix(source, "\ufeff") {
+		start = len("\ufeff")
+	}
+	end := min(len(source), SourceLineEnd(source, block.End)+1)
+	if start > block.Start || start >= end {
+		return nil, -1, nil
+	}
+	fragment := source[start:end]
+	if strings.Contains(fragment, "][") || strings.Contains(fragment, "]:") {
+		return nil, -1, nil
+	}
+	loc, spans := LocateInlines(fragment)
+	loc.Shift(start)
+	index := loc.BlockAt(block.Start)
+	if index < 0 {
+		return nil, -1, nil
+	}
+	local := loc.Blocks[index]
+	if local.Start != block.Start || local.End != block.End || local.Kind != block.Kind || local.Visible != block.Visible {
+		return nil, -1, nil
+	}
+	shiftInlines(spans, start)
+	return loc, index, spans
+}
+
+// BlockLocator projects a single block fragment instead of reparsing the whole
 // document. Full-document locators stay as a fallback for unusual fragments.
 func BlockLocator(source string, block Block) (*Locator, int) {
 	if block.Start >= 0 && block.End > block.Start && block.End <= len(source) {

@@ -182,7 +182,7 @@ func (state *model) insertDroppedMarkdownImages(paths []string, x, y float32) er
 
 	prefix, suffix := "", ""
 	if !renderedInline {
-		prefix, suffix = droppedImageBlockPadding(source, start, end, newline)
+		prefix, suffix = markdownmedia.DropPadding(source, start, end, newline)
 	}
 	return startImageImport(state, current, start, end, decoded, prefix, suffix, renderedInline)
 }
@@ -206,31 +206,6 @@ func (state *model) droppedRenderedImageOffset(source string, y float32) (int, i
 	return len(source), len(source)
 }
 
-func droppedImageBlockPadding(source string, start, end int, newline string) (string, string) {
-	prefix, suffix := "", ""
-	if start > 0 {
-		before := source[:start]
-		switch {
-		case strings.HasSuffix(before, "\n\n"), strings.HasSuffix(before, "\r\n\r\n"):
-		case strings.HasSuffix(before, "\n"), strings.HasSuffix(before, "\r"):
-			prefix = newline
-		default:
-			prefix = newline + newline
-		}
-	}
-	if end < len(source) {
-		after := source[end:]
-		switch {
-		case strings.HasPrefix(after, "\r\n\r\n"), strings.HasPrefix(after, "\n\n"):
-		case strings.HasPrefix(after, "\r\n"), strings.HasPrefix(after, "\n"):
-			suffix = newline
-		default:
-			suffix = newline + newline
-		}
-	}
-	return prefix, suffix
-}
-
 func (state *model) pasteMarkdownClipboardImage(document *session.Document, start, end int, rendered ...bool) error {
 	if state.imageHost.paste != nil || state.imageHost.batch != nil {
 		return errors.New(state.local("请先处理上一次粘贴的图片", "Resolve the previous image paste first"))
@@ -252,26 +227,7 @@ func (state *model) pasteMarkdownClipboardImage(document *session.Document, star
 	if !defaultLocalImageConfig(state.imageHost.cfg.Local) {
 		return pasteConfiguredMarkdownImage(state, document, start, end, image, ".png", len(rendered) > 0 && rendered[0], state.imageHost.cfg.Local)
 	}
-	return pasteLocalMarkdownImage(document, start, end, image, rendered...)
-}
-
-func pasteLocalMarkdownImage(document *session.Document, start, end int, image []byte, rendered ...bool) error {
-	source := document.Text()
-	markup := "![图片](" + workspace.PNGAssetPath(image) + ")"
-	candidate := markdownImageCommand(document, start, end, markup, len(rendered) > 0 && rendered[0])
-	if candidate.Err != nil {
-		return candidate.Err
-	}
-	if !document.FitsSavedSize(len(source) - (end - start) + len(markup)) {
-		return fmt.Errorf("插入图片后文档超过 %d MiB", workspace.MaxDocumentSize>>20)
-	}
-	if err := writeClipboardPNGAsset(document, image); err != nil {
-		return err
-	}
-	if err := document.VerifyDisk(); err != nil {
-		return err
-	}
-	return applyMarkdownImageCommand(document, start, end, candidate)
+	return document.PasteLocalImage(start, end, image, ".png", len(rendered) > 0 && rendered[0])
 }
 
 func (state *model) startImagePasteWithName(cfg imagehost.Config, document *session.Document, start, end int, filename string, image []byte, feedback, prefix, suffix string, rendered ...bool) error {
@@ -363,8 +319,8 @@ func (state *model) applyImagePaste() {
 			pending.feedback = fmt.Sprintf(state.local("插入图片后文档超过 %d MiB", "Inserting the image would exceed the %d MiB document limit"), workspace.MaxDocumentSize>>20)
 			return
 		}
-		candidate := markdownImageCommand(document, start, end, markup, pending.rendered && pending.originalPosition(document))
-		err := applyMarkdownImageCommand(document, start, end, candidate)
+		candidate := document.ImageCommand(start, end, markup, pending.rendered && pending.originalPosition(document))
+		err := document.ApplyImageCommand(candidate)
 		if err != nil {
 			pending.feedback = state.local("无法在此处插入图片", "Couldn't insert the image here")
 			return

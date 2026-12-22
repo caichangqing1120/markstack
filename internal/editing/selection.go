@@ -186,3 +186,8 @@ func GapCursor(source string, start, end int, kind GapKind) (Selection, error) {
 	}
 	return s, nil
 }
+
+// SourceRuneRange converts a validated directed selection to editor runes.
+func SourceRuneRange(src string, s Selection) RuneRange {
+	return RuneRange{Start: utf8.RuneCountInString(src[:s.Anchor]), End: utf8.RuneCountInString(src[:s.Head])}
+}

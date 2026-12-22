@@ -44,7 +44,7 @@ func TestAuthorizedImageExportAndBackupUsePortableProjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := []byte("before\r\n" + imageImportMarkup("photo", relative) + "\r\nafter\r\n")
+	source := []byte("before\r\n" + markdownmedia.ImageMarkup("photo", relative) + "\r\nafter\r\n")
 	current.Replace(string(source))
 	if err := state.session.Save(state.session.Active, ""); err != nil {
 		t.Fatal(err)

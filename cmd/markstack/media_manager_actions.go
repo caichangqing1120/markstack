@@ -82,7 +82,7 @@ func (state *model) insertMediaImage(relative string) error {
 	}
 	imageURL := (&url.URL{Path: filepath.ToSlash(destination)}).String()
 	markup := prefix + "![" + markdownmedia.ImageAlt(clean) + "](<" + imageURL + ">)" + suffix
-	if err := applyMarkdownImageCommand(current, start, end, markdownImageCommand(current, start, end, markup, rendered)); err != nil {
+	if err := current.ApplyImageCommand(current.ImageCommand(start, end, markup, rendered)); err != nil {
 		return err
 	}
 	state.media.closeMediaManager()

@@ -11,6 +11,7 @@ import (
 
 	"markstack/internal/diagramrender"
 	"markstack/internal/editorcore"
+	"markstack/internal/lru"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownview"
 	"markstack/internal/vectorrender"
@@ -62,7 +63,7 @@ const maxCachedVectors = 128
 type previewReuseCache struct {
 	prevStyleKey  previewStyleKey
 	prevBlocks    []previewBlock
-	vectorCache   *boundedLRU[vectorCacheKey, vectorCacheEntry]
+	vectorCache   *lru.Cache[vectorCacheKey, vectorCacheEntry]
 	markedCanvas  gfx.Canvas
 	markedMeasure previewMeasurements
 	readingCanvas *gfx.Canvas
@@ -159,7 +160,7 @@ func (view *previewView) cachedTechnicalScene(canvas *gfx.Canvas, value string, 
 	diagnostic, _ := err.(*diagramrender.Diagnostic)
 	entry := vectorCacheEntry{scene: scene, diagnostic: diagnostic}
 	if view.reuse.vectorCache == nil {
-		view.reuse.vectorCache = newBoundedLRU[vectorCacheKey, vectorCacheEntry](maxCachedVectors)
+		view.reuse.vectorCache = lru.New[vectorCacheKey, vectorCacheEntry](maxCachedVectors)
 	}
 	view.reuse.vectorCache.Put(key, entry)
 	return entry.scene, entry.diagnostic

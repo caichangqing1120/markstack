@@ -419,7 +419,7 @@ func finishTablePatch(state *model, current *session.Document, patch markdownedi
 	source := table.source
 	next := source[:patch.Start] + patch.Text + source[patch.End:]
 	before := directedCodeSelection(table.input)
-	before = sourceRuneRange(source, tableSourceSelection(source, table.cell, before))
+	before = editing.SourceRuneRange(source, tableSourceSelection(source, table.cell, before))
 	position := patch.Start
 	if patch.Text != "" {
 		position = markdownedit.CellSourceOffset(next, patch.Cell, byteOffsetOfRune(patch.Cell.Visible, min(table.input.Caret(), utf8.RuneCountInString(patch.Cell.Visible))))

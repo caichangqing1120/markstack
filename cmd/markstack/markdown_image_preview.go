@@ -12,6 +12,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 
+	"markstack/internal/lru"
 	"markstack/internal/markdownmedia"
 	"markstack/internal/markdownsyntax"
 	"markstack/internal/mediadecode"
@@ -104,7 +105,7 @@ type previewImageTargetEntry struct {
 
 var previewImageTargetCache struct {
 	mu      sync.Mutex
-	entries *boundedLRU[previewImageTargetKey, previewImageTargetEntry]
+	entries *lru.Cache[previewImageTargetKey, previewImageTargetEntry]
 }
 
 func clearPreviewImageTargetCache(owner *mediaCacheState) {
@@ -361,7 +362,7 @@ func storePreviewImageTarget(key previewImageTargetKey, entry previewImageTarget
 	previewImageTargetCache.mu.Lock()
 	defer previewImageTargetCache.mu.Unlock()
 	if previewImageTargetCache.entries == nil {
-		previewImageTargetCache.entries = newBoundedLRU[previewImageTargetKey, previewImageTargetEntry](maxCachedImageTargets)
+		previewImageTargetCache.entries = lru.New[previewImageTargetKey, previewImageTargetEntry](maxCachedImageTargets)
 	}
 	previewImageTargetCache.entries.Put(key, entry)
 }

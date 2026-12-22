@@ -391,9 +391,9 @@ func (table *tableEditor) commitCellPatch(current *session.Document, patch markd
 		Start: max(0, min(beforeInputSel.Start, maxRune)),
 		End:   max(0, min(beforeInputSel.End, maxRune)),
 	}
-	beforeRange := sourceRuneRange(beforeSource, beforeSel)
+	beforeRange := editing.SourceRuneRange(beforeSource, beforeSel)
 	afterSel := tableSourceSelection(next, patch.Cell, afterInputSel)
-	afterRange := sourceRuneRange(next, afterSel)
+	afterRange := editing.SourceRuneRange(next, afterSel)
 	current.RememberViewSelection(beforeSel)
 	if err := current.EditRange(patch.Start, patch.End, patch.Text, session.RangeEditSelection{Before: beforeRange, After: afterRange}); err != nil {
 		return err

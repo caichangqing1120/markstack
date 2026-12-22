@@ -22,6 +22,7 @@ import (
 	"github.com/vivaui/viva/markdown"
 
 	"markstack/internal/corpus"
+	"markstack/internal/lru"
 	"markstack/internal/workspace"
 )
 
@@ -529,16 +530,16 @@ func TestRenderedIMEPerfGate(t *testing.T) {
 			t.Fatal("hot decoded image was evicted")
 		}
 
-		lru := newBoundedLRU[int, int](maxCachedVectors)
-		lru.Put(0, 999)
+		cache := lru.New[int, int](maxCachedVectors)
+		cache.Put(0, 999)
 		for i := 1; i <= maxCachedVectors+20; i++ {
-			_, _ = lru.Get(0)
-			lru.Put(i, i)
+			_, _ = cache.Get(0)
+			cache.Put(i, i)
 		}
-		if lru.Len() != maxCachedVectors {
-			t.Fatalf("vector LRU len=%d, want %d", lru.Len(), maxCachedVectors)
+		if cache.Len() != maxCachedVectors {
+			t.Fatalf("vector LRU len=%d, want %d", cache.Len(), maxCachedVectors)
 		}
-		if v, ok := lru.Get(0); !ok || v != 999 {
+		if v, ok := cache.Get(0); !ok || v != 999 {
 			t.Fatalf("hot vector entry evicted: ok=%v v=%d", ok, v)
 		}
 	})

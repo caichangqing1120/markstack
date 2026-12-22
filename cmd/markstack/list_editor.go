@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/cmd/markstack/vivaapp"
+	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
 	"markstack/internal/markdownview"
@@ -120,7 +121,7 @@ func (state *model) toggleTaskAt(index int) gfx.EventResult {
 	target := shiftedSelection(selection, caret)
 	if keepSelection {
 		if sourceSelection, ok := state.markdownCommandSelection(vivaapp.TextEvent{}); ok {
-			target = sourceRuneRange(source, sourceSelection)
+			target = editing.SourceRuneRange(source, sourceSelection)
 		}
 	}
 	state.rememberCurrentView(true)

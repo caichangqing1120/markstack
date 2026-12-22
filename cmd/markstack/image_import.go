@@ -105,13 +105,6 @@ func pickMarkdownImageMarkup(state *model, current *session.Document, start, end
 	return localImportMarkup(current, state.imageHost.cfg.Local, items)
 }
 
-func imageImportMarkup(alt, destination string) string {
-	if strings.ContainsAny(destination, " ()") {
-		destination = "<" + destination + ">"
-	}
-	return "![" + alt + "](" + destination + ")"
-}
-
 func defaultLocalImageConfig(cfg imagehost.LocalConfig) bool {
 	return (cfg.Layout == "" || cfg.Layout == imagehost.LayoutAssets) && (cfg.Naming == "" || cfg.Naming == imagehost.NamingHash)
 }
@@ -142,14 +135,14 @@ func localImportMarkup(current *session.Document, cfg imagehost.LocalConfig, ite
 				return "", err
 			}
 		}
-		parts = append(parts, imageImportMarkup(item.alt, destination))
+		parts = append(parts, markdownmedia.ImageMarkup(item.alt, destination))
 	}
 	return strings.Join(parts, current.Newline()+current.Newline()), nil
 }
 
 func pasteConfiguredMarkdownImage(state *model, current *session.Document, start, end int, data []byte, ext string, rendered bool, cfg imagehost.LocalConfig) error {
 	if defaultLocalImageConfig(cfg) {
-		return pasteLocalMarkdownImageWithExt(current, start, end, data, ext, rendered)
+		return current.PasteLocalImage(start, end, data, ext, rendered)
 	}
 	markup, err := localImportMarkup(current, cfg, []imageImportItem{{data: data, alt: state.local("图片", "Image"), name: "image" + ext, ext: ext, local: true}})
 	if err != nil {
@@ -161,7 +154,7 @@ func pasteConfiguredMarkdownImage(state *model, current *session.Document, start
 	if err := current.VerifyDisk(); err != nil {
 		return err
 	}
-	return applyMarkdownImageCommand(current, start, end, markdownImageCommand(current, start, end, markup, rendered))
+	return current.ApplyImageCommand(current.ImageCommand(start, end, markup, rendered))
 }
 
 func startImageImport(state *model, current *session.Document, start, end int, items []imageImportItem, prefix, suffix string, rendered bool) error {
@@ -294,7 +287,7 @@ func applyImageImport(state *model) {
 		return
 	}
 	markup = batch.prefix + markup + batch.suffix
-	candidate := markdownImageCommand(current, batch.start, batch.end, markup, batch.rendered)
+	candidate := current.ImageCommand(batch.start, batch.end, markup, batch.rendered)
 	if candidate.Err != nil {
 		batch.feedback = candidate.Err.Error()
 		return
@@ -307,7 +300,7 @@ func applyImageImport(state *model) {
 		batch.feedback = err.Error()
 		return
 	}
-	if err := applyMarkdownImageCommand(current, batch.start, batch.end, candidate); err != nil {
+	if err := current.ApplyImageCommand(candidate); err != nil {
 		batch.feedback = err.Error()
 		return
 	}

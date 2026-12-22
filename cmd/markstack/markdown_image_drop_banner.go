@@ -1,17 +1,9 @@
 package main
 
 import (
-	"errors"
-	"fmt"
-
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 
-	"markstack/internal/editing"
-	"markstack/internal/markdownmedia"
-
-	mdcommand "markstack/internal/markdownedit/command"
-	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
 
@@ -79,60 +71,4 @@ func (state *model) paintImagePasteBanner(canvas *gfx.Canvas, theme ui.Theme, pa
 	bounds.Y += height
 	bounds.Height = max(0, bounds.Height-height)
 	return bounds
-}
-func pasteLocalMarkdownImageWithExt(document *session.Document, start, end int, image []byte, ext string, rendered bool) error {
-	if ext == "" || ext == ".png" {
-		return pasteLocalMarkdownImage(document, start, end, image, rendered)
-	}
-	source := document.Text()
-	markup := "![图片](" + markdownmedia.LocalImageAssetPath(image, ext) + ")"
-	candidate := markdownImageCommand(document, start, end, markup, rendered)
-	if candidate.Err != nil {
-		return candidate.Err
-	}
-	if !document.FitsSavedSize(len(source) - (end - start) + len(markup)) {
-		return fmt.Errorf("插入图片后文档超过 %d MiB", workspace.MaxDocumentSize>>20)
-	}
-	if err := writeClipboardImageAsset(document, image, ext); err != nil {
-		return err
-	}
-	if err := document.VerifyDisk(); err != nil {
-		return err
-	}
-	return applyMarkdownImageCommand(document, start, end, candidate)
-}
-func writeClipboardImageAsset(document *session.Document, image []byte, ext string) error {
-	_, err := markdownmedia.WriteLocalImageAsset(document.Path, document.SavedLocation(), image, ext)
-	if errors.Is(err, workspace.ErrAssetContentConflict) {
-		return errors.New("同名图片文件已存在，内容不同")
-	}
-	return err
-}
-func writeClipboardPNGAsset(document *session.Document, image []byte) error {
-	return writeClipboardImageAsset(document, image, ".png")
-}
-
-// Rendered image insertion uses the same paired-marker repairs as text paste.
-// Source/split insertion retains its literal source-range contract.
-func markdownImageCommand(d *session.Document, start, end int, markup string, rendered bool) mdcommand.Result {
-	before := editing.TextSelection(start, end)
-	if rendered {
-		return mdcommand.InsertMarkdown([]byte(d.Text()), before, markup, d.Newline())
-	}
-	return mdcommand.Result{Patches: []mdcommand.Patch{{Start: start, End: end, Text: markup}}, Sel: editing.TextSelection(start+len(markup), start+len(markup))}
-}
-func applyMarkdownImageCommand(d *session.Document, start, end int, r mdcommand.Result) error {
-	if r.Err != nil {
-		return r.Err
-	}
-	source := d.Text()
-	next := mdcommand.Apply([]byte(source), r.Patches)
-	if !d.FitsSavedSize(len(next)) {
-		return fmt.Errorf("插入图片后文档超过 %d MiB", workspace.MaxDocumentSize>>20)
-	}
-	patches := make([]session.Patch, len(r.Patches))
-	for i, p := range r.Patches {
-		patches[i] = session.Patch{Start: p.Start, End: p.End, Text: p.Text}
-	}
-	return d.ApplyPatches(patches, sourceRuneRange(source, editing.TextSelection(start, end)), sourceRuneRange(string(next), r.Sel))
 }

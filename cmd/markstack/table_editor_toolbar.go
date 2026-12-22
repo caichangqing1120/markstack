@@ -453,7 +453,7 @@ func syncTableCellChange(state *model, current *session.Document, composition *t
 	beforeTarget.InputSelection = beforeSelection
 	current.RememberViewTarget(beforeTarget, true)
 	current.RememberViewSelection(beforeSel)
-	if err = current.ApplyPatches([]session.Patch{patch}, sourceRuneRange(cell.source, beforeSel), sourceRuneRange(string(next), afterSel)); err != nil {
+	if err = current.ApplyPatches([]session.Patch{patch}, editing.SourceRuneRange(cell.source, beforeSel), editing.SourceRuneRange(string(next), afterSel)); err != nil {
 		state.message = err.Error()
 		return
 	}

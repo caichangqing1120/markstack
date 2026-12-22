@@ -54,9 +54,6 @@ func (view *richHTMLView) sourceSelection() (editing.Selection, error) {
 	z, e := richedit.SourceOffset([]byte(view.source), b, byteOffsetOfRune(value, s.End))
 	return editing.TextSelection(a, z), e
 }
-func sourceRuneRange(src string, s editing.Selection) text.Range {
-	return text.Range{Start: utf8.RuneCountInString(src[:s.Anchor]), End: utf8.RuneCountInString(src[:s.Head])}
-}
 func (state *model) applyHTMLCommand(r htmlcommand.Result) error {
 	view := &state.html
 	d := state.session.Current()
@@ -79,7 +76,7 @@ func (state *model) applyHTMLCommand(r htmlcommand.Result) error {
 		patches[i] = session.Patch{Start: p.Start, End: p.End, Text: p.Text}
 	}
 	d.RememberViewSelection(before)
-	if e = d.ApplyPatches(patches, sourceRuneRange(view.source, before), sourceRuneRange(next, r.Sel)); e != nil {
+	if e = d.ApplyPatches(patches, editing.SourceRuneRange(view.source, before), editing.SourceRuneRange(next, r.Sel)); e != nil {
 		return e
 	}
 	view.listExit = nil

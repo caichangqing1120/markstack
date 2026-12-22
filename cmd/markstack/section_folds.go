@@ -1,17 +1,16 @@
 package main
 
 import (
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 	"markstack/internal/session"
 	"markstack/internal/viewportmotion"
 	"markstack/internal/workspace"
@@ -24,83 +23,7 @@ var (
 	previewFoldBadges = controlTree.Sub(page, controlTree.Name("preview-fold-badges"))
 )
 
-type sectionSpan struct {
-	heading, body, end int
-}
-
-// Expired journals cannot rebase byte positions. Keep only headings with one
-// identical title and level on each side, even when sections were reordered.
-func matchSectionFolds(before, after string, folded []int) []int {
-	if len(folded) == 0 {
-		return nil
-	}
-	type key struct {
-		title string
-		level int
-	}
-	index := func(value string) map[key]int {
-		positions := map[key]int{}
-		for _, entry := range outlineOf(value) {
-			if entry.Title == "" {
-				continue
-			}
-			id := key{entry.Title, entry.Level}
-			if _, seen := positions[id]; seen {
-				positions[id] = -1
-			} else {
-				positions[id] = entry.start
-			}
-		}
-		return positions
-	}
-	old, next := index(before), index(after)
-	var result []int
-	for id, start := range old {
-		if _, fold := slices.BinarySearch(folded, start); !fold {
-			continue
-		}
-		if at, ok := next[id]; ok && at >= 0 {
-			result = append(result, at)
-		}
-	}
-	slices.Sort(result)
-	return result
-}
-
-func (panel *outlinePanel) section(index int) sectionSpan {
-	if index < 0 || index >= len(panel.entries) {
-		return sectionSpan{}
-	}
-	heading, end := outlineSectionRange(panel.source, panel.entries, index)
-	start := heading
-	if index < len(panel.headingEnds) {
-		start = max(heading, min(panel.headingEnds[index], end))
-	}
-	for start > heading && (panel.source[start-1] == '\n' || panel.source[start-1] == '\r') {
-		start--
-	}
-	if pos := strings.IndexAny(panel.source[start:end], "\r\n"); pos >= 0 {
-		start += pos + 1
-		if start < end && panel.source[start-1] == '\r' && panel.source[start] == '\n' {
-			start++
-		}
-	} else {
-		start = end
-	}
-	return sectionSpan{heading: heading, body: start, end: end}
-}
-
-func (span sectionSpan) intersects(a, b, size int) bool {
-	if span.end <= span.body {
-		return false
-	}
-	if a > b {
-		a, b = b, a
-	}
-	return b >= span.body && (a < span.end || a == size && span.end == size)
-}
-
-func (v *longDocument) foldedSections(s *model) []sectionSpan {
+func (v *longDocument) foldedSections(s *model) []markdownview.Section {
 	if v == nil || len(v.position.Folded) == 0 {
 		return nil
 	}
@@ -109,10 +32,10 @@ func (v *longDocument) foldedSections(s *model) []sectionSpan {
 	spans := v.sections[:0]
 	kept := v.position.Folded[:0]
 	for _, start := range v.position.Folded {
-		i := sort.Search(len(panel.entries), func(i int) bool { return panel.entries[i].start >= start })
-		if i < len(panel.entries) && panel.entries[i].start == start {
-			span := panel.section(i)
-			if span.body < span.end {
+		i := sort.Search(len(panel.Entries), func(i int) bool { return panel.Entries[i].Start >= start })
+		if i < len(panel.Entries) && panel.Entries[i].Start == start {
+			span := panel.Section(i)
+			if span.Body < span.End {
 				spans = append(spans, span)
 				kept = append(kept, start)
 			}
@@ -173,26 +96,26 @@ func toggleSectionFold(s *model, index int) bool {
 	}
 	panel := &s.outlinePanel
 	panel.index(d.ID, d.CommittedText())
-	if index < 0 || index >= len(panel.entries) {
+	if index < 0 || index >= len(panel.Entries) {
 		return false
 	}
-	target, ok := prepareLongJump(s, panel.entries[index].start)
+	target, ok := prepareLongJump(s, panel.Entries[index].Start)
 	if !ok {
 		return false
 	}
 	source := d.CommittedText()
 	v := syncLongDocument(s)
 	panel.index(d.ID, source)
-	index = sort.Search(len(panel.entries), func(i int) bool { return panel.entries[i].start >= target })
-	if index >= len(panel.entries) || panel.entries[index].start != target {
+	index = sort.Search(len(panel.Entries), func(i int) bool { return panel.Entries[i].Start >= target })
+	if index >= len(panel.Entries) || panel.Entries[index].Start != target {
 		return false
 	}
-	span := panel.section(index)
-	if span.end <= span.body || strings.TrimSpace(source[span.body:span.end]) == "" {
+	span := panel.Section(index)
+	if span.End <= span.Body || strings.TrimSpace(source[span.Body:span.End]) == "" {
 		return false
 	}
 	pos := &v.position
-	i, folded := slices.BinarySearch(pos.Folded, span.heading)
+	i, folded := slices.BinarySearch(pos.Folded, span.Heading)
 	if folded {
 		pos.Folded = slices.Delete(pos.Folded, i, i+1)
 	} else {
@@ -201,8 +124,8 @@ func toggleSectionFold(s *model, index int) bool {
 			return false
 		}
 		a, b := selectedLongRange(s)
-		if span.intersects(a, b, len(source)) || span.intersects(d.Editor.ByteOffset(d.Editor.Caret()), d.Editor.ByteOffset(d.Editor.Caret()), len(source)) {
-			d.Editor.MoveTo(panel.entries[index].Rune, false)
+		if span.Intersects(a, b, len(source)) || span.Intersects(d.Editor.ByteOffset(d.Editor.Caret()), d.Editor.ByteOffset(d.Editor.Caret()), len(source)) {
+			d.Editor.MoveTo(panel.Entries[index].Rune, false)
 			s.deactivateRenderedView(d)
 			s.codeBlock, s.table = codeBlockEditor{}, tableEditor{}
 			s.reading.Selection.Clear()
@@ -210,7 +133,7 @@ func toggleSectionFold(s *model, index int) bool {
 			s.viewport.PendingAnchor, s.viewport.PendingSourceAnchor = -1, -1
 			s.anchor, s.viewport.SourceAnchor = scrollMotion{}, viewportmotion.Motion{}
 		}
-		pos.Folded = slices.Insert(pos.Folded, i, span.heading)
+		pos.Folded = slices.Insert(pos.Folded, i, span.Heading)
 	}
 	s.persistence.sessionWriter.markDirty()
 	s.preview.layoutKey = previewLayoutKey{}
@@ -227,8 +150,8 @@ func expandSectionRange(s *model, a, b int) bool {
 	spans := v.foldedSections(s)
 	kept := v.position.Folded[:0]
 	for _, span := range spans {
-		if !span.intersects(a, b, len(v.source)) {
-			kept = append(kept, span.heading)
+		if !span.Intersects(a, b, len(v.source)) {
+			kept = append(kept, span.Heading)
 		}
 	}
 	if len(kept) == len(spans) {
@@ -263,59 +186,15 @@ func revealExperienceOffset(s *model, offset int) bool {
 	return s.focusMarkdownSource(offset, offset, s.mode == renderedMode)
 }
 
-var outlineProsePrefix = regexp.MustCompile(`^[ \t]*(?:>[ \t]*)*(?:(?:[-*+]|[0-9]{1,9}[.)])[ \t]+(?:\[[ xX]\][ \t]+)?)?`)
-
-// A change inside a prose line can move all later headings without changing
-// the outline. Re-parse whenever a heading, delimiter or line break may change.
-func (panel *outlinePanel) shiftBodyText(next string, start, end, after int) {
-	before := panel.source
-	if len(panel.entries) == 0 || len(panel.headingEnds) != len(panel.entries) ||
-		start <= 0 || start > end || end > len(before) || after < start || after > len(next) || len(next)-len(before) != after-end {
-		return
-	}
-	// An accepted edit of ordinary prose leaves the surrounding line's
-	// Markdown delimiters untouched. Fall back for structural changes.
-	plain := func(r rune) bool {
-		return unicode.IsLetter(r) || unicode.IsNumber(r) || r >= utf8.RuneSelf && unicode.IsPunct(r)
-	}
-	previous, _ := utf8.DecodeLastRuneInString(before[:start])
-	line := strings.LastIndexAny(before[:start], "\r\n") + 1
-	prefix := outlineProsePrefix.FindString(before[line:])
-	first, _ := utf8.DecodeRuneInString(before[line+len(prefix):])
-	if start <= line+len(prefix) || !plain(previous) || !plain(first) {
-		return
-	}
-	for _, part := range []string{before[start:end], next[start:after]} {
-		for _, r := range part {
-			if !plain(r) && r != ' ' {
-				return
-			}
-		}
-	}
-	i := sort.Search(len(panel.entries), func(i int) bool { return panel.entries[i].start > start })
-	if i > 0 && panel.headingEnds[i-1] >= start || i < len(panel.entries) && panel.entries[i].start <= end {
-		return
-	}
-	delta := after - end
-	runes := utf8.RuneCountInString(next[start:after]) - utf8.RuneCountInString(before[start:end])
-	for ; i < len(panel.entries); i++ {
-		panel.entries[i].start += delta
-		panel.entries[i].Rune += runes
-		panel.headingEnds[i] += delta
-	}
-	panel.source = next
-	panel.peek = sectionPreview{}
-}
-
 // The editor records a local snapshot only after checking that the block
 // structure survived the edit. A paragraph change can shift later heading
 // offsets but cannot rename a heading or alter the outline hierarchy.
 func shiftParagraphOutline(s *model, v *longDocument) {
 	panel := &s.outlinePanel
 	snap := s.rich.commandSnapshot
-	if panel.source == v.source || s.mode != renderedMode || !s.rich.active || snap == nil || !snap.Local ||
-		s.rich.documentID != panel.documentID || s.preview.source != panel.source || !bytesEqualString(snap.Source, v.source) ||
-		len(panel.source)+snap.LocalDelta != len(v.source) {
+	if panel.Source == v.source || s.mode != renderedMode || !s.rich.active || snap == nil || !snap.Local ||
+		s.rich.documentID != panel.documentID || s.preview.source != panel.Source || !bytesEqualString(snap.Source, v.source) ||
+		len(panel.Source)+snap.LocalDelta != len(v.source) {
 		return
 	}
 	idx := snap.LocalBlockIndex
@@ -327,15 +206,9 @@ func shiftParagraphOutline(s *model, v *longDocument) {
 		return
 	}
 	runes := utf8.RuneCountInString(newBlock.Visible) - utf8.RuneCountInString(oldBlock.Visible)
-	for i := range panel.entries {
-		if panel.entries[i].start >= oldBlock.End {
-			panel.entries[i].start += snap.LocalDelta
-			panel.entries[i].Rune += runes
-			panel.headingEnds[i] += snap.LocalDelta
-		}
+	if panel.ShiftAfterEdit(v.source, oldBlock.End, snap.LocalDelta, runes) {
+		panel.peek = sectionPreview{}
 	}
-	panel.source = v.source
-	panel.peek = sectionPreview{}
 }
 
 func prepareDocumentFolds(s *model) {
@@ -370,14 +243,14 @@ func applySourceFolds(s *model, snapshot *components.CodeEditorSnapshot) {
 	s.stats.Update(s.session.Current().CommittedText())
 	last := -1
 	for _, span := range s.preview.folds {
-		header := s.stats.LineAt(span.body - 1)
-		bottom := s.stats.LineAt(span.end - 1)
+		header := s.stats.LineAt(span.Body - 1)
+		bottom := s.stats.LineAt(span.End - 1)
 		if header <= last || bottom <= header {
 			continue
 		}
 		last = bottom
 		snapshot.FoldedLines = append(snapshot.FoldedLines, components.CodeEditorFoldRange{Header: header, LastLine: bottom})
-		i := sort.Search(len(s.outlinePanel.entries), func(i int) bool { return s.outlinePanel.entries[i].start >= span.heading })
+		i := sort.Search(len(s.outlinePanel.Entries), func(i int) bool { return s.outlinePanel.Entries[i].Start >= span.Heading })
 		snapshot.FoldMarkers = append(snapshot.FoldMarkers, components.CodeEditorFoldMarker{
 			Line: header, Collapsed: true, ID: sourceFoldButtons.At(i), PlaceholderID: sourceFoldBadges.At(i), Label: s.local("展开章节正文", "Expand section body"),
 		})

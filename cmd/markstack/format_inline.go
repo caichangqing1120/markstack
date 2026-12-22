@@ -14,6 +14,7 @@ import (
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 	"markstack/internal/session"
 )
 
@@ -35,7 +36,7 @@ func (state *model) commitFormat(context formatContext, start, end int, value st
 		return
 	}
 	var parsed markdown.Document
-	formulas, display := parseTechnicalMarkdown(&parsed, next, true)
+	formulas, display := markdownview.Parse(&parsed, next, true)
 	blocks := markdownedit.Parse([]byte(next))
 	normalizeRenderedTasks(&parsed, blocks)
 	target := formatTargetAt(&parsed, blocks, next, targetByte, caret, kind, cell)

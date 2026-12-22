@@ -25,6 +25,7 @@ import (
 	"markstack/internal/desktopintegration"
 	"markstack/internal/editorcore"
 	"markstack/internal/i18n"
+	"markstack/internal/markdownview"
 	"markstack/internal/mcpserver"
 	"markstack/internal/onboarding"
 	"markstack/internal/portablemode"
@@ -42,14 +43,6 @@ const (
 	splitMode    viewMode = chromestate.ViewSplit
 	readMode     viewMode = chromestate.ViewRead
 )
-
-type outlineEntry struct {
-	Title  string
-	Level  int
-	Rune   int
-	start  int
-	anchor string
-}
 
 type model struct {
 	runtime             uiRuntimeState
@@ -101,7 +94,7 @@ type model struct {
 	previewRect         ui.Rect
 	panels              studioPanelsState
 	visible             []workspace.Node
-	outlines            []outlineEntry
+	outlines            []markdownview.Entry
 	message             string
 	palette             commandPalette
 	toast               toastState

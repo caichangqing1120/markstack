@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/internal/markdownview"
 	"markstack/internal/publication"
 	"markstack/internal/session"
 	"markstack/internal/themepack"
@@ -184,7 +185,7 @@ func (p *publicationPanel) paintArticle(s *model, c *gfx.Canvas, box ui.Rect) {
 		*pv = previewView{mode: readMode, source: src, appearance: appearance, passiveImages: true, readingTheme: "paper", editingInline: -1, cjkVisualSpacing: p.request.Prefs.CJKVisualSpacing}
 		pv.hooks.local, pv.hooks.locale = s.local, string(s.effectiveLocale())
 		pv.hooks.resolveLocalImage = func(dest string) (gfx.Bitmap, bool) { img, ok := p.result.Images[dest]; return previewBitmap(img), ok }
-		pv.formulas, pv.displayMath = parseTechnicalMarkdown(&p.parsed, src, true)
+		pv.formulas, pv.displayMath = markdownview.Parse(&p.parsed, src, true)
 		images := map[int]markdownPreviewImage{}
 		for i := range p.parsed.Blocks {
 			b := &p.parsed.Blocks[i]

@@ -10,10 +10,10 @@ import (
 	"github.com/vivaui/viva/text"
 
 	"markstack/cmd/markstack/vivaapp"
-
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
+	"markstack/internal/markdownview"
 	"markstack/internal/session"
 )
 
@@ -57,7 +57,7 @@ func (state *model) applyM2Patch(start, end int, replacement string, index, care
 	}
 	after := before[:start] + replacement + before[end:]
 	var parsed markdown.Document
-	formulas, display := parseTechnicalMarkdown(&parsed, after, true)
+	formulas, display := markdownview.Parse(&parsed, after, true)
 	if after == before || !current.FitsSavedSize(len(after)) || index < 0 || index > len(parsed.Blocks) || target == nil && index == len(parsed.Blocks) {
 		return false
 	}
@@ -211,7 +211,7 @@ func (state *model) updateM2Typing(beforeCaret int) bool {
 	}
 	next := rich.source[:start] + value + rich.source[end:]
 	var parsed markdown.Document
-	formulas, _ := parseTechnicalMarkdown(&parsed, next, true)
+	formulas, _ := markdownview.Parse(&parsed, next, true)
 	if rich.index >= len(parsed.Blocks) || parsed.Blocks[rich.index].Kind != markdown.Paragraph || parsed.Blocks[rich.index].Start != start || parsed.Blocks[rich.index].End != start+len(value) {
 		return false
 	}
@@ -304,7 +304,7 @@ func (state *renderedEditor) m2TextResult() vivaapp.TextState {
 	return result
 }
 
-func blockHasInlineFormula(parsed *markdown.Document, formulas map[*markdown.Span][]inlineFormula, index int) bool {
+func blockHasInlineFormula(parsed *markdown.Document, formulas map[*markdown.Span][]markdownview.InlineFormula, index int) bool {
 	if parsed == nil || len(formulas) == 0 || index < 0 || index >= len(parsed.Blocks) {
 		return false
 	}
@@ -365,7 +365,7 @@ func tryFormattedM2Inline(state *model, beforeCaret int, value string, caretByte
 	token := value[matchStart:matchEnd]
 	next := rich.source[:srcStart] + token + rich.source[srcEnd:]
 	var parsed markdown.Document
-	formulas, _ := parseTechnicalMarkdown(&parsed, next, true)
+	formulas, _ := markdownview.Parse(&parsed, next, true)
 	if rich.index >= len(parsed.Blocks) {
 		return false
 	}

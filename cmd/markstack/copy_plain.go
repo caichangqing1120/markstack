@@ -8,8 +8,8 @@ import (
 	"github.com/vivaui/viva/text"
 
 	"markstack/cmd/markstack/vivaapp"
-
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 	"markstack/internal/workspace"
 )
 
@@ -39,7 +39,7 @@ func plainSelection(input *text.Editor) string {
 
 func plainMarkdownFragment(value string) string {
 	var doc markdown.Document
-	parseTechnicalMarkdown(&doc, value, true)
+	markdownview.Parse(&doc, value, true)
 	var lines []string
 	for i := range doc.Blocks {
 		lines = append(lines, renderedPlain(&doc, i))

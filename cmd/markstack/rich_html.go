@@ -10,9 +10,10 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/cmd/markstack/vivaapp"
-
 	"markstack/internal/editing"
+	"markstack/internal/markdownview"
 	"markstack/internal/richedit"
+
 	htmlcommand "markstack/internal/richedit/command"
 	"markstack/internal/session"
 )
@@ -656,11 +657,11 @@ func (view *richHTMLView) refreshLeaf() {
 	view.leaf = block.Leaves[view.leafIndex]
 }
 
-func (state *richHTMLView) richHTMLHeadingEntries() []outlineEntry {
-	var entries []outlineEntry
+func (state *richHTMLView) richHTMLHeadingEntries() []markdownview.Entry {
+	var entries []markdownview.Entry
 	for _, block := range state.parsed.Blocks {
 		if block.Kind == richedit.Heading {
-			entries = append(entries, outlineEntry{Title: strings.TrimSpace(block.Visible), Level: block.Level, Rune: utf8.RuneCountInString(state.source[:block.Start])})
+			entries = append(entries, markdownview.Entry{Title: strings.TrimSpace(block.Visible), Level: block.Level, Rune: utf8.RuneCountInString(state.source[:block.Start])})
 		}
 	}
 	return entries

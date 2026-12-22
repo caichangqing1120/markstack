@@ -394,7 +394,7 @@ func (state *model) applyRenderedTyping(current *session.Document, before string
 	}
 	afterSource := current.Text()
 	state.stats.ApplyLocalLineEdit(before, afterSource, start, end, start+len(inserted))
-	state.outlinePanel.applyTypingShift(before, afterSource, start, end, block.Kind == markdownedit.Heading)
+	state.outlinePanel.ApplyTypingShift(before, afterSource, start, end, block.Kind == markdownedit.Heading)
 	return nil
 }
 
@@ -421,7 +421,7 @@ func (state *model) applyRenderedTypingPatch(current *session.Document, patch se
 	afterSource := current.Text()
 	state.stats.ApplyLocalLineEdit(beforeSource, afterSource, patch.Start, patch.End, patch.Start+len(patch.Text))
 	if state.rich.block.Start <= patch.Start && patch.End <= state.rich.block.End {
-		state.outlinePanel.applyTypingShift(beforeSource, afterSource, patch.Start, patch.End, state.rich.block.Kind == markdownedit.Heading)
+		state.outlinePanel.ApplyTypingShift(beforeSource, afterSource, patch.Start, patch.End, state.rich.block.Kind == markdownedit.Heading)
 	}
 	return nil
 }

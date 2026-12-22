@@ -14,6 +14,7 @@ import (
 
 	"markstack/internal/editorcore"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 	"markstack/internal/session"
 )
 
@@ -439,7 +440,7 @@ func setInlineDocument(document *markdown.Document, spans []markdown.Span, heade
 			seed.WriteString("**x**")
 		}
 	}
-	parseFreshMarkdown(document, seed.String())
+	markdownview.ParseFresh(document, seed.String())
 	if len(document.Blocks) == 0 {
 		return
 	}
@@ -540,7 +541,7 @@ func (state *model) tryApplyLocalPreviewPatch(canvas *gfx.Canvas, current *sessi
 			return false
 		}
 		var local markdown.Document
-		localFormulas, _ := parseTechnicalMarkdown(&local, source[rb.Start:localEnd], true)
+		localFormulas, _ := markdownview.Parse(&local, source[rb.Start:localEnd], true)
 		if len(local.Blocks) != 1 || local.Blocks[0].Kind != rb.Kind || local.Blocks[0].Quote != rb.Quote {
 			return false
 		}

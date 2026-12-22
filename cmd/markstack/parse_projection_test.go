@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/markdown"
 
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 )
 
 func TestProjectionPreservesFrontMatterSourceLinks(t *testing.T) {
@@ -17,7 +18,7 @@ func TestProjectionPreservesFrontMatterSourceLinks(t *testing.T) {
 			var state model
 			blocks := state.parseMarkdownProjectionWithBlocks(input)
 			state.localLinks.Update(input)
-			projectMarkdownLinks(&state.localLinks, &state.parsed)
+			markdownview.ProjectLinks(&state.localLinks, &state.parsed)
 			if len(blocks) != 2 || blocks[0].Kind != markdownedit.FrontMatter || blocks[1].Kind != markdownedit.Callout {
 				t.Fatalf("card blocks changed: %+v", blocks)
 			}

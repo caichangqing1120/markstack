@@ -11,9 +11,9 @@ import (
 	"markstack/internal/exportpdf"
 	"markstack/internal/i18n"
 	"markstack/internal/imagecodec"
-	"markstack/internal/markdownedit"
 	"markstack/internal/markdownmedia"
 	"markstack/internal/markdownsyntax"
+	"markstack/internal/markdownview"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -21,9 +21,6 @@ import (
 // Build is the immutable input to one export or preview. Callers capture
 // settings, source and asset authority before starting the worker.
 type Build struct {
-	// ResolveAnchors handles host-specific Markdown extensions. It is invoked
-	// only if a local fragment actually needs to be checked.
-	ResolveAnchors          func(string) map[string]bool
 	Access                  markdownmedia.Access
 	Title, Original, Source string
 	Offset                  int
@@ -117,15 +114,9 @@ func (r Build) newLinkChecker(record bool) *LocalLinkChecker {
 	return &LocalLinkChecker{
 		Root: root, DocPath: r.Access.Path, Record: record, Resolve: workspace.RelativeMarkdownPath, Slug: markdownsyntax.HeadingSlug,
 		Anchors: func() map[string]bool {
-			if r.ResolveAnchors != nil {
-				return r.ResolveAnchors(r.Original)
-			}
-			anchors := map[string]bool{}
-			used := map[string]int{}
-			for _, block := range markdownedit.Parse([]byte(r.Original)) {
-				if block.Kind == markdownedit.Heading {
-					anchors[markdownsyntax.HeadingAnchor(block.Visible, used)] = true
-				}
+			anchors := make(map[string]bool)
+			for _, entry := range markdownview.OutlineOf(r.Original) {
+				anchors[entry.Anchor] = true
 			}
 			return anchors
 		},

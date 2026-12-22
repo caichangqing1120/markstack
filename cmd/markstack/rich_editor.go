@@ -10,9 +10,9 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/cmd/markstack/vivaapp"
-
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
+	"markstack/internal/markdownview"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -277,9 +277,9 @@ func renderedMatches(document *markdown.Document, index int, block markdownedit.
 	}
 	switch block.Kind {
 	case markdownedit.FrontMatter:
-		return rendered.Info == metadataCardInfo && rendered.Text == block.Visible
+		return rendered.Info == markdownview.MetadataCardInfo && rendered.Text == block.Visible
 	case markdownedit.Callout:
-		return strings.HasPrefix(rendered.Info, calloutCardInfo) && rendered.Text == block.Visible
+		return strings.HasPrefix(rendered.Info, markdownview.CalloutCardInfo) && rendered.Text == block.Visible
 	case markdownedit.Heading:
 		if rendered.Kind != markdown.Heading {
 			return false

@@ -12,6 +12,7 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 	"markstack/internal/workspace"
 )
 
@@ -311,7 +312,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 			state.preview.composingInline = composing
 			tLinks := perfTraceStart()
 			state.localLinks.Update(source)
-			projectMarkdownLinks(&state.localLinks, &state.parsed)
+			markdownview.ProjectLinks(&state.localLinks, &state.parsed)
 			perfTracePhase("localLinks", tLinks, "")
 			state.preview.sourceBlocks = sourceBlocks
 			normalizeRenderedTasks(&state.parsed, sourceBlocks)

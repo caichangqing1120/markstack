@@ -11,6 +11,7 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/icons"
+	"markstack/internal/markdownview"
 	"markstack/internal/workspace"
 )
 
@@ -199,7 +200,7 @@ func (state *model) paintReferencePane(canvas *gfx.Canvas, theme ui.Theme, palet
 	expandedSrc := state.session.ExpandPathTransclusions(rp.path, rp.source)
 	fonts := state.fontLayoutIdentity(canvas)
 	if rp.layoutHash != expandedSrc || rp.layoutW != colW || rp.layoutSize != readSize || rp.layoutDark != state.dark || rp.layoutFont != state.preferences.BodyFont || rp.layoutThm != state.preferences.ReadingTheme || rp.layoutFonts != fonts || rp.preview.hooks.locale != string(state.effectiveLocale()) {
-		rp.preview.formulas, rp.preview.displayMath = parseTechnicalMarkdown(&rp.parsed, expandedSrc, true)
+		rp.preview.formulas, rp.preview.displayMath = markdownview.Parse(&rp.parsed, expandedSrc, true)
 		rp.preview.night = state.dark
 		rp.preview.readingTheme = state.preferences.ReadingTheme
 		rp.preview.mode = readMode

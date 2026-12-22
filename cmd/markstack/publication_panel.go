@@ -161,7 +161,7 @@ func (p *publicationPanel) buildManuscriptRequest(s *model, root, bookTitle stri
 	anchor := filepath.Join(root, "_binder_anchor.md")
 	src := string(compiled)
 	r := publicationRequest{Build: publication.Build{
-		ResolveAnchors: publicationAnchors,
+
 		Access: markdownmedia.Access{
 			Root:  root,
 			Path:  anchor,

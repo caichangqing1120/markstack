@@ -13,6 +13,7 @@ import (
 	"github.com/vivaui/viva/text"
 
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 )
 
 func TestPlainPasteLiteralCodecDoesNotCreateAnyInlineOrHTMLObject(t *testing.T) {
@@ -27,7 +28,7 @@ func TestPlainPasteLiteralCodecDoesNotCreateAnyInlineOrHTMLObject(t *testing.T) 
 			t.Errorf("literal value is not editable: encoded=%q blocks=%+v", encoded, blocks)
 		}
 		var document markdown.Document
-		parseTechnicalMarkdown(&document, encoded+"\n", true)
+		markdownview.Parse(&document, encoded+"\n", true)
 		if len(projection.Technical) > 0 || len(document.Blocks) != 1 || renderedPlain(&document, 0) != value {
 			t.Errorf("plain value=%q became syntax: encoded=%q technical=%+v", value, encoded, projection.Technical)
 		}

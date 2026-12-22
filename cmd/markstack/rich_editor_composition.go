@@ -8,11 +8,11 @@ import (
 	"github.com/vivaui/viva/text"
 
 	"markstack/cmd/markstack/vivaapp"
-
 	"markstack/internal/editing"
 	"markstack/internal/editorcore"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
+	"markstack/internal/markdownview"
 )
 
 // pendingCompositionFocus names the native editor that owns uncommitted
@@ -89,7 +89,7 @@ func (state *model) projectCrossStyleComposition(from, to int, marked string) {
 		return
 	}
 	projected := &state.rich.imeState.preview
-	parseFreshMarkdown(projected, string(next))
+	markdownview.ParseFresh(projected, string(next))
 	if len(projected.Blocks) != len(state.parsed.Blocks) || renderedPlain(projected, rich.index) != rich.input.String() {
 		return
 	}

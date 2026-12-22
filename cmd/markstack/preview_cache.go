@@ -8,8 +8,10 @@ import (
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
+
 	"markstack/internal/diagramrender"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 	"markstack/internal/vectorrender"
 )
 
@@ -279,7 +281,7 @@ func (view *previewView) tryApplyLocalCompositionProjection(
 	if view.formulas != nil && len(view.formulas[&spans[0]]) > 0 {
 		return false
 	}
-	if strings.ContainsAny(sb.Visible, "\r\n") || hasTechnicalSyntax(sb.Visible) {
+	if strings.ContainsAny(sb.Visible, "\r\n") || markdownview.HasTechnicalSyntax(sb.Visible) {
 		return false
 	}
 	// Gate 4 & 5: valid rune offsets and UTF-8 byte boundaries (reverse selection direction preserved untouched).
@@ -394,10 +396,10 @@ func (view *previewView) blockCacheKey(document *markdown.Document, block *markd
 			formulas := view.formulas[sp]
 			writeInt(len(formulas))
 			for _, f := range formulas {
-				writeInt(f.tail)
-				writeInt(f.length)
-				writeString(f.body)
-				writeInt(int(f.style))
+				writeInt(f.Tail)
+				writeInt(f.Length)
+				writeString(f.Body)
+				writeInt(int(f.Style))
 			}
 		}
 	}

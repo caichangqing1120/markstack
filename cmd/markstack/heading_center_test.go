@@ -7,8 +7,10 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
+
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownsyntax"
+	"markstack/internal/markdownview"
 )
 
 func runParagraphMenuItemForTest(t *testing.T, state *model, driver *app.Driver, itemID gfx.ID) {
@@ -133,7 +135,7 @@ func TestHeadingCenterMarkerDoesNotHideCodeOrUnknownComment(test *testing.T) {
 	} {
 		test.Run(scenario.name, func(test *testing.T) {
 			var document markdown.Document
-			parseTechnicalMarkdown(&document, scenario.source, true)
+			markdownview.Parse(&document, scenario.source, true)
 			if len(document.Blocks) != 1 {
 				test.Fatalf("blocks = %+v", document.Blocks)
 			}

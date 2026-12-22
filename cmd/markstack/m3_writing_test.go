@@ -190,13 +190,13 @@ func TestM3OneMiBOutlineAndPreviewReuseUnchangedLayout(t *testing.T) {
 	state.session.Current().Replace(source)
 	clickID(t, driver, readModeID)
 	clickID(t, driver, outlineToggleID)
-	entry := &state.outlinePanel.entries[0]
+	entry := &state.outlinePanel.Entries[0]
 	block := &state.preview.sourceBlocks[0]
 	for range 6 {
 		if err := driver.Scroll(gfx.ScrollEvent{X: state.previewRect.X + 40, Y: state.previewRect.Y + 80, DeltaY: 600, Precise: true}); err != nil {
 			t.Fatal(err)
 		}
-		if entry != &state.outlinePanel.entries[0] || block != &state.preview.sourceBlocks[0] {
+		if entry != &state.outlinePanel.Entries[0] || block != &state.preview.sourceBlocks[0] {
 			t.Fatal("unchanged scroll reparsed the 1 MiB document")
 		}
 	}

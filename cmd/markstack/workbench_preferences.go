@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 
+	"markstack/internal/markdownview"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -39,7 +40,7 @@ func (state *model) openDocumentsFrom(paths []string, origin documentOpenOrigin)
 			state.mode = renderedMode
 		}
 	}
-	if state.preferences.OutlineAutoOpen && current.Kind == workspace.MarkdownKind && len(outlineOf(current.Text())) > 0 {
+	if state.preferences.OutlineAutoOpen && current.Kind == workspace.MarkdownKind && len(markdownview.OutlineOf(current.Text())) > 0 {
 		state.panes.Outline = true
 		state.aiCtrl().selectRightPane("outline")
 	}

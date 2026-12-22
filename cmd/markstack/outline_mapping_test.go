@@ -7,6 +7,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/gfx"
+
+	"markstack/internal/markdownview"
 )
 
 func TestRenderedOutlineCollisionUsesHeadingSourceInterval(test *testing.T) {
@@ -75,7 +77,7 @@ func TestOutlineSkipsHeadingsInsideQuotedFences(test *testing.T) {
 		"# Before\r\n\r\n> ~~~md\r\n> ## Code\r\n> ~~~\r\n\r\n## After\r\n",
 		"# Before\n\n> > ```md\n> > ## Code\n> > ```\n\n## After\n",
 	} {
-		entries := outlineOf(source)
+		entries := markdownview.OutlineOf(source)
 		if len(entries) != 2 || entries[0].Title != "Before" || entries[1].Title != "After" {
 			test.Errorf("quoted code became an outline heading: %+v", entries)
 		}

@@ -14,6 +14,7 @@ import (
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -161,7 +162,7 @@ func (state *model) paintTabs(canvas *gfx.Canvas, palette colors, main ui.Rect) 
 	canvas.Unclip()
 }
 
-func syncDocumentOutlines(state *model) ([]outlineEntry, int) {
+func syncDocumentOutlines(state *model) ([]markdownview.Entry, int) {
 	current := state.session.Current()
 	if current == nil || current.ReadOnly() {
 		return nil, -1
@@ -171,14 +172,14 @@ func syncDocumentOutlines(state *model) ([]outlineEntry, int) {
 		committed := current.CommittedText()
 		// Avoid O(N) full-document re-indexing on every keystroke for huge (>=256 KiB) documents
 		// while actively typing in a non-heading block or quiet chrome; refresh once typing settles.
-		if len(committed) >= editorcore.LargeDocumentStatsThreshold && state.outlinePanel.documentID == current.ID && len(state.outlinePanel.entries) > 0 && state.outlinePanel.source != committed {
+		if len(committed) >= editorcore.LargeDocumentStatsThreshold && state.outlinePanel.documentID == current.ID && len(state.outlinePanel.Entries) > 0 && state.outlinePanel.Source != committed {
 			if state.chrome.view.QuietChrome || (state.mode == renderedMode && state.rich.active && state.rich.block.Kind != markdownedit.Heading) {
-				entries := state.outlinePanel.entries
+				entries := state.outlinePanel.Entries
 				if !state.panes.Outline {
 					state.outlines = entries
 				}
 				pos := state.outlinePosition()
-				active := sort.Search(len(entries), func(i int) bool { return entries[i].start > pos }) - 1
+				active := sort.Search(len(entries), func(i int) bool { return entries[i].Start > pos }) - 1
 				return entries, active
 			}
 		}
@@ -188,11 +189,11 @@ func syncDocumentOutlines(state *model) ([]outlineEntry, int) {
 		}
 		state.outlinePanel.indexParsed(current.ID, committed, parsed)
 		if !state.panes.Outline {
-			state.outlines = state.outlinePanel.entries
+			state.outlines = state.outlinePanel.Entries
 		}
-		entries := state.outlinePanel.entries
+		entries := state.outlinePanel.Entries
 		pos := state.outlinePosition()
-		active := sort.Search(len(entries), func(i int) bool { return entries[i].start > pos }) - 1
+		active := sort.Search(len(entries), func(i int) bool { return entries[i].Start > pos }) - 1
 		return entries, active
 	case workspace.RichHTMLKind:
 		entries := state.html.richHTMLHeadingEntries()
@@ -214,7 +215,7 @@ func canShowInlinePaperTOC(state *model, editorWidth float32, headingCount int) 
 		editorWidth >= 1040 && headingCount >= 2
 }
 
-func reserveInlinePaperTOC(state *model, editorBounds ui.Rect) (railBounds, docBounds ui.Rect, entries []outlineEntry, active int, showRail bool) {
+func reserveInlinePaperTOC(state *model, editorBounds ui.Rect) (railBounds, docBounds ui.Rect, entries []markdownview.Entry, active int, showRail bool) {
 	current := state.session.Current()
 	if current == nil || current.Kind != workspace.MarkdownKind || current.ReadOnly() ||
 		state.panes.Outline || state.chrome.view.InPaperTOCHidden ||
@@ -242,7 +243,7 @@ func reserveInlinePaperTOC(state *model, editorBounds ui.Rect) (railBounds, docB
 	return railBounds, docBounds, entries, active, true
 }
 
-func paintInPaperTOC(state *model, canvas *gfx.Canvas, palette colors, railBounds ui.Rect, entries []outlineEntry, active int) {
+func paintInPaperTOC(state *model, canvas *gfx.Canvas, palette colors, railBounds ui.Rect, entries []markdownview.Entry, active int) {
 	if railBounds.Width <= 0 || railBounds.Height < 64 || len(entries) < 2 {
 		return
 	}
@@ -508,7 +509,7 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 	if !current.ReadOnly() && (current.Kind == workspace.MarkdownKind || current.Kind == workspace.RichHTMLKind) {
 		headingCount := 0
 		if current.Kind == workspace.MarkdownKind && state.outlinePanel.documentID == current.ID {
-			headingCount = len(state.outlinePanel.entries)
+			headingCount = len(state.outlinePanel.Entries)
 		}
 		sidebarW, outlineW := state.panes.Widths(size.Width, state.aiChat.selected)
 		edW := max(0, size.Width-sidebarW-outlineW)

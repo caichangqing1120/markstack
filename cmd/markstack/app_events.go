@@ -537,7 +537,7 @@ func (state *model) navigateOutline(index int) bool {
 		return true
 	}
 
-	expandSectionRange(state, state.outlines[index].start, state.outlines[index].start)
+	expandSectionRange(state, state.outlines[index].Start, state.outlines[index].Start)
 	state.session.Current().Editor.MoveTo(state.outlines[index].Rune, false)
 	return true
 }

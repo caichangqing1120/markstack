@@ -120,7 +120,7 @@ func (c activeSurfaceController) unwrapRenderedInline(event vivaapp.TextEvent) (
 		}
 	}
 	rich.typed = true
-	s.outlinePanel.source = ""
+	s.outlinePanel.Source = ""
 	s.preview.layoutKey = previewLayoutKey{}
 	s.message = ""
 	s.rememberCurrentView(false)

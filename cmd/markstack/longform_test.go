@@ -12,6 +12,7 @@ import (
 	"github.com/vivaui/viva/text"
 
 	"markstack/internal/editorcore"
+	"markstack/internal/markdownview"
 	"markstack/internal/publication"
 	"markstack/internal/session"
 )
@@ -269,7 +270,7 @@ func TestExperienceOutlineFold(t *testing.T) {
 	if s.preview.blocks[3].folded || !s.rich.active || s.rich.index != 3 || d.Text() != src || d.Dirty() {
 		t.Fatal("jump did not reveal hidden source unchanged")
 	}
-	s.outlines = outlineOf(src)
+	s.outlines = markdownview.OutlineOf(src)
 	initial, _ := s.captureNavPoint()
 	if !s.onKey(gfx.KeyEvent{Key: gfx.KeySpace, Target: outlineRows.At(2)}).Handled {
 		t.Fatal("hold preview")

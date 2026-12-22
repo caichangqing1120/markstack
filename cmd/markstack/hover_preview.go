@@ -15,6 +15,7 @@ import (
 
 	"markstack/internal/icons"
 	"markstack/internal/markdownsyntax"
+	"markstack/internal/markdownview"
 	"markstack/internal/workspace"
 )
 
@@ -330,7 +331,7 @@ func (state *model) paintHoverPagePreview(canvas *gfx.Canvas, theme ui.Theme, pa
 	if hp.layoutHash != hp.excerpt || hp.layoutW != body.Width || hp.layoutSize != readSize || hp.layoutDark != dark || hp.layoutFonts != fonts || hp.preview.hooks.locale != string(state.effectiveLocale()) {
 		appearance := state.markdownAppearance(palette)
 		hp.preview.appearance = appearance
-		hp.preview.formulas, hp.preview.displayMath = parseTechnicalMarkdown(&hp.parsed, hp.excerpt, true)
+		hp.preview.formulas, hp.preview.displayMath = markdownview.Parse(&hp.parsed, hp.excerpt, true)
 		hp.preview.night = dark
 		hp.preview.readingTheme = state.preferences.ReadingTheme
 		hp.preview.mode = readMode

@@ -7,6 +7,8 @@ import (
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
+	"markstack/internal/markdownview"
 )
 
 const slashGridRows, slashGridColumns = 6, 8
@@ -125,7 +127,7 @@ func paintSlashPreview(state *model, canvas *gfx.Canvas, palette colors, box ui.
 	source := slashPreviewMarkdown(state, command)
 	if source != menu.previewSource {
 		menu.preview = previewView{}
-		menu.preview.formulas, menu.preview.displayMath = parseTechnicalProjection(&menu.previewDoc, source, true, false)
+		menu.preview.formulas, menu.preview.displayMath = markdownview.ParseProjection(&menu.previewDoc, source, true, false)
 		menu.previewSource = source
 	}
 	view := &menu.preview

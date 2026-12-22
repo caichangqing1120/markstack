@@ -9,8 +9,10 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/diagramrender"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 	"markstack/internal/vectorrender"
 	"markstack/internal/workspace"
 )
@@ -175,7 +177,7 @@ type previewView struct {
 	appearance              markdownAppearance
 	night                   bool
 	blocks                  []previewBlock
-	folds                   []sectionSpan
+	folds                   []markdownview.Section
 	embeds                  workspace.ExpansionMap
 	centeredHeadings        []bool
 	links                   []string
@@ -187,7 +189,7 @@ type previewView struct {
 	imageActions            []previewImageAction
 	inlineSource            string
 	sourceInlines           []markdownedit.InlineSpan
-	formulas                map[*markdown.Span][]inlineFormula
+	formulas                map[*markdown.Span][]markdownview.InlineFormula
 	displayMath             map[int]bool
 	technicalViewports      map[technicalViewportKey]*technicalViewport
 	viewportBlocks          []int
@@ -240,7 +242,8 @@ type previewTaskMarker struct {
 
 func (state *model) parseEditableMarkdown(source string) {
 	state.preview.layoutKey = previewLayoutKey{}
-	state.parseMarkdownProjection(source)
+	state.preview.formulas, state.preview.displayMath = markdownview.Parse(&state.parsed, source, true)
+	state.preview.centeredHeadings = markdownview.CenteredHeadings(&state.parsed, source)
 }
 
 func (view *previewView) LinkCount() int { return len(view.links) }
@@ -379,10 +382,10 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 		block := &document.Blocks[index]
 		layout := &nextBlocks[index]
 		rawStart, _ := view.embeds.SourceOffset(block.Start)
-		for foldIndex < len(view.folds) && rawStart >= view.folds[foldIndex].end {
+		for foldIndex < len(view.folds) && rawStart >= view.folds[foldIndex].End {
 			foldIndex++
 		}
-		if foldIndex < len(view.folds) && rawStart >= view.folds[foldIndex].body {
+		if foldIndex < len(view.folds) && rawStart >= view.folds[foldIndex].Body {
 			// Keep the projection index, including table-cell IDs, stable across
 			// fold/unfold. A hidden row has no text, hit targets or lazy layout.
 			layout.previewBlockContent = empty

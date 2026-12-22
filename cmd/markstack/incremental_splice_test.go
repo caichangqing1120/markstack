@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/markdown"
 
 	"markstack/internal/editorcore"
+	"markstack/internal/markdownview"
 	"markstack/internal/workspace"
 )
 
@@ -29,34 +30,34 @@ func TestH78LocalLinkSplicePreservesSuffixOffsets(t *testing.T) {
 
 func TestH79OutlineShiftAfterNonHeadingEdit(t *testing.T) {
 	var panel outlinePanel
-	panel.source = "text\n# One\nbody\n# Two\n"
-	panel.entries = []outlineEntry{{Title: "One", start: 5, Rune: 5}, {Title: "Two", start: 17, Rune: 17}}
-	panel.headingEnds = []int{11, 23}
-	if !panel.applyTypingShift("text\n# One\nbody\n# Two\n", "long text\n# One\nbody\n# Two\n", 0, 0, false) {
+	panel.Source = "text\n# One\nbody\n# Two\n"
+	panel.Entries = []markdownview.Entry{{Title: "One", Start: 5, End: 11, Rune: 5}, {Title: "Two", Start: 17, End: 23, Rune: 17}}
+
+	if !panel.ApplyTypingShift("text\n# One\nbody\n# Two\n", "long text\n# One\nbody\n# Two\n", 0, 0, false) {
 		t.Fatal("expected shift")
 	}
-	if panel.entries[0].start != 10 || panel.entries[1].start != 22 {
-		t.Fatalf("unexpected shifted entries: %+v", panel.entries)
+	if panel.Entries[0].Start != 10 || panel.Entries[1].Start != 22 {
+		t.Fatalf("unexpected shifted entries: %+v", panel.Entries)
 	}
-	if !panel.applyTypingShift("long text\n# One\nbody\n# Two\n", "long text\n# One\nbodyyy\n# Two\n", 18, 18, false) {
+	if !panel.ApplyTypingShift("long text\n# One\nbody\n# Two\n", "long text\n# One\nbodyyy\n# Two\n", 18, 18, false) {
 		t.Fatal("expected in-body shift")
 	}
-	if panel.entries[1].start != 24 || panel.headingEnds[1] != 30 {
-		t.Fatalf("suffix shift wrong: %+v %v", panel.entries, panel.headingEnds)
+	if panel.Entries[1].Start != 24 || panel.Entries[1].End != 30 {
+		t.Fatalf("suffix shift wrong: %+v %v", panel.Entries, panel.Entries[1].End)
 	}
 	// Heading edits and structure-changing edits must fall back to a full reindex.
-	if panel.applyTypingShift(panel.source, panel.source+"x", 5, 5, true) {
+	if panel.ApplyTypingShift(panel.Source, panel.Source+"x", 5, 5, true) {
 		t.Fatal("heading edit used the shift fast path")
 	}
-	end := len(panel.source)
-	if panel.applyTypingShift(panel.source, panel.source+"\n\n", end, end, false) {
+	end := len(panel.Source)
+	if panel.ApplyTypingShift(panel.Source, panel.Source+"\n\n", end, end, false) {
 		t.Fatal("line-structure edit used the shift fast path")
 	}
-	panel.source = "text\n# One\n"
-	panel.entries = []outlineEntry{{Title: "One", start: 5, Rune: 5}}
-	panel.headingEnds = []int{11}
+	panel.Source = "text\n# One\n"
+	panel.Entries = []markdownview.Entry{{Title: "One", Start: 5, End: 11, Rune: 5}}
+
 	for _, marker := range []string{"#", "1.", ">", "-", "|"} {
-		if panel.applyTypingShift(panel.source, marker+panel.source, 0, 0, false) {
+		if panel.ApplyTypingShift(panel.Source, marker+panel.Source, 0, 0, false) {
 			t.Fatalf("block marker %q used the shift fast path", marker)
 		}
 	}
@@ -117,7 +118,7 @@ func TestH78RenderedStyledParagraphIncrementalSplice(t *testing.T) {
 			t.Fatalf("untouched heading block moved or rebuilt after %q", part)
 		}
 		// The outline is shifted during typing, before the next paint reindexes.
-		if s.outlinePanel.source != final {
+		if s.outlinePanel.Source != final {
 			t.Fatalf("outline not shifted in place after %q", part)
 		}
 		if s.localLinks.At(strings.Index(final, "[后文]")) != "after.md" {
@@ -158,8 +159,8 @@ func TestH78RenderedStyledParagraphIncrementalSplice(t *testing.T) {
 	if fresh.Characters != s.stats.Characters || fresh.Lines != s.stats.Lines || fresh.Cjk != s.stats.Cjk || fresh.WordCount != s.stats.WordCount {
 		t.Fatalf("stats drift: incremental=%+v fresh=%+v", s.stats, fresh)
 	}
-	if s.outlinePanel.entries[1].start != strings.Index(final, "## 标题乙") {
-		t.Fatalf("outline anchor drift: %+v", s.outlinePanel.entries)
+	if s.outlinePanel.Entries[1].Start != strings.Index(final, "## 标题乙") {
+		t.Fatalf("outline anchor drift: %+v", s.outlinePanel.Entries)
 	}
 }
 

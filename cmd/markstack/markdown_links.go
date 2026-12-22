@@ -5,87 +5,18 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
 
 	"markstack/cmd/markstack/vivaapp"
-
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownsyntax"
 	"markstack/internal/session"
 	"markstack/internal/viewportmotion"
 	"markstack/internal/workspace"
 )
-
-func projectMarkdownLinks(links *workspace.LinkIndex, document *markdown.Document) {
-	if len(links.Links) == 0 {
-		return
-	}
-	marker := "https://markstack.invalid/0/"
-	for strings.Contains(links.Source, marker) {
-		marker += "0"
-	}
-	var source strings.Builder
-	position := 0
-	for index, link := range links.Links {
-		if link.Closing < position || link.End > len(links.Source) || !strings.HasPrefix(links.Source[link.Closing:link.End], "](") || strings.ContainsAny(links.Source[link.Closing:link.End], "\r\n") {
-			continue
-		}
-		source.WriteString(links.Source[position : link.Closing+2])
-		source.WriteString(marker)
-		source.WriteString(strconv.Itoa(index))
-		source.WriteByte(')')
-		position = link.End
-	}
-	if position == 0 {
-		return
-	}
-	source.WriteString(links.Source[position:])
-	var projected markdown.Document
-	projection := maskCenteredHeadingMarkers(source.String())
-	projected.Parse(projection)
-	restoreHeadingLeadingSpaces(&projected, projection)
-	if len(projected.Blocks) != len(document.Blocks) {
-		return
-	}
-	merge := func(original, changed []markdown.Span) {
-		if len(original) != len(changed) {
-			return
-		}
-		for index := range original {
-			if original[index].Text != changed[index].Text || original[index].Style != changed[index].Style || original[index].Image != changed[index].Image {
-				return
-			}
-		}
-		for index, span := range changed {
-			if token, ok := strings.CutPrefix(span.Link, marker); ok && original[index].Link == "" {
-				if target, err := strconv.Atoi(token); err == nil && target >= 0 && target < len(links.Links) {
-					original[index].Link = links.Links[target].Destination
-				}
-			}
-		}
-	}
-	for index := range document.Blocks {
-		original, changed := &document.Blocks[index], &projected.Blocks[index]
-		if original.Kind != changed.Kind {
-			continue
-		}
-		if original.Kind == markdown.Table {
-			cells, projectedCells := document.Cells(original), projected.Cells(changed)
-			if len(cells) == len(projectedCells) {
-				for index, cell := range cells {
-					merge(document.CellSpans(cell), projected.CellSpans(projectedCells[index]))
-				}
-			}
-		} else {
-			merge(document.Spans(original), projected.Spans(changed))
-		}
-	}
-}
 
 func (state *model) followMarkdownLink(destination string) gfx.EventResult {
 	result := gfx.EventResult{Handled: true, Repaint: true}
@@ -162,22 +93,22 @@ func (state *model) followMarkdownLink(destination string) gfx.EventResult {
 		}
 		panel := &state.outlinePanel
 		panel.index(current.ID, current.Editor.CommittedString())
-		index, found := panel.anchors[strings.ToLower(parsed.Fragment)]
+		index, found := panel.Anchors[strings.ToLower(parsed.Fragment)]
 		if !found {
-			index, found = panel.anchors[headingSlug(parsed.Fragment)]
+			index, found = panel.Anchors[markdownsyntax.HeadingSlug(parsed.Fragment)]
 		}
 		if !found {
 			state.message = state.local("找不到标题：", "Heading not found: ") + parsed.Fragment
 			return result
 		}
-		entry := panel.entries[index]
+		entry := panel.Entries[index]
 		if state.mode == editMode || state.mode == splitMode {
 			state.viewport.SourceAnchor = viewportmotion.Motion{}
 			state.viewport.PendingSourceAnchor = entry.Rune
 			result.Focus = sourceID
 		}
 		if state.mode != editMode {
-			state.viewport.PendingAnchor = entry.start
+			state.viewport.PendingAnchor = entry.Start
 			state.anchor = scrollMotion{}
 			state.writing = writingMotion{}
 		}

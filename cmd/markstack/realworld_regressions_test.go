@@ -11,6 +11,7 @@ import (
 	"github.com/vivaui/viva/headless"
 
 	"markstack/internal/markdownsyntax"
+	"markstack/internal/markdownview"
 )
 
 func TestRealWorldMathOperatorsAndZeroOverlap(t *testing.T) {
@@ -566,7 +567,7 @@ func TestHasTechnicalSyntaxSingleCharSetextUnderline(t *testing.T) {
 		"Title\n===\n",
 		"Subtitle\n---\n",
 	} {
-		if !hasTechnicalSyntax(positive) {
+		if !markdownview.HasTechnicalSyntax(positive) {
 			t.Errorf("hasTechnicalSyntax(%q) = false, want true", positive)
 		}
 	}
@@ -577,7 +578,7 @@ func TestHasTechnicalSyntaxSingleCharSetextUnderline(t *testing.T) {
 		"a - b\nc = d\n",
 		"Title\n- not underline\n",
 	} {
-		if hasTechnicalSyntax(plain) {
+		if markdownview.HasTechnicalSyntax(plain) {
 			t.Errorf("hasTechnicalSyntax(%q) = true, want false", plain)
 		}
 	}

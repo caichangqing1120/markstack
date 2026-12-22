@@ -13,6 +13,7 @@ import (
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
 	"markstack/internal/markdownsyntax"
+	"markstack/internal/markdownview"
 )
 
 // Automatic reveal is a placement/paint projection, not another native editor.
@@ -280,10 +281,10 @@ func (rich *renderedEditor) layoutMarkerView(canvas *gfx.Canvas, width, size, he
 		weight = 0
 	}
 	var layout previewView
-	layout.formulas = make(map[*markdown.Span][]inlineFormula)
+	layout.formulas = make(map[*markdown.Span][]markdownview.InlineFormula)
 	for i, extended := range v.extended {
 		if extended != 0 {
-			layout.formulas[&v.spans[i]] = []inlineFormula{{tail: len(v.spans[i].Text), length: len(v.spans[i].Text), style: extended}}
+			layout.formulas[&v.spans[i]] = []markdownview.InlineFormula{{Tail: len(v.spans[i].Text), Length: len(v.spans[i].Text), Style: extended}}
 		}
 	}
 	layout.fontFace, layout.codeFace, layout.codeSize = rich.face, rich.codeFace, rich.codeFontSize

@@ -17,14 +17,6 @@ type publicationRequest struct {
 	revision workspace.DiskRevision
 }
 
-func publicationAnchors(source string) map[string]bool {
-	anchors := map[string]bool{}
-	for _, entry := range outlineOf(source) {
-		anchors[entry.anchor] = true
-	}
-	return anchors
-}
-
 func newPublicationRequest(s *model, opts publication.Settings, selection bool) (publicationRequest, error) {
 	d := s.session.Current()
 	if d == nil || d.ReadOnly() || (d.Kind != workspace.MarkdownKind && d.Kind != workspace.RichHTMLKind) || (d.Kind == workspace.RichHTMLKind && opts.Channel()) || !opts.Valid() {
@@ -35,9 +27,9 @@ func newPublicationRequest(s *model, opts publication.Settings, selection bool) 
 	}
 	src := d.Editor.CommittedString()
 	r := publicationRequest{identity: identifyDocument(d), revision: d.SavedRevision(), Build: publication.Build{
-		ResolveAnchors: publicationAnchors,
-		Access:         markdownmedia.Access{Root: s.session.Root, Path: d.Path, Saved: d.SavedLocation(), Roots: append([]string(nil), s.imageHost.cfg.Local.AuthorizedRoots...)},
-		Title:          d.Title, Original: src, Source: src, Options: opts, Rich: d.Kind == workspace.RichHTMLKind,
+
+		Access: markdownmedia.Access{Root: s.session.Root, Path: d.Path, Saved: d.SavedLocation(), Roots: append([]string(nil), s.imageHost.cfg.Local.AuthorizedRoots...)},
+		Title:  d.Title, Original: src, Source: src, Options: opts, Rich: d.Kind == workspace.RichHTMLKind,
 		Prefs: s.preferences, HTML: publication.HTMLOptions(&s.preferences, exportThemeSnapshot(s)), Profile: opts.Template(s.preferences.ExportTemplates), Locale: s.effectiveLocale()}}
 	if selection && !r.Rich {
 		r.Source = selectedMarkdownForCopy(s, d)

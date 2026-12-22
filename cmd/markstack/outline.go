@@ -4,7 +4,6 @@ import (
 	"math"
 	"sort"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
@@ -15,8 +14,7 @@ import (
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/icons"
 	"markstack/internal/markdownedit"
-	"markstack/internal/markdownsyntax"
-
+	"markstack/internal/markdownview"
 	"markstack/internal/workspace"
 )
 
@@ -41,19 +39,13 @@ func outlineReorderActionsWidth(rowWidth float32) float32 {
 }
 
 type outlinePanel struct {
-	documentID                    int
-	source                        string
-	entries                       []outlineEntry
-	headingEnds                   []int
-	parsed                        markdown.Document
-	anchors                       map[string]int
-	filter                        *text.Editor
-	input                         vivaapp.TextInput
-	filterRect, rowsRect          ui.Rect
-	query                         string
-	rows                          []int
-	indexDirty                    bool
-	folded                        map[string]bool
+	markdownview.Outline
+	documentID int
+
+	filter               *text.Editor
+	input                vivaapp.TextInput
+	filterRect, rowsRect ui.Rect
+
 	scroll                        float32
 	active                        int
 	caret                         outlineCaret
@@ -62,12 +54,12 @@ type outlinePanel struct {
 	drag                          *outlineDrag
 	suppressClick                 bool
 	recent                        bool
-	rev                           uint64
-	cachedHeadingRev              uint64
-	cachedHeadingIdx              int
-	cachedHeadingDigest           string
-	cachedHeadingHasKey           bool
-	cachedHeadingValid            bool
+
+	cachedHeadingRev    uint64
+	cachedHeadingIdx    int
+	cachedHeadingDigest string
+	cachedHeadingHasKey bool
+	cachedHeadingValid  bool
 }
 
 type outlineCaret struct {
@@ -75,154 +67,25 @@ type outlineCaret struct {
 	block, caret, position int
 }
 
-func outlineOf(source string) []outlineEntry {
-	var parsed markdown.Document
-	parseTechnicalMarkdown(&parsed, source, false)
-	return outlineFrom(source, &parsed)
-}
-
-func setextOutlineHeading(source string, parsed *markdown.Document, block *markdown.Block) (string, int, bool) {
-	if block.Kind != markdown.Paragraph || block.Info != alignedCardInfo+"left" || block.Start < 0 || block.End <= block.Start || block.End > len(source) {
-		return "", 0, false
-	}
-	raw := source[block.Start:block.End]
-	trimmedRaw := strings.TrimLeft(raw, " \t")
-	if trimmedRaw == "" || trimmedRaw[0] == '<' || !strings.ContainsRune(raw, '\n') {
-		return "", 0, false
-	}
-	line := strings.TrimSpace(block.Text)
-	if line == "" {
-		var proj strings.Builder
-		for _, span := range parsed.Spans(block) {
-			proj.WriteString(span.Text)
-		}
-		line = strings.TrimSpace(proj.String())
-	}
-	level := 0
-	title := ""
-	switch {
-	case strings.HasPrefix(line, "## "):
-		level = 2
-		title = strings.TrimSpace(line[3:])
-	case strings.HasPrefix(line, "# "):
-		level = 1
-		title = strings.TrimSpace(line[2:])
-	default:
-		return "", 0, false
-	}
-	withoutTail := strings.TrimRight(raw, "\r\n")
-	lastNL := strings.LastIndexByte(withoutTail, '\n')
-	if lastNL < 0 {
-		return "", 0, false
-	}
-	underline := strings.TrimSpace(withoutTail[lastNL+1:])
-	want := "="
-	if level == 2 {
-		want = "-"
-	}
-	if underline == "" || strings.Trim(underline, want) != "" {
-		return "", 0, false
-	}
-	return title, level, true
-}
-
-func outlineFrom(source string, parsed *markdown.Document) []outlineEntry {
-	var entries []outlineEntry
-	used := make(map[string]int)
-	byteOffset, runeOffset := 0, 0
-	for index := range parsed.Blocks {
-		block := &parsed.Blocks[index]
-		title := ""
-		level := 0
-		if block.Kind == markdown.Heading {
-			var titleBuilder strings.Builder
-			for _, span := range parsed.Spans(block) {
-				titleBuilder.WriteString(span.Text)
-			}
-			title, level = titleBuilder.String(), block.Level
-		} else if stTitle, stLevel, ok := setextOutlineHeading(source, parsed, block); ok {
-			title, level = stTitle, stLevel
-		} else {
-			continue
-		}
-		runeOffset += utf8.RuneCountInString(source[byteOffset:block.Start])
-		byteOffset = block.Start
-		anchor := markdownsyntax.HeadingAnchor(title, used)
-		entries = append(entries, outlineEntry{Title: title, Level: level, Rune: runeOffset, start: block.Start, anchor: anchor})
-	}
-	return entries
-}
-
-func headingSlug(title string) string {
-	return markdownsyntax.HeadingSlug(title)
-}
-
 func (panel *outlinePanel) index(documentID int, source string) {
 	panel.indexParsed(documentID, source, nil)
 }
 
 func (panel *outlinePanel) indexParsed(documentID int, source string, parsed *markdown.Document) {
-	if panel.documentID == documentID && panel.source == source {
+	if panel.documentID == documentID && panel.Source == source {
 		return
 	}
 	if panel.documentID != documentID {
-		panel.folded, panel.scroll = make(map[string]bool), 0
+		panel.Folded, panel.scroll = make(map[string]bool), 0
 		panel.recent = false
 		panel.active = -1
 		panel.followViewport = false
 	}
-	panel.documentID, panel.source = documentID, source
+	panel.documentID = documentID
 	panel.peek = sectionPreview{}
 	panel.drag = nil
 	panel.followViewport = false
-	if parsed == nil {
-		parseTechnicalMarkdown(&panel.parsed, source, false)
-		parsed = &panel.parsed
-	}
-	panel.entries = outlineFrom(source, parsed)
-	panel.headingEnds = panel.headingEnds[:0]
-	for index := range parsed.Blocks {
-		block := &parsed.Blocks[index]
-		if block.Kind == markdown.Heading {
-			panel.headingEnds = append(panel.headingEnds, block.End)
-		} else if _, _, ok := setextOutlineHeading(source, parsed, block); ok {
-			panel.headingEnds = append(panel.headingEnds, block.End)
-		}
-	}
-	panel.anchors = make(map[string]int, len(panel.entries))
-	for index, entry := range panel.entries {
-		panel.anchors[entry.anchor] = index
-	}
-	panel.rev++
-	panel.cachedHeadingValid = false
-	panel.indexDirty = true
-}
-
-func (panel *outlinePanel) visibleRows(query string) []int {
-	query = strings.ToLower(strings.TrimSpace(query))
-	if panel.query == query && !panel.indexDirty {
-		return panel.rows
-	}
-	panel.query, panel.indexDirty = query, false
-	panel.rows = panel.rows[:0]
-	hiddenBelow := 7
-	for index, entry := range panel.entries {
-		if query != "" {
-			if strings.Contains(strings.ToLower(entry.Title), query) {
-				panel.rows = append(panel.rows, index)
-			}
-			continue
-		}
-		if entry.Level > hiddenBelow {
-			continue
-		}
-		hiddenBelow = 7
-		panel.rows = append(panel.rows, index)
-		if panel.folded[entry.anchor] {
-			hiddenBelow = entry.Level
-		}
-	}
-	return panel.rows
+	panel.Rebuild(source, parsed)
 }
 
 func (state *model) outlinePosition() int {
@@ -297,12 +160,12 @@ func (state *model) paintOutline(canvas *gfx.Canvas, theme ui.Theme, palette col
 		committed := current.CommittedText()
 		var parsed *markdown.Document
 		if state.mode != editMode && state.preview.layoutKey.source == committed && len(state.parsed.Blocks) > 0 {
-			parsed = &state.parsed
+
 		}
 		panel.indexParsed(current.ID, committed, parsed)
-		state.outlines = panel.entries
+		state.outlines = panel.Entries
 		position := state.outlinePosition()
-		active = sort.Search(len(panel.entries), func(index int) bool { return panel.entries[index].start > position }) - 1
+		active = sort.Search(len(panel.Entries), func(index int) bool { return panel.Entries[index].Start > position }) - 1
 		query := panel.filter.String()
 		filterWidth := bounds.Width - 20
 		if v != nil && len(v.position.Edits) > 0 {
@@ -337,10 +200,10 @@ func (state *model) paintOutline(canvas *gfx.Canvas, theme ui.Theme, palette col
 				state.focusRequest = outlineFilterID
 			})
 		}
-		if strings.ToLower(strings.TrimSpace(query)) != panel.query {
+		if strings.ToLower(strings.TrimSpace(query)) != panel.Query {
 			panel.scroll = 0
 		}
-		rows = panel.visibleRows(query)
+		rows = panel.VisibleRows(query)
 		top = bounds.Y + 71
 	case workspace.RichHTMLKind:
 		state.outlines = state.html.richHTMLHeadingEntries()
@@ -384,7 +247,7 @@ func (state *model) paintOutline(canvas *gfx.Canvas, theme ui.Theme, palette col
 	}
 	panel.scroll = max(0, min(panel.scroll, float32(len(rows)*rowHeight)-panel.rowsRect.Height))
 	marked := sort.SearchInts(rows, active)
-	if panel.query == "" && marked > 0 && (marked == len(rows) || rows[marked] != active) {
+	if panel.Query == "" && marked > 0 && (marked == len(rows) || rows[marked] != active) {
 		active = rows[marked-1]
 	}
 	canvas.Clip(panel.rowsRect)
@@ -403,10 +266,10 @@ func (state *model) paintOutline(canvas *gfx.Canvas, theme ui.Theme, palette col
 			break
 		}
 		entry := state.outlines[index]
-		foldable := panel.query == "" && index+1 < len(state.outlines) && state.outlines[index+1].Level > entry.Level
+		foldable := panel.Query == "" && index+1 < len(state.outlines) && state.outlines[index+1].Level > entry.Level
 		state.paintOutlineRow(canvas, palette, row, index, entry, index == active, foldable)
 	}
-	if len(rows) == 0 && panel.query != "" {
+	if len(rows) == 0 && panel.Query != "" {
 		canvas.LabelCenter(state.local("没有匹配的标题", "No matching headings"), ui.Rect{X: panel.rowsRect.X, Y: panel.rowsRect.Y + 24, Width: panel.rowsRect.Width, Height: 24}, gfx.TextStyle{Size: 12, Color: palette.muted})
 	} else if len(rows) == 0 && panel.rowsRect.Height >= 90 {
 		centerX := panel.rowsRect.X + panel.rowsRect.Width/2
@@ -417,7 +280,7 @@ func (state *model) paintOutline(canvas *gfx.Canvas, theme ui.Theme, palette col
 	}
 }
 
-func (state *model) paintOutlineRow(canvas *gfx.Canvas, palette colors, row ui.Rect, index int, entry outlineEntry, active, foldable bool) {
+func (state *model) paintOutlineRow(canvas *gfx.Canvas, palette colors, row ui.Rect, index int, entry markdownview.Entry, active, foldable bool) {
 	left := row.X + 8 + float32(entry.Level-1)*9
 	if state.session.Current().Kind != workspace.MarkdownKind {
 		left = row.X + 8 + float32(entry.Level-1)*10
@@ -434,7 +297,7 @@ func (state *model) paintOutlineRow(canvas *gfx.Canvas, palette colors, row ui.R
 	}
 	if foldable {
 		panel := &state.outlinePanel
-		folded := panel.folded[entry.anchor]
+		folded := panel.Folded[entry.Anchor]
 		label, angle := state.local("折叠 ", "Collapse "), float32(math.Pi/2)
 		if folded {
 			label, angle = state.local("展开 ", "Expand "), 0
@@ -448,8 +311,8 @@ func (state *model) paintOutlineRow(canvas *gfx.Canvas, palette colors, row ui.R
 		canvas.DrawIconTransformed(icons.ChevronRight, icon, palette.muted, gfx.IconTransform{Rotate: angle})
 		canvas.HitWithOptions(id, button, label+entry.Title, gfx.HitOptions{Role: gfx.RoleButton, Expanded: !folded})
 		if canvas.Clicked(id) {
-			panel.folded[entry.anchor] = !folded
-			panel.indexDirty = true
+			panel.Folded[entry.Anchor] = !folded
+			panel.IndexDirty = true
 			state.invalidator.Invalidate()
 		}
 	}
@@ -503,8 +366,8 @@ func (state *model) paintOutlineRow(canvas *gfx.Canvas, palette colors, row ui.R
 		}
 	}
 	if showReorder {
-		_, canUp := siblingSectionNeighbor(state.outlines, index, -1)
-		_, canDown := siblingSectionNeighbor(state.outlines, index, 1)
+		_, canUp := markdownview.SiblingSectionNeighbor(state.outlines, index, -1)
+		_, canDown := markdownview.SiblingSectionNeighbor(state.outlines, index, 1)
 		type reorderAction struct {
 			id      gfx.ID
 			delta   int
@@ -515,7 +378,7 @@ func (state *model) paintOutlineRow(canvas *gfx.Canvas, palette colors, row ui.R
 		}
 		var actions []reorderAction
 		if actionsWidth >= 50 {
-			headings := panel.headings()
+			headings := panel.Headings()
 			canPromote := markdownedit.CanShiftOutlineSubtree(headings, index, -1)
 			canDemote := markdownedit.CanShiftOutlineSubtree(headings, index, 1)
 			actions = []reorderAction{
@@ -561,63 +424,4 @@ func (state *model) paintOutlineRow(canvas *gfx.Canvas, palette colors, row ui.R
 			}
 		}
 	}
-}
-
-// applyTypingShift keeps an indexed outline valid across one single-line edit
-// that cannot change heading structure. Anything else falls back to a full
-// reindex on the next paint, which also re-anchors duplicate heading slugs.
-func (panel *outlinePanel) applyTypingShift(before, after string, start, end int, editedHeading bool) bool {
-	if editedHeading || panel.source != before || start < 0 || end < start || end > len(before) {
-		return false
-	}
-	insertedLen := len(after) - (len(before) - (end - start))
-	if insertedLen < 0 || start+insertedLen > len(after) {
-		return false
-	}
-	inserted, removed := after[start:start+insertedLen], before[start:end]
-	lineDelta := strings.Count(inserted, "\n") - strings.Count(removed, "\n")
-	if lineDelta != 0 {
-		return false
-	}
-	// Block markers and table pipes can change how this line parses, which may
-	// add, remove or retitle headings. Those edits reindex on the next paint.
-	if strings.ContainsAny(inserted+removed, "|") {
-		return false
-	}
-	if start == strings.LastIndexByte(before[:start], '\n')+1 && inserted != "" {
-		switch first := inserted[0]; {
-		case first >= '0' && first <= '9':
-			return false
-		case strings.IndexByte("#>-*+=`~$:<![", first) >= 0:
-			return false
-		}
-	}
-	return panel.shiftAfterNonHeadingEdit(after, end, len(after)-len(before), 0, utf8.RuneCountInString(inserted)-utf8.RuneCountInString(removed))
-}
-
-func (panel *outlinePanel) shiftAfterNonHeadingEdit(nextSource string, editEndByte, byteDelta, lineDelta, runeDelta int) bool {
-	if panel.source == "" || len(panel.headingEnds) != len(panel.entries) || editEndByte < 0 || editEndByte > len(panel.source) {
-		return false
-	}
-	if len(nextSource) != len(panel.source)+byteDelta {
-		return false
-	}
-	for i := range panel.entries {
-		start, end := panel.entries[i].start, panel.headingEnds[i]
-		if start < editEndByte && editEndByte < end {
-			return false
-		}
-	}
-	for i := range panel.entries {
-		if panel.entries[i].start >= editEndByte {
-			panel.entries[i].start += byteDelta
-			panel.entries[i].Rune += runeDelta
-			panel.headingEnds[i] += byteDelta
-		}
-	}
-	panel.source = nextSource
-	panel.rev++
-	panel.cachedHeadingValid = false
-	panel.indexDirty = true
-	return true
 }

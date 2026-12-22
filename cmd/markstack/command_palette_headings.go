@@ -7,6 +7,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 
 	"markstack/internal/icons"
+	"markstack/internal/markdownview"
 	"markstack/internal/workspace"
 )
 
@@ -53,12 +54,12 @@ func (state *model) paletteHeadingEntries() []paletteEntry {
 	}
 	source := cur.Text()
 	if len(state.outlines) == 0 && cur.Kind == workspace.MarkdownKind {
-		state.outlines = outlineOf(source)
+		state.outlines = markdownview.OutlineOf(source)
 	}
 	entries := make([]paletteEntry, 0, len(state.outlines))
 	for index, entry := range state.outlines {
 		idx := index
-		offset := max(0, min(entry.start, len(source)))
+		offset := max(0, min(entry.Start, len(source)))
 		lineNo := strings.Count(source[:offset], "\n") + 1
 		entries = append(entries, paletteEntry{
 			zh:       entry.Title,

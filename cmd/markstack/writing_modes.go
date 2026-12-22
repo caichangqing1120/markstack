@@ -57,13 +57,8 @@ func (state *model) setSourceWritingScroll(position float32) {
 func (state *model) sourceFocusLines(offset int) (int, int) {
 	current := state.session.Current()
 	state.outlinePanel.index(current.ID, current.CommittedText())
-	blocks := state.outlinePanel.parsed.Blocks
-	index := sort.Search(len(blocks), func(index int) bool { return blocks[index].End >= offset })
-	if index < len(blocks) && blocks[index].Start <= offset {
-		return state.stats.LineAt(blocks[index].Start), state.stats.LineAt(blocks[index].End)
-	}
-	line := state.stats.LineAt(offset)
-	return line, line
+	start, end := state.outlinePanel.FocusRange(offset)
+	return state.stats.LineAt(start), state.stats.LineAt(end)
 }
 
 func dimmed(color, background ui.Color) ui.Color {

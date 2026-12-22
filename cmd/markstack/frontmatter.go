@@ -14,8 +14,6 @@ import (
 	"markstack/internal/session"
 )
 
-const metadataCardInfo = "markstack:frontmatter"
-
 func (state *model) hasCardDraft() bool {
 	return state.hasCardDraftFor(state.session.Current())
 }

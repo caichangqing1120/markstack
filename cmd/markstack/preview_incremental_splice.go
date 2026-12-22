@@ -6,6 +6,7 @@ import (
 	"github.com/vivaui/viva/markdown"
 
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 )
 
 func snapshotBlockAt(snapshot *markdownedit.Snapshot, start, end int) (int, markdownedit.Block, bool) {
@@ -27,11 +28,11 @@ type spanFormulaSlot struct {
 
 // captureSpanFormulas records each formula binding by its structural position
 // so the map can be rebound after the document is rebuilt.
-func captureSpanFormulas(doc *markdown.Document, formulas map[*markdown.Span][]inlineFormula) map[spanFormulaSlot][]inlineFormula {
+func captureSpanFormulas(doc *markdown.Document, formulas map[*markdown.Span][]markdownview.InlineFormula) map[spanFormulaSlot][]markdownview.InlineFormula {
 	if doc == nil || len(formulas) == 0 {
 		return nil
 	}
-	slots := make(map[spanFormulaSlot][]inlineFormula)
+	slots := make(map[spanFormulaSlot][]markdownview.InlineFormula)
 	for i := range doc.Blocks {
 		b := &doc.Blocks[i]
 		if b.Kind == markdown.Table {
@@ -59,7 +60,7 @@ func captureSpanFormulas(doc *markdown.Document, formulas map[*markdown.Span][]i
 // rebuildDocumentBlockSpans replaces one block's inline spans through the
 // public markdown.Document Builder API. Unedited blocks keep their block
 // pointers and metadata; formula bindings are rebound by (block, cell, span).
-func rebuildDocumentBlockSpans(doc *markdown.Document, index int, replacement []markdown.Span, formulas map[*markdown.Span][]inlineFormula, localFormulas map[*markdown.Span][]inlineFormula) bool {
+func rebuildDocumentBlockSpans(doc *markdown.Document, index int, replacement []markdown.Span, formulas map[*markdown.Span][]markdownview.InlineFormula, localFormulas map[*markdown.Span][]markdownview.InlineFormula) bool {
 	if doc == nil || index < 0 || index >= len(doc.Blocks) {
 		return false
 	}
@@ -148,7 +149,7 @@ func rebuildDocumentBlockSpans(doc *markdown.Document, index int, replacement []
 		}
 		spans := doc.Spans(b)
 		for si := range spans {
-			var f []inlineFormula
+			var f []markdownview.InlineFormula
 			if i == index && si < len(replacement) {
 				f = localFormulas[&replacement[si]]
 			} else {

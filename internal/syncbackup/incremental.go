@@ -303,7 +303,7 @@ func pullFromObjectTransport(ctx context.Context, passphrase string, tr objectTr
 		if decErr != nil {
 			return nil, RemoteTreeMeta{}, decErr
 		}
-		if sha256Hex(plain) != entry.SHA256 {
+		if ContentHash(plain) != entry.SHA256 {
 			return nil, RemoteTreeMeta{}, ErrInvalidArchive
 		}
 		files[entry.Path] = plain
@@ -329,7 +329,7 @@ func syncViaObjectTransport(
 ) (MergeResult, error) {
 	localByHash := make(map[string][]byte, len(localFiles))
 	for _, data := range localFiles {
-		localByHash[sha256Hex(data)] = data
+		localByHash[ContentHash(data)] = data
 	}
 
 	var remoteHashes map[string]bool
@@ -368,7 +368,7 @@ func syncViaObjectTransport(
 			if cErr != nil {
 				return MergeResult{}, cErr
 			}
-			if sha256Hex(plain) != entry.SHA256 {
+			if ContentHash(plain) != entry.SHA256 {
 				return MergeResult{}, ErrInvalidArchive
 			}
 			remoteFiles[entry.Path] = plain
@@ -426,7 +426,7 @@ func pushManifestAndMissingChunks(
 	entries := make([]ManifestEntry, 0, len(names))
 	for _, name := range names {
 		data := merged.MergedRemote[name]
-		sum := sha256Hex(data)
+		sum := ContentHash(data)
 		entries = append(entries, ManifestEntry{Path: name, SHA256: sum, Size: len(data)})
 		if (remoteHashes == nil || !remoteHashes[sum]) && !uploadedChunk[sum] {
 			enc, err := encryptFramedBlob(chunkMagic, passphrase, data)

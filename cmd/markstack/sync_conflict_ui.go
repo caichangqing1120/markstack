@@ -2,9 +2,6 @@ package main
 
 import (
 	"bytes"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -45,72 +42,11 @@ type syncConflictModal struct {
 	cachedDiff historydiff.DiffResult
 }
 
-func sha256HexLocal(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
-}
-
-func sameSyncDocumentLocation(a, b string) bool {
-	return session.SameDocumentLocation(a, b)
-}
-
 func syncConflictText(raw []byte) string {
 	if decoded, err := workspace.DecodeText(raw); err == nil {
 		return decoded.Text
 	}
 	return strings.ToValidUTF8(string(raw), "\uFFFD")
-}
-
-func writeAtomicSyncConflictFile(root *os.Root, relDest string, data []byte) error {
-	perm := os.FileMode(0o640)
-	if info, err := root.Lstat(relDest); err == nil {
-		if !info.Mode().IsRegular() {
-			return workspace.ErrOutsideWorkspace
-		}
-		if p := info.Mode().Perm(); p != 0 {
-			perm = p
-		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	var rnd [8]byte
-	if _, err := rand.Read(rnd[:]); err != nil {
-		return err
-	}
-	tmpName := ".markstack-sync-" + hex.EncodeToString(rnd[:])
-	tmpRel := tmpName
-	if dir := filepath.Dir(relDest); dir != "." {
-		tmpRel = filepath.Join(dir, tmpName)
-	}
-	tmp, err := root.OpenFile(tmpRel, os.O_RDWR|os.O_CREATE|os.O_EXCL, perm)
-	if err != nil {
-		return err
-	}
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = root.Remove(tmpRel)
-		}
-	}()
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := root.Chmod(tmpRel, perm); err != nil {
-		return err
-	}
-	if err := root.Rename(tmpRel, relDest); err != nil {
-		return err
-	}
-	cleanup = false
-	return nil
 }
 
 func (state *syncState) appendSyncConflicts(incoming []syncbackup.ConflictRecord) {
@@ -218,7 +154,7 @@ func (c syncCoordinator) resolveConflict(index int, mode string) {
 			}
 			openTabIdx := -1
 			for tabIdx, tab := range state.session.Tabs {
-				if tab != nil && tab.Path != "" && sameSyncDocumentLocation(tab.Path, fullDest) {
+				if tab != nil && tab.Path != "" && session.SameDocumentLocation(tab.Path, fullDest) {
 					openTabIdx = tabIdx
 					break
 				}
@@ -238,7 +174,7 @@ func (c syncCoordinator) resolveConflict(index int, mode string) {
 						applyErr = state.session.Save(openTabIdx, "")
 					}
 				} else {
-					applyErr = writeAtomicSyncConflictFile(root, wsClean, conflict.RemoteBytes)
+					applyErr = syncbackup.WriteAtomic(root, wsClean, conflict.RemoteBytes)
 					if applyErr == nil {
 						applyErr = state.session.ReloadSynced(tab, workspace.ReadDiskRevision(fullDest), true)
 					}
@@ -259,7 +195,7 @@ func (c syncCoordinator) resolveConflict(index int, mode string) {
 						return
 					}
 				}
-				if wErr := writeAtomicSyncConflictFile(root, wsClean, conflict.RemoteBytes); wErr != nil {
+				if wErr := syncbackup.WriteAtomic(root, wsClean, conflict.RemoteBytes); wErr != nil {
 					_ = root.Close()
 					failResolve(wErr.Error())
 					return
@@ -283,9 +219,9 @@ func (c syncCoordinator) resolveConflict(index int, mode string) {
 				opened.state.invalidator.Invalidate()
 			}
 			if diskBytes, readErr := root.ReadFile(wsClean); readErr == nil {
-				state.sync.syncStateData.Baseline[conflict.ArchivePath] = sha256HexLocal(diskBytes)
+				state.sync.syncStateData.Baseline[conflict.ArchivePath] = syncbackup.ContentHash(diskBytes)
 			} else {
-				state.sync.syncStateData.Baseline[conflict.ArchivePath] = sha256HexLocal(conflict.RemoteBytes)
+				state.sync.syncStateData.Baseline[conflict.ArchivePath] = syncbackup.ContentHash(conflict.RemoteBytes)
 			}
 			if filepath.IsLocal(cfClean) {
 				_ = root.Remove(cfClean)

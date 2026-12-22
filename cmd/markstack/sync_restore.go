@@ -315,7 +315,7 @@ func (c syncCoordinator) drainSync() {
 					delete(m.ToWriteLocal, syncPreferencesPath)
 				}
 				if result.data.key != "" {
-					if err := verifySyncInputs(state.session.Root, result.data.local, m.ToWriteLocal, m.ToDeleteRel); err != nil {
+					if err := syncbackup.VerifyInputs(state.session.Root, result.data.local, m.ToWriteLocal, m.ToDeleteRel); err != nil {
 						state.sync.setSyncFeedback(err.Error(), feedbackError)
 						return
 					}
@@ -359,7 +359,7 @@ func (c syncCoordinator) drainSync() {
 					delete(result.data.restored, syncPreferencesPath)
 				}
 				if result.data.key != "" {
-					if err := verifySyncInputs(state.session.Root, result.data.local, result.data.restored, nil); err != nil {
+					if err := syncbackup.VerifyInputs(state.session.Root, result.data.local, result.data.restored, nil); err != nil {
 						state.sync.setSyncFeedback(err.Error(), feedbackError)
 						return
 					}
@@ -370,7 +370,7 @@ func (c syncCoordinator) drainSync() {
 				}
 				newBase := make(map[string]string, len(result.data.restored))
 				for k, v := range result.data.restored {
-					newBase[k] = sha256HexLocal(v)
+					newBase[k] = syncbackup.ContentHash(v)
 				}
 				for name, hash := range state.sync.syncStateData.Baseline {
 					if !scopedSyncConfig(state).IncludesPath(name) {

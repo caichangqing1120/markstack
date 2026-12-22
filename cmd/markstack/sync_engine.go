@@ -5,10 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"markstack/internal/aiclient"
@@ -18,7 +16,6 @@ import (
 	"markstack/internal/secrets"
 	"markstack/internal/session"
 	"markstack/internal/syncbackup"
-	"markstack/internal/workspace"
 )
 
 const defaultAutoSyncDelay = 15 * time.Second
@@ -225,57 +222,7 @@ func (c syncCoordinator) collectRawBackupFiles(cfg syncbackup.Config) (map[strin
 			files["config/imagehost.json"] = raw
 		}
 	}
-	if cfg.SyncWorkspace && state.session.Root != "" {
-		incomplete, err := workspace.ScanReferenceFiles(context.Background(), state.session.Root, false, func(file workspace.ReferenceFile) error {
-			files["workspace/"+file.Relative] = file.Source
-			return nil
-		})
-		if err != nil {
-			return nil, err
-		}
-		if incomplete {
-			return nil, errors.New("workspace scan is incomplete; synchronization was not started")
-		}
-	}
-	if cfg.SyncMediaAndRich && state.session.Root != "" {
-		extra, err := syncbackup.CollectWorkspaceRichAndMedia(state.session.Root, syncbackup.MaxSyncAssetFileBytes, syncbackup.MaxSyncAssetsTotalBytes)
-		if err != nil {
-			return nil, err
-		}
-		for name, data := range extra {
-			if _, exists := files[name]; !exists {
-				files[name] = data
-			}
-		}
-	}
-	for name := range state.sync.syncStateData.Baseline {
-		if !cfg.IncludesPath(name) {
-			continue
-		}
-		if _, collected := files[name]; collected {
-			continue
-		}
-		rel, isWorkspace := strings.CutPrefix(name, "workspace/")
-		if !isWorkspace {
-			return nil, fmt.Errorf("sync input unavailable: %s", name)
-		}
-		if state.session.Root == "" {
-			continue
-		}
-		root, err := os.OpenRoot(state.session.Root)
-		if err != nil {
-			return nil, err
-		}
-		_, err = root.Lstat(filepath.FromSlash(rel))
-		_ = root.Close()
-		if err == nil {
-			return nil, fmt.Errorf("sync input was skipped: %s", name)
-		}
-		if !errors.Is(err, os.ErrNotExist) {
-			return nil, err
-		}
-	}
-	return files, nil
+	return syncbackup.CollectInputs(context.Background(), state.session.Root, cfg, files, state.sync.syncStateData.Baseline)
 }
 
 const syncPreferencesPath = "preferences/settings.json"
@@ -348,7 +295,7 @@ func (c syncCoordinator) applyRestoredFiles(files map[string][]byte) error {
 // reloaded them, then the preferences, image host and AI settings.
 func (c syncCoordinator) applyRemoteChanges(files map[string][]byte, deletions []string) error {
 	state := c.state
-	if err := c.checkWorkspaceRestore(files); err != nil {
+	if _, err := c.workspaceRestorePaths(files); err != nil {
 		return err
 	}
 	var prefs *session.Preferences

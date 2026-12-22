@@ -120,7 +120,7 @@ func TestAuthorizedImageSyncKeepsOriginalDiskBaseline(t *testing.T) {
 	if !bytes.Equal(before["workspace/note.md"], raw) {
 		t.Fatal("sync baseline was rewritten")
 	}
-	if err := verifySyncInputs(state.session.Root, before, map[string][]byte{"workspace/note.md": []byte("remote\n")}, nil); err != nil {
+	if err := syncbackup.VerifyInputs(state.session.Root, before, map[string][]byte{"workspace/note.md": []byte("remote\n")}, nil); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -221,6 +221,7 @@ func TestH37SupplementaryPlaneOutlinesCompoundPathAndActualText(t *testing.T) {
 }
 
 func TestH38UnmappedCharactersCodepointLabelsAndLastResortExclusion(t *testing.T) {
+	t.Setenv("MARKSTACK_PDF_SUPPLEMENTARY_FONT", "none")
 	font := testFont(t)
 
 	// 1. Unassigned code point U+1E2FF and emoji 🚀 (without FallbackEmoji) must still fail.

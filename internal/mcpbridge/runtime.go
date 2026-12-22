@@ -17,6 +17,8 @@ import (
 )
 
 // Runtime holds the local MCP server and external MCP client runtime state.
+var ErrNilMCPHandler = errors.New("MCP handler is required")
+
 type Runtime struct {
 	ClientManager *mcpclient.Manager
 	Server        *mcpserver.Server
@@ -40,6 +42,9 @@ func SameConfigPath(first, second string) bool {
 
 // StartServer starts the local server when none is running.
 func (r *Runtime) StartServer(port int, runtimePath string, handler mcpserver.Handler, configPath string) error {
+	if handler == nil {
+		return ErrNilMCPHandler
+	}
 	if r.Server != nil {
 		return mcpserver.ErrServerAlreadyRunning
 	}
@@ -56,6 +61,9 @@ func (r *Runtime) StartServer(port int, runtimePath string, handler mcpserver.Ha
 // StartPreferred starts at preferredPort, falling back to an available port
 // and reporting switched when the port changed.
 func (r *Runtime) StartPreferred(preferredPort int, runtimePath string, handler mcpserver.Handler, configPath string) (actual int, switched bool, err error) {
+	if handler == nil {
+		return 0, false, ErrNilMCPHandler
+	}
 	if configPath != "" && SameConfigPath(configPath, runtimePath) {
 		return 0, false, errors.New("MCP runtime path must be separate from the AI configuration")
 	}

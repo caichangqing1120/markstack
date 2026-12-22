@@ -1,26 +1,10 @@
-package main
+package markdownview
 
 import (
 	"slices"
 
 	"github.com/vivaui/viva/markdown"
-
-	"markstack/internal/markdownedit"
-	"markstack/internal/markdownview"
 )
-
-func snapshotBlockAt(snapshot *markdownedit.Snapshot, start, end int) (int, markdownedit.Block, bool) {
-	if snapshot == nil {
-		return -1, markdownedit.Block{}, false
-	}
-	for i := range snapshot.Blocks {
-		b := snapshot.Blocks[i]
-		if b.Start <= start && b.End >= end {
-			return i, b, true
-		}
-	}
-	return -1, markdownedit.Block{}, false
-}
 
 type spanFormulaSlot struct {
 	block, cell, span int
@@ -28,11 +12,11 @@ type spanFormulaSlot struct {
 
 // captureSpanFormulas records each formula binding by its structural position
 // so the map can be rebound after the document is rebuilt.
-func captureSpanFormulas(doc *markdown.Document, formulas map[*markdown.Span][]markdownview.InlineFormula) map[spanFormulaSlot][]markdownview.InlineFormula {
+func captureSpanFormulas(doc *markdown.Document, formulas map[*markdown.Span][]InlineFormula) map[spanFormulaSlot][]InlineFormula {
 	if doc == nil || len(formulas) == 0 {
 		return nil
 	}
-	slots := make(map[spanFormulaSlot][]markdownview.InlineFormula)
+	slots := make(map[spanFormulaSlot][]InlineFormula)
 	for i := range doc.Blocks {
 		b := &doc.Blocks[i]
 		if b.Kind == markdown.Table {
@@ -57,10 +41,10 @@ func captureSpanFormulas(doc *markdown.Document, formulas map[*markdown.Span][]m
 	return slots
 }
 
-// rebuildDocumentBlockSpans replaces one block's inline spans through the
+// RebuildBlockSpans replaces one block's inline spans through the
 // public markdown.Document Builder API. Unedited blocks keep their block
 // pointers and metadata; formula bindings are rebound by (block, cell, span).
-func rebuildDocumentBlockSpans(doc *markdown.Document, index int, replacement []markdown.Span, formulas map[*markdown.Span][]markdownview.InlineFormula, localFormulas map[*markdown.Span][]markdownview.InlineFormula) bool {
+func RebuildBlockSpans(doc *markdown.Document, index int, replacement []markdown.Span, formulas map[*markdown.Span][]InlineFormula, localFormulas map[*markdown.Span][]InlineFormula) bool {
 	if doc == nil || index < 0 || index >= len(doc.Blocks) {
 		return false
 	}
@@ -149,7 +133,7 @@ func rebuildDocumentBlockSpans(doc *markdown.Document, index int, replacement []
 		}
 		spans := doc.Spans(b)
 		for si := range spans {
-			var f []markdownview.InlineFormula
+			var f []InlineFormula
 			if i == index && si < len(replacement) {
 				f = localFormulas[&replacement[si]]
 			} else {

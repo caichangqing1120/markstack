@@ -127,7 +127,7 @@ func TestH78RenderedStyledParagraphIncrementalSplice(t *testing.T) {
 		if last != nil && &s.parsed.Blocks[1] != last {
 			t.Fatalf("edited block pointer changed after %q", part)
 		}
-		if plain := renderedPlain(&s.parsed, 1); strings.Contains(plain, "**") ||
+		if plain := markdownview.Plain(&s.parsed, 1); strings.Contains(plain, "**") ||
 			strings.Count(plain, "开头") != 1 || strings.Count(plain, "结尾") != 1 ||
 			!strings.HasSuffix(plain, "结尾"+typed) {
 			t.Fatalf("styled spans corrupted after %q: %q", part, plain)

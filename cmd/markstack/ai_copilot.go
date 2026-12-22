@@ -18,6 +18,7 @@ import (
 	"markstack/internal/aicontext"
 	"markstack/internal/editproposal"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 	"markstack/internal/mcpbridge"
 	"markstack/internal/mcpclient"
 	"markstack/internal/workspace"
@@ -375,7 +376,7 @@ func (ctrl aiController) aiReadingRange(value string) (start, end int, selected 
 	if !ctrl.state.reading.Selection.Empty() && readingSelectionValid(&ctrl.state.reading, ctrl.state.mode, ctrl.state.session.Current()) {
 		selection := readingHighlight(&ctrl.state.reading)
 		blocks := ctrl.state.preview.sourceBlocks
-		from, to, prefix, suffix, ok := renderedSelectionSourceRange([]byte(value), blocks, renderedMapping(&ctrl.state.parsed, blocks), selection.first, selection.last, selection.firstOffset, selection.lastOffset)
+		from, to, prefix, suffix, ok := renderedSelectionSourceRange([]byte(value), blocks, markdownview.Mapping(&ctrl.state.parsed, blocks), selection.first, selection.last, selection.firstOffset, selection.lastOffset)
 		if ok && from < to && prefix == "" && suffix == "" && editproposal.ValidateRange(value, from, to) == nil {
 			return from, to, true
 		}
@@ -490,7 +491,7 @@ func (ctrl aiController) aiContextRange(menu renderedContextMenu) (start, end in
 
 func aiCodeBlockBounds(source string, block markdownedit.Block) (int, int) {
 	if block.Kind == markdownedit.FencedCode && !block.Code.Math && block.Code.Start > 0 {
-		return markdownedit.FormatLineStart(source, block.Code.Start-1), formatLineEnd(source, block.Code.End)
+		return markdownedit.FormatLineStart(source, block.Code.Start-1), markdownedit.FormatLineEnd(source, block.Code.End)
 	}
 	return block.Start, block.End
 }

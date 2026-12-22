@@ -29,7 +29,7 @@ func TestPlainPasteLiteralCodecDoesNotCreateAnyInlineOrHTMLObject(t *testing.T) 
 		}
 		var document markdown.Document
 		markdownview.Parse(&document, encoded+"\n", true)
-		if len(projection.Technical) > 0 || len(document.Blocks) != 1 || renderedPlain(&document, 0) != value {
+		if len(projection.Technical) > 0 || len(document.Blocks) != 1 || markdownview.Plain(&document, 0) != value {
 			t.Errorf("plain value=%q became syntax: encoded=%q technical=%+v", value, encoded, projection.Technical)
 		}
 	}

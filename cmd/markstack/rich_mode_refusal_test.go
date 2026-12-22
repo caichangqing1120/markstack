@@ -12,6 +12,7 @@ import (
 	"github.com/vivaui/viva/text"
 
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 )
 
 func TestRenderedStructuralLeadingSpacesKeepFormatAndSave(test *testing.T) {
@@ -62,7 +63,7 @@ func TestRenderedStructuralLeadingSpacesKeepFormatAndSave(test *testing.T) {
 			clickID(test, reopenedDriver, renderedModeID)
 			clickID(test, reopenedDriver, renderedRows.At(0))
 			if reopened.mode != renderedMode || !reopened.rich.active || reopened.rich.block.Kind != scenario.kind || !strings.HasPrefix(reopened.rich.input.String(), strings.Repeat("\u00a0", 4)) {
-				test.Fatalf("reopen lost block formatting: mode=%v active=%v plain=%q", reopened.mode, reopened.rich.active, renderedPlain(&reopened.parsed, 0))
+				test.Fatalf("reopen lost block formatting: mode=%v active=%v plain=%q", reopened.mode, reopened.rich.active, markdownview.Plain(&reopened.parsed, 0))
 			}
 		})
 	}
@@ -93,7 +94,7 @@ func TestRenderedStyledHeadingLeadingSpaceKeepsStyle(test *testing.T) {
 	clickID(test, reopenedDriver, renderedModeID)
 	clickID(test, reopenedDriver, renderedRows.At(0))
 	if reopened.mode != renderedMode || !reopened.rich.active || reopened.rich.block.Kind != markdownedit.Heading || reopened.rich.input.String() != "\u00a0\u00a0本周任务" {
-		test.Fatalf("reopened styled heading lost layout or editability: mode=%v active=%v visible=%q", reopened.mode, reopened.rich.active, renderedPlain(&reopened.parsed, 0))
+		test.Fatalf("reopened styled heading lost layout or editability: mode=%v active=%v visible=%q", reopened.mode, reopened.rich.active, markdownview.Plain(&reopened.parsed, 0))
 	}
 	reopened.rich.input.MoveTo(2, false)
 	for _, text := range []string{"# \u00a0**本周任务**\r\n\r\n正文\r\n", "# **本周任务**\r\n\r\n正文\r\n"} {
@@ -398,9 +399,9 @@ func TestRenderedReverseTailSpaceSelectionCannotEditHiddenAnchor(test *testing.T
 				}
 				state.selection.placeExtent = true
 				state.selection.firstOffset = 0
-				state.selection.lastOffset = len(renderedPlain(&state.parsed, 1))
+				state.selection.lastOffset = len(markdownview.Plain(&state.parsed, 1))
 				blocks := markdownedit.Parse([]byte(body))
-				state.selection.refresh(&state.parsed, blocks, renderedMapping(&state.parsed, blocks))
+				state.selection.refresh(&state.parsed, blocks, markdownview.Mapping(&state.parsed, blocks))
 				if state.selection.editable || state.renderedSelectionEditSafe(state.selection, "") {
 					test.Fatal("pointer extent re-enabled a hidden anchor")
 				}
@@ -439,7 +440,7 @@ func TestRenderedStyledTailSpacesKeepIMEProjectionAndCancellation(test *testing.
 		test.Helper()
 		state.parseEditableMarkdown(current.Text())
 		state.projectRenderedComposition()
-		if got := renderedPlain(&state.parsed, 0); got != "Task  中" {
+		if got := markdownview.Plain(&state.parsed, 0); got != "Task  中" {
 			test.Fatalf("tail-space IME preedit was not projected: %q, input=%q", got, state.rich.input.String())
 		}
 		if !state.activeMixedSpan() {

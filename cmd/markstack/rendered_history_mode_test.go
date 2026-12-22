@@ -6,6 +6,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/markdown"
+
+	"markstack/internal/markdownview"
 )
 
 func TestRenderedSpecialHistoryUnsupportedTargetKeepsRenderedMode(test *testing.T) {
@@ -29,7 +31,7 @@ func TestRenderedSpecialHistoryUnsupportedTargetKeepsRenderedMode(test *testing.
 			}
 			expectRenderedCollisionSave(test, state, driver, filename, original)
 			for index, block := range state.parsed.Blocks {
-				if block.Kind == markdown.Heading && renderedPlain(&state.parsed, index) == "Target" {
+				if block.Kind == markdown.Heading && markdownview.Plain(&state.parsed, index) == "Target" {
 					clickID(test, driver, renderedRows.At(index))
 					if state.mode != renderedMode || !state.rich.active {
 						test.Fatal("undo left the rendered document unusable")

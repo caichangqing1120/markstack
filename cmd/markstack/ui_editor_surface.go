@@ -315,7 +315,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 			markdownview.ProjectLinks(&state.localLinks, &state.parsed)
 			perfTracePhase("localLinks", tLinks, "")
 			state.preview.sourceBlocks = sourceBlocks
-			normalizeRenderedTasks(&state.parsed, sourceBlocks)
+			markdownview.NormalizeTasks(&state.parsed, sourceBlocks)
 			state.projectRenderedComposition()
 			images := state.markdownPreviewImagesForSource(current, source)
 			state.preview.night = state.dark
@@ -328,14 +328,14 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 			state.cards.pruneCodeGroupTabs(current.ID, &state.parsed, state.session.Tabs)
 			perfTracePhase("previewLayout", tLayout, "")
 			if state.mode == renderedMode || state.preview.sourceSnapshot != nil {
-				state.preview.mapping = renderedMapping(&state.parsed, sourceBlocks)
+				state.preview.mapping = markdownview.Mapping(&state.parsed, sourceBlocks)
 			}
 			state.preview.taskMarkers = state.preview.taskMarkers[:0]
-			renderedTasks(&state.parsed, sourceBlocks, func(index int, block markdownedit.Block) {
+			markdownview.VisitTasks(&state.parsed, sourceBlocks, func(index int, block markdownedit.Block) {
 				if index < len(state.preview.blocks) && state.preview.blocks[index].folded {
 					return
 				}
-				state.preview.taskMarkers = append(state.preview.taskMarkers, previewTaskMarker{index: index, checked: block.Checked, label: state.local("任务 ", "Task ") + renderedPlain(&state.parsed, index)})
+				state.preview.taskMarkers = append(state.preview.taskMarkers, previewTaskMarker{index: index, checked: block.Checked, label: state.local("任务 ", "Task ") + markdownview.Plain(&state.parsed, index)})
 			})
 			if cacheable {
 				state.preview.layoutKey = key
@@ -420,7 +420,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		textHeight = float32(max(1, len(state.rich.wrapCache.rows))) * bodyLineHeight
 		virtualIndex, virtualDepth = state.rich.index, state.rich.virtualParagraphDepth()
 	} else if state.mode == renderedMode && state.selection.active && state.selection.anchorVirtual != nil && state.selection.documentID == current.ID && state.selection.source == current.Text() {
-		virtualIndex, virtualDepth = state.selection.anchorIndex, state.selection.anchorVirtual.depth
+		virtualIndex, virtualDepth = state.selection.anchorIndex, state.selection.anchorVirtual.Depth
 	}
 	if virtualIndex >= 0 && virtualIndex <= len(state.preview.blocks) {
 		state.preview.layoutKey = previewLayoutKey{}
@@ -461,7 +461,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 			if state.preview.readingVisibleLength(index) == 0 || top+block.height < bounds.Y {
 				continue
 			}
-			label := renderedPlain(&state.parsed, index)
+			label := markdownview.Plain(&state.parsed, index)
 			if block.card.label != "" {
 				label = block.card.readingText()
 			} else if block.kind == markdown.Table {

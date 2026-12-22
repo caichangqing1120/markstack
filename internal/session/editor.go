@@ -3,16 +3,14 @@ package session
 import (
 	"errors"
 
+	"markstack/internal/editing"
 	"markstack/internal/grapheme"
 )
 
 // Range is a half-open rune range in the editor buffer. It is an unnamed
 // struct so a text.Range value converts to and from it at call sites without
 // importing a GUI text implementation.
-type Range = struct {
-	Start int
-	End   int
-}
+type Range = editing.RuneRange
 
 // Edit is one recorded primitive replacement in the editor's edit journal.
 type Edit = struct {

@@ -51,7 +51,7 @@ func TestPastedURLWithChinesePunctuationKeepsTrailingText(t *testing.T) {
 
 func TestPastedWebAddressRejectsProseAndControls(t *testing.T) {
 	for _, address := range []string{"https://example.com\nhttps://example.org", "https://example.com/ 说明", "https://example.com/\u3000说明", "https://example.com/\t", "https://example.com/\n", "https://example.com/\x00", "https://[not-ipv6]/docs"} {
-		if got := pastedWebAddress(address); got != "" {
+		if got := markdownedit.PastedWebAddress(address); got != "" {
 			t.Errorf("accepted %q as %q", address, got)
 		}
 	}

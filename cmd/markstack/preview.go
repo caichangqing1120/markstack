@@ -424,7 +424,7 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 			}
 		}
 
-		isCard := markdownCard(block)
+		isCard := markdownview.IsCard(block)
 		// The layout pass already visits every block. Include lazy candidates
 		// and nested cards so subsequent paints only walk possible viewports.
 		if view.technicalInteractive && (isCard || technicalBlock(block, view.displayMath[index])) {

@@ -14,6 +14,7 @@ import (
 	"markstack/internal/icons"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
+	"markstack/internal/markdownview"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -178,7 +179,7 @@ func insertBlockFromGutterPlus(state *model, blockIdx int) {
 	if blk.Start < 0 || blk.End < blk.Start || blk.End > len(src) {
 		return
 	}
-	end := formatLineEnd(src, blk.End)
+	end := markdownedit.FormatLineEnd(src, blk.End)
 	state.deactivateRenderedView(cur)
 	ctx := state.formatContext()
 	ctx.document = cur
@@ -448,7 +449,7 @@ func (state *model) onGutterPointer(event gfx.PointerEvent) (gfx.EventResult, bo
 			state.gutter.dragFromByte = from
 			state.gutter.dragSnapshot = snapshot
 			state.gutter.dragSource = current.Text()
-			state.gutter.dragLabel = renderedPlain(&state.parsed, idx)
+			state.gutter.dragLabel = markdownview.Plain(&state.parsed, idx)
 			return gfx.EventResult{}, false
 		}
 	case gfx.PointerMove:

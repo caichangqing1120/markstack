@@ -107,7 +107,7 @@ func (state *model) refreshMarkerView(canvas *gfx.Canvas) {
 		hasInline = hasInline || in.Span.Start >= rich.block.Start && in.Span.End <= rich.block.End
 	}
 	var p *markdownedit.InlineReveal
-	_, _, centered := markdownsyntax.CenterHeadingMarkerRange([]byte(rich.source), markdownedit.FormatLineStart(rich.source, rich.block.Start), formatLineEnd(rich.source, rich.block.Start))
+	_, _, centered := markdownsyntax.CenterHeadingMarkerRange([]byte(rich.source), markdownedit.FormatLineStart(rich.source, rich.block.Start), markdownedit.FormatLineEnd(rich.source, rich.block.Start))
 	// Plain centered headings use the same per-row geometry as the reader.
 	// Explicit prefix reveal is still available through refreshInlineReveal.
 	if centered && !hasInline {
@@ -149,7 +149,7 @@ func inlineMarkerData(state *model) (*markdownedit.Locator, int, []markdownedit.
 	if localStart == 0 && strings.HasPrefix(rich.source, "\ufeff") {
 		localStart = 3
 	}
-	localEnd := min(len(rich.source), formatLineEnd(rich.source, rich.block.End)+2)
+	localEnd := min(len(rich.source), markdownedit.FormatLineEnd(rich.source, rich.block.End)+2)
 	if !strings.Contains(rich.source[localStart:localEnd], "][") && !strings.Contains(rich.source[localStart:localEnd], "]:") {
 		fragment := []byte(rich.source[localStart:localEnd])
 		l = markdownedit.NewLocator(fragment)

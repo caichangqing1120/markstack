@@ -81,14 +81,6 @@ type htmlTableGrid struct {
 	columns int
 }
 
-func isExtendedMarkdownCardInfo(info string) bool {
-	return strings.HasPrefix(info, markdownview.DetailsCardInfo) ||
-		info == markdownview.HTMLTableCardInfo ||
-		strings.HasPrefix(info, markdownview.AlignedCardInfo) ||
-		strings.HasPrefix(info, markdownview.TranscludeCardInfo) ||
-		info == markdownview.CodeGroupCardInfo
-}
-
 func parseHTMLTableGrid(raw string, canvas *gfx.Canvas, style components.MarkdownStyle, width float32) htmlTableGrid {
 	doc := richedit.Parse([]byte(raw))
 	var grid htmlTableGrid
@@ -254,7 +246,7 @@ func (view *previewView) layoutExtendedCard(canvas *gfx.Canvas, index int, layou
 		body, contentH := card.layoutNestedMarkdown(view, canvas, style, bodyText, width)
 		for i := range card.content.blocks {
 			cb := &card.content.blocks[i]
-			plain := renderedPlain(body, i)
+			plain := markdownview.Plain(body, i)
 			sz := style.Size
 			wt := float32(gfx.WeightRegular)
 			if body.Blocks[i].Kind == markdown.Heading {

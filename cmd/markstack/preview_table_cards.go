@@ -528,7 +528,7 @@ func (state *model) tryApplyLocalPreviewPatch(canvas *gfx.Canvas, current *sessi
 		(nb.Kind == markdownedit.ListItem && rb.Kind == markdown.Item)) {
 		return false
 	}
-	if state.preview.displayMath[ri] || markdownCard(rb) || state.preview.blocks[ri].lazyPending || state.preview.blocks[ri].folded {
+	if state.preview.displayMath[ri] || markdownview.IsCard(rb) || state.preview.blocks[ri].lazyPending || state.preview.blocks[ri].folded {
 		return false
 	}
 	if len(state.preview.folds) > 0 && rb.Kind == markdown.Heading {
@@ -547,7 +547,7 @@ func (state *model) tryApplyLocalPreviewPatch(canvas *gfx.Canvas, current *sessi
 		}
 		localSpans := local.Spans(&local.Blocks[0])
 		if len(localSpans) != len(spans) {
-			if !rebuildDocumentBlockSpans(&state.parsed, ri, localSpans, state.preview.formulas, localFormulas) {
+			if !markdownview.RebuildBlockSpans(&state.parsed, ri, localSpans, state.preview.formulas, localFormulas) {
 				return false
 			}
 			rb = &state.parsed.Blocks[ri]

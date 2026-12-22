@@ -15,13 +15,15 @@ import (
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
-	"markstack/cmd/markstack/vivaapp"
 
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/buildinfo"
 	"markstack/internal/crashlog"
 	"markstack/internal/diagnostics"
+	"markstack/internal/editorcore"
 	"markstack/internal/icons"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 	"markstack/internal/runtimesvc"
 	"markstack/internal/session"
 	"markstack/internal/spell"
@@ -281,7 +283,7 @@ func paintRenderedSpellUnderlines(state *model, canvas *gfx.Canvas, originX, ori
 			}
 			continue
 		}
-		visible := renderedProseMaskForSpell(&state.parsed, index)
+		visible := markdownview.ProseMaskForSpell(&state.parsed, index)
 		if visible == "" || block.view.TextLen() != len(visible) {
 			continue
 		}
@@ -341,30 +343,6 @@ func paintRenderedSpellUnderlines(state *model, canvas *gfx.Canvas, originX, ori
 	state.aux.ensureRuntime().SetSpellDrawCount(drawn)
 }
 
-// renderedProseMaskForSpell builds a string of identical byte length to renderedPlain
-// while masking inline code spans (markdown.Mono) with spaces so spell check skips inline
-// code while keeping exact 1:1 byte offsets for block.view underline geometry.
-func renderedProseMaskForSpell(doc *markdown.Document, blockIndex int) string {
-	if doc == nil || blockIndex < 0 || blockIndex >= len(doc.Blocks) {
-		return ""
-	}
-	spans := doc.Spans(&doc.Blocks[blockIndex])
-	if len(spans) == 0 {
-		return ""
-	}
-	var b strings.Builder
-	for _, sp := range spans {
-		if sp.Style&markdown.Mono != 0 {
-			for i := 0; i < len(sp.Text); i++ {
-				b.WriteByte(' ')
-			}
-		} else {
-			b.WriteString(sp.Text)
-		}
-	}
-	return b.String()
-}
-
 // buildSourceSpellDecorations returns native CodeEditor underline decorations for
 // misspelled Latin words in source/split mode without blocking the UI thread.
 func buildSourceSpellDecorations(state *model, value string) *components.CodeEditorDecorations {
@@ -379,7 +357,7 @@ func buildSourceSpellDecorations(state *model, value string) *components.CodeEdi
 	baseOffset := 0
 	if len(value) > spellservice.DefaultMaxTextBytesPerEntry {
 		firstLine, lastLine := state.source.VisibleLines()
-		startByte, endByte := lineRangeByteBounds(value, max(0, firstLine-10), lastLine+20)
+		startByte, endByte := editorcore.LineRangeByteBounds(value, max(0, firstLine-10), lastLine+20)
 		if endByte-startByte > spellservice.DefaultMaxTextBytesPerEntry {
 			endByte = startByte + spellservice.DefaultMaxTextBytesPerEntry
 			for endByte > startByte && !utf8.RuneStart(value[endByte]) {
@@ -423,28 +401,6 @@ func buildSourceSpellDecorations(state *model, value string) *components.CodeEdi
 			Style: components.CodeEditorUnderline,
 		}},
 	}
-}
-
-func lineRangeByteBounds(s string, firstLine, lastLine int) (int, int) {
-	line := 0
-	start := 0
-	startSet := firstLine <= 0
-	for i := 0; i < len(s); i++ {
-		if s[i] == '\n' {
-			line++
-			if !startSet && line >= firstLine {
-				start = i + 1
-				startSet = true
-			}
-			if line > lastLine {
-				return start, i
-			}
-		}
-	}
-	if !startSet {
-		return len(s), len(s)
-	}
-	return start, len(s)
 }
 
 func resolveSourceSpellTarget(state *model, source string, byteOffset int) spellContextTarget {

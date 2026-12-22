@@ -33,7 +33,7 @@ func (state *model) projectRenderedComposition() {
 		return
 	}
 	marked, composing := rich.input.Composition()
-	plain := renderedPlain(&state.parsed, rich.index)
+	plain := markdownview.Plain(&state.parsed, rich.index)
 	if !composing || plain != rich.block.Visible && plain != strings.TrimRight(rich.block.Visible, " ") {
 		return
 	}
@@ -79,7 +79,7 @@ func (state *model) projectCrossStyleComposition(from, to int, marked string) {
 	rich := &state.rich
 	var next []byte
 	var err error
-	plain := renderedPlain(&state.parsed, rich.index)
+	plain := markdownview.Plain(&state.parsed, rich.index)
 	if from >= len(plain) && len(plain) < len(rich.block.Visible) && strings.TrimRight(rich.block.Visible, " ") == plain {
 		next, err = markdownedit.Replace([]byte(rich.source), rich.block, rich.input.String())
 	} else {
@@ -90,7 +90,7 @@ func (state *model) projectCrossStyleComposition(from, to int, marked string) {
 	}
 	projected := &state.rich.imeState.preview
 	markdownview.ParseFresh(projected, string(next))
-	if len(projected.Blocks) != len(state.parsed.Blocks) || renderedPlain(projected, rich.index) != rich.input.String() {
+	if len(projected.Blocks) != len(state.parsed.Blocks) || markdownview.Plain(projected, rich.index) != rich.input.String() {
 		return
 	}
 	for index := range projected.Blocks {

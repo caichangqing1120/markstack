@@ -550,7 +550,7 @@ func tableRawRowRange(source string, start, row int) (int, int) {
 		}
 		start += n + 1
 	}
-	end := sourceLineEnd(source, start)
+	end := markdownedit.SourceLineEnd(source, start)
 	if end > start && source[end-1] == '\r' {
 		end--
 	}

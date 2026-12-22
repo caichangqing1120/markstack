@@ -149,7 +149,7 @@ func paintInlineLinkBar(state *model, canvas *gfx.Canvas, palette colors, bounds
 	}
 	_, local := workspace.MarkdownLinkURL(link.address)
 	readOnly := state.session.Current().ReadOnly()
-	add(linkFollowID, icons.ExternalLink, link.address, state.local("打开链接", "Open link"), !local && !markdownedit.SafeLinkURL(link.address) && pastedWebAddress(link.address) == "")
+	add(linkFollowID, icons.ExternalLink, link.address, state.local("打开链接", "Open link"), !local && !markdownedit.SafeLinkURL(link.address) && markdownedit.PastedWebAddress(link.address) == "")
 	paintCopyIcon(canvas, palette, linkCopyID, state.local("复制链接地址", "Copy link address"), btn, wasCopied(state, canvas, linkCopyID, link.span.Span.Start))
 	btn.X = btn.Right() + 2
 	add(linkChangeID, icons.Pencil, "", state.local("编辑链接", "Edit link"), readOnly)
@@ -170,7 +170,7 @@ func runInlineLinkAction(state *model, id gfx.ID) {
 	switch id {
 	case linkFollowID:
 		address := target.address
-		if escaped := pastedWebAddress(address); escaped != "" {
+		if escaped := markdownedit.PastedWebAddress(address); escaped != "" {
 			address = escaped
 		}
 		state.followMarkdownLink(address)
@@ -257,10 +257,10 @@ func applyInlineLinkEdit(state *model, edit *linkEdit, destination string) {
 		return
 	}
 	if changed {
-		if url := pastedWebAddress(destination); url != "" {
+		if url := markdownedit.PastedWebAddress(destination); url != "" {
 			destination = url
 		} else if _, local := workspace.MarkdownLinkURL(destination); local {
-			destination = escapeLinkTarget.Replace(destination)
+			destination = markdownedit.EscapeLinkTarget(destination)
 		} else if !markdownedit.SafeLinkURL(destination) {
 			state.message = state.local("仅支持安全的 http(s) 或 mailto 链接", "Only safe http(s) or mailto links are supported")
 			return

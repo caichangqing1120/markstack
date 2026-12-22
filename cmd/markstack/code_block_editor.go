@@ -14,6 +14,7 @@ import (
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -106,7 +107,7 @@ func (state *model) activateCodeBlock(index int) gfx.EventResult {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 	}
 	blocks := markdownedit.Parse([]byte(current.Text()))
-	sourceIndex := specialSourceBlockIndex(current.Text(), &state.parsed, index, blocks)
+	sourceIndex := markdownview.SpecialSourceIndex(current.Text(), &state.parsed, index, blocks)
 	if sourceIndex < 0 {
 		state.rich.virtualBlock.emptyTarget = nil
 		state.explainMarkdownRawBlock(state.parsed.Blocks[index].Start, state.parsed.Blocks[index].End)
@@ -158,10 +159,10 @@ func (state *model) selectFencedCode() gfx.EventResult {
 	blocks := markdownedit.Parse([]byte(current.Text()))
 	selection := renderedSelection{
 		active: true, documentID: current.ID, source: current.Text(),
-		first: 0, last: last, firstOffset: 0, lastOffset: len(renderedPlain(&state.parsed, last)),
-		anchorIndex: code.renderedIndex, anchorOffset: len(renderedPlain(&state.parsed, code.renderedIndex)), extentIndex: last,
+		first: 0, last: last, firstOffset: 0, lastOffset: len(markdownview.Plain(&state.parsed, last)),
+		anchorIndex: code.renderedIndex, anchorOffset: len(markdownview.Plain(&state.parsed, code.renderedIndex)), extentIndex: last,
 	}
-	selection.refresh(&state.parsed, blocks, renderedMapping(&state.parsed, blocks))
+	selection.refresh(&state.parsed, blocks, markdownview.Mapping(&state.parsed, blocks))
 	selection.editable = false
 	state.deactivateRenderedView(current)
 	state.codeBlock = codeBlockEditor{}
@@ -429,7 +430,7 @@ func (state *model) paintCodeControls(canvas *gfx.Canvas, theme ui.Theme, palett
 			}
 		}
 		control(copyID, copyWidth, caption, copyLabel, gfx.Icon{}, false, copied, !blockHovered && !copied)
-		editable := state.mode == renderedMode && !state.preview.displayMath[index] && specialSourceBlockIndex(source, &state.parsed, index, blocks) >= 0
+		editable := state.mode == renderedMode && !state.preview.displayMath[index] && markdownview.SpecialSourceIndex(source, &state.parsed, index, blocks) >= 0
 		if editable && active && layout.width >= 260 {
 			control(codeAIButtons.At(index), 28, "", state.preferences.Shortcuts.Hint(state.local("唤醒 AI 助手", "Open AI Assistant"), keybindings.AIQuickPrompt), icons.Sparkles, true, state.aiCtrl().visibleAIBar() != nil, false)
 		}

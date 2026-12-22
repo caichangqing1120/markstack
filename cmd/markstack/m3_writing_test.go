@@ -14,6 +14,7 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/editorcore"
+	"markstack/internal/markdownedit"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -144,7 +145,7 @@ func TestM3StatsLocalEditMatchesFullRecountAtWordBoundaries(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			const tail = "e\u0301末尾\r\n下一行\n"
 			source, next := prefix+test.before+tail, prefix+test.after+tail
-			patch := formatStringPatch(test.before, test.after)
+			patch := markdownedit.FormatStringPatch(test.before, test.after)
 			start := len(prefix) + patch.Start
 			var local, full editorcore.DocumentStats
 			local.Update(source)

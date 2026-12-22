@@ -8,9 +8,9 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/cmd/markstack/vivaapp"
-
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
+	"markstack/internal/markdownview"
 	"markstack/internal/workspace"
 )
 
@@ -98,7 +98,7 @@ func (state *model) toggleTaskAt(index int) gfx.EventResult {
 	source := current.Text()
 	result := gfx.EventResult{Handled: true, Repaint: true, Focus: taskChecks.At(index)}
 	var block markdownedit.Block
-	renderedTasks(&state.parsed, markdownedit.Parse([]byte(source)), func(rendered int, candidate markdownedit.Block) {
+	markdownview.VisitTasks(&state.parsed, markdownedit.Parse([]byte(source)), func(rendered int, candidate markdownedit.Block) {
 		if rendered == index {
 			block = candidate
 		}

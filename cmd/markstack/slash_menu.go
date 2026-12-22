@@ -15,6 +15,7 @@ import (
 	"markstack/internal/icons"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownsyntax"
+	"markstack/internal/markdownview"
 	"markstack/internal/session"
 )
 
@@ -377,7 +378,7 @@ func (state *model) insertSlashCommand(command int) gfx.EventResult {
 		start, prefix, index = end, newline+newline, index+1
 	}
 	var replacement string
-	var target *renderedVirtualState
+	var target *markdownview.VirtualBlock
 	caret := 0
 	switch slashCommands[command].id {
 	case "table":
@@ -391,7 +392,7 @@ func (state *model) insertSlashCommand(command int) gfx.EventResult {
 			kind, replacement = markdownedit.ListItem, "- [ ] "
 		}
 		position := start + len(prefix) + len(replacement)
-		target = &renderedVirtualState{kind: kind, start: position, end: position, insert: replacement}
+		target = &markdownview.VirtualBlock{Kind: kind, Start: position, End: position, Insert: replacement}
 	case "rule", "image":
 		replacement = "---"
 		if slashCommands[command].id == "image" {
@@ -410,7 +411,7 @@ func (state *model) insertSlashCommand(command int) gfx.EventResult {
 		}
 		replacement += newline + newline
 		position := start + len(prefix) + len(replacement)
-		target = &renderedVirtualState{kind: markdownedit.Paragraph, start: position, end: position, insert: newline + newline}
+		target = &markdownview.VirtualBlock{Kind: markdownedit.Paragraph, Start: position, End: position, Insert: newline + newline}
 		index++
 	case "h1", "h2", "h3":
 		hashes := "#"
@@ -421,7 +422,7 @@ func (state *model) insertSlashCommand(command int) gfx.EventResult {
 		}
 		replacement = hashes + " "
 		position := start + len(prefix) + len(replacement)
-		target = &renderedVirtualState{kind: markdownedit.Heading, start: position, end: position, insert: replacement}
+		target = &markdownview.VirtualBlock{Kind: markdownedit.Heading, Start: position, End: position, Insert: replacement}
 	case "math":
 		replacement = "$$" + newline + "E = mc^2" + newline + "$$"
 	case "callout":
@@ -452,11 +453,11 @@ func (state *model) insertSlashCommand(command int) gfx.EventResult {
 			replacement = "1. "
 		}
 		position := start + len(prefix) + len(replacement)
-		target = &renderedVirtualState{kind: markdownedit.ListItem, start: position, end: position, insert: replacement}
+		target = &markdownview.VirtualBlock{Kind: markdownedit.ListItem, Start: position, End: position, Insert: replacement}
 	case "toc":
 		replacement = "[TOC]" + newline + newline
 		position := start + len(prefix) + len(replacement)
-		target = &renderedVirtualState{kind: markdownedit.Paragraph, start: position, end: position, insert: newline + newline}
+		target = &markdownview.VirtualBlock{Kind: markdownedit.Paragraph, Start: position, End: position, Insert: newline + newline}
 		index++
 	default:
 		if body, ok := mermaidTemplateForSlashID(slashCommands[command].id, newline); ok {

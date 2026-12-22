@@ -7,6 +7,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 )
 
 func TestInlineLinkBarEditsOnlyTarget(t *testing.T) {
@@ -70,8 +71,8 @@ func TestInlineLinkBarUnlinkPastedAddress(t *testing.T) {
 			}
 			clickID(t, d, linkUnlinkID)
 			raw := s.session.Current().Text()
-			if len(markdownedit.ParseInlines([]byte(raw))) > 0 || renderedPlain(&s.parsed, 0) != address {
-				t.Fatalf("unlink=%q visible=%q", raw, renderedPlain(&s.parsed, 0))
+			if len(markdownedit.ParseInlines([]byte(raw))) > 0 || markdownview.Plain(&s.parsed, 0) != address {
+				t.Fatalf("unlink=%q visible=%q", raw, markdownview.Plain(&s.parsed, 0))
 			}
 		})
 	}
@@ -115,7 +116,7 @@ func TestInlineLinkBarUnlinkAndRejectUnsafe(t *testing.T) {
 					t.Fatalf("autolink recreated %q", got)
 				}
 			}
-			if visible := renderedPlain(&state.parsed, 0); visible != tc.label {
+			if visible := markdownview.Plain(&state.parsed, 0); visible != tc.label {
 				t.Fatalf("label=%q source=%q", visible, got)
 			}
 			if strings.Contains(tc.input, "**") && !strings.Contains(got, "**文档**") {

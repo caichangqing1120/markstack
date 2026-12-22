@@ -12,6 +12,7 @@ import (
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 	"markstack/internal/session"
 )
 
@@ -25,7 +26,7 @@ func (state *model) insertCodeNewline() {
 	value := input.String()
 	position := byteOffsetOfRune(value, input.Caret())
 	start := markdownedit.FormatLineStart(value, position)
-	line := value[start:formatLineEnd(value, start)]
+	line := value[start:markdownedit.FormatLineEnd(value, start)]
 	indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
 	prefix := strings.TrimRight(value[start:position], " \t")
 	if prefix != "" && strings.ContainsRune("{[(:", rune(prefix[len(prefix)-1])) {
@@ -53,7 +54,7 @@ func (state *model) exitCodeBlockToParagraph() gfx.EventResult {
 	}
 	index := code.renderedIndex + 1
 	blocks := markdownedit.Parse([]byte(code.source))
-	mapping := renderedMapping(&state.parsed, blocks)
+	mapping := markdownview.Mapping(&state.parsed, blocks)
 	if index < len(mapping) && mapping[index] >= 0 && blocks[mapping[index]].Editable {
 		result := state.activateRendered(index)
 		if state.rich.active {

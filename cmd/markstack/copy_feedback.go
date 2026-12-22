@@ -1,12 +1,15 @@
 package main
 
 import (
+	"time"
+
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/icons"
-	"time"
+	"markstack/internal/markdownview"
 )
 
 // A success mark belongs to a particular control in the same document revision.
@@ -65,6 +68,6 @@ func copyActiveTable(state *model) gfx.EventResult {
 	if doc == nil || !t.active || t.documentID != doc.ID || t.source != doc.Text() || row < 0 || row >= len(state.parsed.Blocks) || state.parsed.Blocks[row].Kind != markdown.Table {
 		return result
 	}
-	copyWithFeedback(state, tableCopyID, row, renderedPlain(&state.parsed, row))
+	copyWithFeedback(state, tableCopyID, row, markdownview.Plain(&state.parsed, row))
 	return result
 }

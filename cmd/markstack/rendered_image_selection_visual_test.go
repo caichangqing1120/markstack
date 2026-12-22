@@ -7,7 +7,9 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 )
 
 func TestRenderedSelectAllHighlightsOnlyStandaloneImageBounds(t *testing.T) {
@@ -100,10 +102,10 @@ func selectAllRenderedBlocksForImageTest(t *testing.T, state *model, driver *app
 	state.selection = renderedSelection{
 		active: true, documentID: current.ID, source: current.Text(),
 		first: 0, last: len(state.parsed.Blocks) - 1,
-		lastOffset: len(renderedPlain(&state.parsed, len(state.parsed.Blocks)-1)),
+		lastOffset: len(markdownview.Plain(&state.parsed, len(state.parsed.Blocks)-1)),
 	}
 	blocks := markdownedit.Parse([]byte(current.Text()))
-	state.selection.refresh(&state.parsed, blocks, renderedMapping(&state.parsed, blocks))
+	state.selection.refresh(&state.parsed, blocks, markdownview.Mapping(&state.parsed, blocks))
 	state.invalidator.Invalidate()
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)

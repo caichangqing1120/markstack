@@ -215,7 +215,7 @@ func (state *model) cachedToolbarFormatState() (int, activeFormatState) {
 					caretByte = (sel.Anchor + sel.Head) / 2
 				}
 			} else if virtual := state.rich.virtualState(); virtual != nil {
-				caretByte = virtual.start
+				caretByte = virtual.Start
 			} else if block.Start >= 0 && block.Start <= len(source) {
 				caretByte = block.Start
 			}
@@ -235,10 +235,10 @@ func (state *model) cachedToolbarFormatState() (int, activeFormatState) {
 			probeRune = (edSel.Start + edSel.End) / 2
 		}
 		caretByte = state.stats.ByteAt(probeRune)
-		start, end := markdownedit.FormatLineStart(source, caretByte), formatLineEnd(source, caretByte)
+		start, end := markdownedit.FormatLineStart(source, caretByte), markdownedit.FormatLineEnd(source, caretByte)
 		if start <= end && end <= len(source) {
-			_, prefix, _ := splitFormatPrefix(source[start:end])
-			heading = formatHeadingLevel(prefix)
+			_, prefix, _ := markdownedit.SplitFormatPrefix(source[start:end])
+			heading = markdownedit.FormatHeadingLevel(prefix)
 			if heading == 0 && prefix != "" {
 				switch {
 				case strings.HasPrefix(prefix, ">"):

@@ -11,6 +11,7 @@ import (
 	"github.com/vivaui/viva/text"
 
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -365,7 +366,7 @@ func TestExperienceSplitModeReusesPlainParagraph(t *testing.T) {
 			t.Error("split typing did not reuse the retired projection")
 		}
 	}
-	if got := renderedPlain(&s.parsed, 1); got != "开篇新增，这里文字" {
+	if got := markdownview.Plain(&s.parsed, 1); got != "开篇新增，这里文字" {
 		t.Errorf("preview text %q", got)
 	}
 	d.Editor.BreakUndoGroup()
@@ -385,14 +386,14 @@ func TestExperienceSplitModeReusesPlainParagraph(t *testing.T) {
 		t.Fatal("undo")
 	}
 	refresh()
-	if got := renderedPlain(&s.parsed, 1); got != "开篇新增，这里文字" {
+	if got := markdownview.Plain(&s.parsed, 1); got != "开篇新增，这里文字" {
 		t.Fatal(got)
 	}
 	if !d.Editor.Redo() {
 		t.Fatal("redo")
 	}
 	refresh()
-	if got := renderedPlain(&s.parsed, 1); got != "开篇新增，这里句文字" {
+	if got := markdownview.Plain(&s.parsed, 1); got != "开篇新增，这里句文字" {
 		t.Fatal(got)
 	}
 	s.mode = readMode
@@ -407,7 +408,7 @@ func TestExperienceSplitModeReusesPlainParagraph(t *testing.T) {
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
-	if renderedPlain(&s.parsed, 2) != "新标题" || !s.preview.blocks[5].folded {
+	if markdownview.Plain(&s.parsed, 2) != "新标题" || !s.preview.blocks[5].folded {
 		t.Error("structure change not reflected")
 	}
 }

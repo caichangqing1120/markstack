@@ -11,13 +11,13 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 
+	"markstack/internal/chromestate"
 	"markstack/internal/exporthtml"
 	"markstack/internal/imagehost"
+	"markstack/internal/markdownview"
 	"markstack/internal/publication"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
-
-	"markstack/internal/chromestate"
 )
 
 func TestPublicationNavigatesPastListsAndMetadata(t *testing.T) {
@@ -577,7 +577,7 @@ func TestExperienceOutlineFoldAfterEmbed(t *testing.T) {
 		}
 		found := false
 		for i, b := range s.parsed.Blocks {
-			text := renderedPlain(&s.parsed, i)
+			text := markdownview.Plain(&s.parsed, i)
 			if text == "隐藏段落" {
 				found = true
 			}

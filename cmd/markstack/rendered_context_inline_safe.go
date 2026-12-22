@@ -41,7 +41,7 @@ func (state *model) canSafeRenderedContextInline(menu renderedContextMenu, comma
 	if !ok {
 		return false
 	}
-	r := validateRenderedInlineResult(contextInlineResult(current.Text(), sel, command, destination, current.Newline()))
+	r := mdcommand.ValidateInlineResult(contextInlineResult(current.Text(), sel, command, destination, current.Newline()))
 	return r.Err == nil && len(r.Patches) > 0
 }
 
@@ -54,13 +54,13 @@ func (state *model) performSafeRenderedContextInline(menu renderedContextMenu, c
 	block := state.rich.block
 	context := state.formatContext()
 	if context.block.Kind != block.Kind || context.block.Start != block.Start || context.block.End != block.End ||
-		context.source != current.Text() || context.view.index != state.rich.index {
+		context.source != current.Text() || context.view.Index != state.rich.index {
 		return result
 	}
 	if command == cmdLink {
 		sel, _ := state.rich.contextInlineSelection(menu.selection)
 		from, to := sel.Anchor, sel.Head
-		selection := text.Range{Start: formatCaretRange(context.source, from).Start, End: formatCaretRange(context.source, to).Start}
+		selection := text.Range{Start: markdownedit.FormatCaretRange(context.source, from).Start, End: markdownedit.FormatCaretRange(context.source, to).Start}
 		snapshot := safeRenderedInlineLinkContext{
 			owner: menu.owner, selection: menu.selection, blockStart: block.Start, blockEnd: block.End,
 			blockKind: block.Kind, viewIndex: state.rich.index,
@@ -126,7 +126,7 @@ func safeRenderedInlinePatch(source string, block markdownedit.Block, selection 
 	} else {
 		return markdownedit.SourcePatch{}, false
 	}
-	r = validateRenderedInlineResult(r)
+	r = mdcommand.ValidateInlineResult(r)
 	if r.Err != nil || len(r.Patches) != 1 {
 		return markdownedit.SourcePatch{}, false
 	}

@@ -12,6 +12,7 @@ import (
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
+	"markstack/internal/markdownview"
 )
 
 type tableTextSelection struct {
@@ -34,7 +35,7 @@ func (selection *renderedSelection) refreshTableText(document *markdown.Document
 	if selection.wholeDocument || selection.first != selection.last || selection.first < 0 || selection.first >= len(document.Blocks) || document.Blocks[selection.first].Kind != markdown.Table || selection.first >= len(mapping) {
 		return false
 	}
-	index := specialSourceBlockIndex(selection.source, document, selection.first, blocks)
+	index := markdownview.SpecialSourceIndex(selection.source, document, selection.first, blocks)
 	if index < 0 || index >= len(blocks) || blocks[index].Kind != markdownedit.Table {
 		return false
 	}
@@ -68,7 +69,7 @@ func (selection *renderedSelection) refreshTableText(document *markdown.Document
 	if err == nil {
 		selection.visible = value
 	} else {
-		value := renderedPlain(document, selection.first)
+		value := markdownview.Plain(document, selection.first)
 		selection.visible = value[min(selection.firstOffset, len(value)):min(selection.lastOffset, len(value))]
 	}
 	return true
@@ -76,7 +77,7 @@ func (selection *renderedSelection) refreshTableText(document *markdown.Document
 
 func restoreTableCellSourceSelection(state *model, row int, block markdownedit.Block, selection editing.Selection) bool {
 	a, b := selection.Range()
-	base, _ := renderedTableRange(&state.parsed, row)
+	base, _ := markdownview.TableRange(&state.parsed, row)
 	for i, cell := range block.Cells {
 		if !cell.Editable || a < cell.Start || b > cell.End {
 			continue
@@ -103,7 +104,7 @@ func restoreTableTextSourceSelection(state *model, sel editing.Selection) bool {
 		if state.parsed.Blocks[index].Kind != markdown.Table {
 			continue
 		}
-		sourceIndex := specialSourceBlockIndex(current.Text(), &state.parsed, index, blocks)
+		sourceIndex := markdownview.SpecialSourceIndex(current.Text(), &state.parsed, index, blocks)
 		if sourceIndex < 0 {
 			continue
 		}
@@ -140,7 +141,7 @@ func selectTableTextRange(state *model, index int, block markdownedit.Block, anc
 	}
 	selection := renderedSelection{active: true, documentID: current.ID, source: current.Text(), first: index, last: index, anchorIndex: index, extentIndex: index, anchorOffset: a, firstOffset: min(a, b), lastOffset: max(a, b)}
 	blocks := markdownedit.Parse([]byte(current.Text()))
-	selection.refresh(&state.parsed, blocks, renderedMapping(&state.parsed, blocks))
+	selection.refresh(&state.parsed, blocks, markdownview.Mapping(&state.parsed, blocks))
 	state.rich, state.table, state.codeBlock = renderedEditor{}, tableEditor{}, codeBlockEditor{}
 	state.selection = selection
 	state.focusRequest = renderedSelectionID
@@ -232,7 +233,7 @@ func onTableSelectionPointer(state *model, event gfx.PointerEvent) gfx.EventResu
 			if rendered.Kind != markdown.Table {
 				continue
 			}
-			si := specialSourceBlockIndex(current.Text(), &state.parsed, index, blocks)
+			si := markdownview.SpecialSourceIndex(current.Text(), &state.parsed, index, blocks)
 			if si < 0 {
 				continue
 			}
@@ -269,7 +270,7 @@ func onTableSelectionPointer(state *model, event gfx.PointerEvent) gfx.EventResu
 		return gfx.EventResult{}
 	}
 	blocks := markdownedit.Parse([]byte(drag.source))
-	si := specialSourceBlockIndex(drag.source, &state.parsed, drag.index, blocks)
+	si := markdownview.SpecialSourceIndex(drag.source, &state.parsed, drag.index, blocks)
 	if si < 0 {
 		return gfx.EventResult{}
 	}
@@ -291,7 +292,7 @@ func onTableSelectionPointer(state *model, event gfx.PointerEvent) gfx.EventResu
 		if point.Surface < drag.index {
 			selection.firstOffset, selection.lastOffset = point.Offset, anchor
 		}
-		selection.refresh(&state.parsed, blocks, renderedMapping(&state.parsed, blocks))
+		selection.refresh(&state.parsed, blocks, markdownview.Mapping(&state.parsed, blocks))
 		state.rich, state.table, state.codeBlock = renderedEditor{}, tableEditor{}, codeBlockEditor{}
 		state.selection = selection
 	}
@@ -410,7 +411,7 @@ func onTableTextSelectionKey(state *model, event gfx.KeyEvent) gfx.EventResult {
 		if event.Key == gfx.KeyLeft || event.Key == gfx.KeyUp {
 			neighbor = index - 1
 			if neighbor >= 0 {
-				offset = len(renderedPlain(&state.parsed, neighbor))
+				offset = len(markdownview.Plain(&state.parsed, neighbor))
 			}
 		}
 		if neighbor >= 0 && neighbor < len(state.parsed.Blocks) {
@@ -421,7 +422,7 @@ func onTableTextSelectionKey(state *model, event gfx.KeyEvent) gfx.EventResult {
 				selection.firstOffset, selection.lastOffset = offset, anchor
 			}
 			blocks := markdownedit.Parse([]byte(current.Text()))
-			selection.refresh(&state.parsed, blocks, renderedMapping(&state.parsed, blocks))
+			selection.refresh(&state.parsed, blocks, markdownview.Mapping(&state.parsed, blocks))
 			state.rich, state.table, state.selection = renderedEditor{}, tableEditor{}, selection
 		}
 	}

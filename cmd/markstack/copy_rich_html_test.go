@@ -6,7 +6,9 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 )
 
 func TestCopyRichHTMLFromDocumentAndSelection(t *testing.T) {
@@ -38,7 +40,7 @@ func TestCopyRichHTMLFromDocumentAndSelection(t *testing.T) {
 		first: 0, last: 1, firstOffset: 0, lastOffset: 8,
 		anchorIndex: 0, anchorOffset: 0,
 	}
-	sel.refresh(&state.parsed, blocks, renderedMapping(&state.parsed, blocks))
+	sel.refresh(&state.parsed, blocks, markdownview.Mapping(&state.parsed, blocks))
 	if !sel.editable || sel.visible == "" {
 		t.Fatalf("expected mapped selection, got %+v", sel)
 	}

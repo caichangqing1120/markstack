@@ -20,10 +20,6 @@ const (
 	markdownCardBottom = 10
 )
 
-func markdownCard(block *markdown.Block) bool {
-	return block.Kind == markdown.Paragraph && (block.Info == markdownview.MetadataCardInfo || strings.HasPrefix(block.Info, markdownview.CalloutCardInfo) || isExtendedMarkdownCardInfo(block.Info))
-}
-
 type markdownCardLayout struct {
 	kind              string
 	label, glyph      string

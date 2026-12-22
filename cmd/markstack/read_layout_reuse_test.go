@@ -11,6 +11,8 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
+	"markstack/internal/markdownview"
 )
 
 func TestMarkdownReadLayoutRemeasuresOnlyWhenInputsChange(test *testing.T) {
@@ -89,7 +91,7 @@ func TestMarkdownReadLayoutRemeasuresOnlyWhenInputsChange(test *testing.T) {
 	if count := paint(); updatedMeasurements == 0 || count != 0 {
 		test.Errorf("source change did not incrementally rebuild only changed heading: updated=%d tail=%d", updatedMeasurements, count)
 	}
-	if renderedPlain(&state.parsed, 0) != "Updated" {
+	if markdownview.Plain(&state.parsed, 0) != "Updated" {
 		test.Fatal("Read kept stale parsed heading")
 	}
 	for _, mode := range []viewMode{editMode, renderedMode, splitMode} {

@@ -12,6 +12,7 @@ import (
 	"markstack/cmd/markstack/editoradapter"
 	"markstack/internal/icons"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 	"markstack/internal/workspace"
 )
 
@@ -279,7 +280,7 @@ func (state *model) renderedContextMatches(menu renderedContextMenu) bool {
 		return !state.selection.active && state.pendingCompositionFocus().IsZero() &&
 			index >= 0 && index < len(state.parsed.Blocks) &&
 			state.parsed.Blocks[index].Start == menu.blockStart && state.parsed.Blocks[index].End == menu.blockEnd &&
-			renderedPlain(&state.parsed, index) == menu.value
+			markdownview.Plain(&state.parsed, index) == menu.value
 	}
 	return false
 }
@@ -466,7 +467,7 @@ func (state *model) onRenderedContextPointer(event gfx.PointerEvent) gfx.EventRe
 			}
 		}
 		blocks := markdownedit.Parse([]byte(current.Text()))
-		mapping := renderedMapping(&state.parsed, blocks)
+		mapping := markdownview.Mapping(&state.parsed, blocks)
 		if rowIndex >= 0 && rowIndex < len(state.parsed.Blocks) && state.parsed.Blocks[rowIndex].Kind == markdown.Code {
 			result := state.activateCodeBlock(rowIndex)
 			if !state.codeBlock.active || state.codeBlock.input == nil {
@@ -630,7 +631,7 @@ func (state *model) openRenderedReadOnlyContext(index int, event gfx.PointerEven
 	menu := &state.renderedContext
 	block := state.parsed.Blocks[index]
 	menu.open, menu.target, menu.point = true, renderedRows.At(index), ui.Point{X: event.X, Y: event.Y}
-	menu.documentID, menu.source, menu.value = current.ID, current.Text(), renderedPlain(&state.parsed, index)
+	menu.documentID, menu.source, menu.value = current.ID, current.Text(), markdownview.Plain(&state.parsed, index)
 	menu.markdown = ""
 	menu.blockStart, menu.blockEnd = block.Start, block.End
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: state.formatFocus()}

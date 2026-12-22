@@ -9,6 +9,7 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 )
 
 func (rich *renderedEditor) paintTextRows(canvas *gfx.Canvas, bounds ui.Rect, ink, selectionColor ui.Color) {
@@ -196,7 +197,7 @@ func (state *model) activeMixedSpan() bool {
 	if !rich.active || rich.revealState.active != nil || rich.revealState.live != nil || rich.virtual || rich.input == nil || rich.index < 0 || rich.index >= len(state.parsed.Blocks) || rich.index >= len(state.preview.blocks) {
 		return false
 	}
-	if _, composing := rich.input.Composition(); composing && renderedPlain(&state.parsed, rich.index) != rich.input.String() {
+	if _, composing := rich.input.Composition(); composing && markdownview.Plain(&state.parsed, rich.index) != rich.input.String() {
 		return false
 	}
 	if state.preview.blocks[rich.index].technicalEditable {
@@ -258,7 +259,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 		if position > 0 && position < len(source) && source[position-1] == '\r' && source[position] == '\n' {
 			position--
 		}
-		virtual := &renderedVirtualState{kind: markdownedit.Paragraph, start: position, end: len(source), suffix: source[position:]}
+		virtual := &markdownview.VirtualBlock{Kind: markdownedit.Paragraph, Start: position, End: len(source), Suffix: source[position:]}
 		state.restoreRenderedStructureView(0, 0, virtual)
 	}
 	state.renderedContext.selectionHits = state.renderedContext.selectionHits[:0]
@@ -280,7 +281,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 	if actual := current.Text(); actual != source {
 		source = actual
 		blocks = markdownedit.Parse([]byte(source))
-		mapping = renderedMapping(&state.parsed, blocks)
+		mapping = markdownview.Mapping(&state.parsed, blocks)
 	}
 	x, width := state.markdownColumn(bounds)
 	baseSize := float32(state.preferences.ReadingSize)
@@ -401,7 +402,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 			paintTableCellHits(state, canvas, palette, index, layout.tableCellBase, x, y, layout)
 			continue
 		}
-		_, _, sourceSelected := state.selection.projectedRange(index, len(renderedPlain(&state.parsed, index)))
+		_, _, sourceSelected := state.selection.projectedRange(index, len(markdownview.Plain(&state.parsed, index)))
 		if state.selection.active && sourceSelected && mapping[index] < 0 {
 			selectionColor := palette.accent
 			selectionColor.Alpha = 0.18
@@ -642,7 +643,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 }
 
 func renderedTextGeometry(document *markdown.Document, index int, row ui.Rect, night bool, baseSize float32) (float32, float32, float32) {
-	if markdownCard(&document.Blocks[index]) {
+	if markdownview.IsCard(&document.Blocks[index]) {
 		return row.X + markdownCardInset, baseSize, gfx.WeightRegular
 	}
 	block := &document.Blocks[index]

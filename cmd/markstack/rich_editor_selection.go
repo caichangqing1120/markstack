@@ -11,6 +11,7 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 )
 
 func (rich *renderedEditor) OffsetAt(point ui.Point) (int, bool) {
@@ -282,7 +283,7 @@ type renderedSelection struct {
 	first, last     int
 	anchorIndex     int
 	anchorOffset    int
-	anchorVirtual   *renderedVirtualState
+	anchorVirtual   *markdownview.VirtualBlock
 	firstOffset     int
 	lastOffset      int
 	placeExtent     bool
@@ -300,7 +301,7 @@ func (state *model) selectRendered(index int) gfx.EventResult {
 		return gfx.EventResult{Handled: true}
 	}
 	blocks := markdownedit.Parse([]byte(current.Text()))
-	mapping := renderedMapping(&state.parsed, blocks)
+	mapping := markdownview.Mapping(&state.parsed, blocks)
 	first, last := min(index, state.rich.index), max(index, state.rich.index)
 	anchor := byteOffsetOfRune(state.rich.input.String(), state.rich.input.Caret())
 	selection := renderedSelection{sourceSelection: markdownedit.Selection{Affinity: markdownedit.AffinityFromUpstream(state.rich.caretState.upstream), Card: -1}, active: true, documentID: current.ID, source: current.Text(), first: first, last: last, anchorIndex: state.rich.index, anchorOffset: anchor, extentIndex: index}
@@ -315,7 +316,7 @@ func (state *model) selectRendered(index int) gfx.EventResult {
 	if selection.anchorVirtual != nil {
 		selection.setVirtualExtent(index, &state.parsed)
 	} else if index > state.rich.index {
-		selection.firstOffset, selection.lastOffset = anchor, len(renderedPlain(&state.parsed, last))
+		selection.firstOffset, selection.lastOffset = anchor, len(markdownview.Plain(&state.parsed, last))
 	} else {
 		selection.firstOffset, selection.lastOffset = 0, anchor
 	}
@@ -359,14 +360,14 @@ func (state *model) extendRenderedSelection(index int) gfx.EventResult {
 	}
 	current := state.session.Current()
 	blocks := markdownedit.Parse([]byte(current.Text()))
-	mapping := renderedMapping(&state.parsed, blocks)
+	mapping := markdownview.Mapping(&state.parsed, blocks)
 	if selection.anchorVirtual != nil {
 		selection.setVirtualExtent(index, &state.parsed)
 	} else {
 		first, last := min(selection.anchorIndex, index), max(selection.anchorIndex, index)
 		selection.first, selection.last, selection.extentIndex = first, last, index
 		if selection.anchorIndex == first {
-			selection.firstOffset, selection.lastOffset = selection.anchorOffset, len(renderedPlain(&state.parsed, last))
+			selection.firstOffset, selection.lastOffset = selection.anchorOffset, len(markdownview.Plain(&state.parsed, last))
 		} else {
 			selection.firstOffset, selection.lastOffset = 0, selection.anchorOffset
 		}
@@ -407,13 +408,13 @@ func renderedVisibleOffset(document *markdown.Document, index, offset int) bool 
 	if index < 0 || index >= len(document.Blocks) || offset < 0 {
 		return false
 	}
-	visible := renderedPlain(document, index)
+	visible := markdownview.Plain(document, index)
 	return offset <= len(visible) && utf8.ValidString(visible[:offset])
 }
 
 func (selection *renderedSelection) setVirtualExtent(index int, document *markdown.Document) {
 	selection.first, selection.last, selection.extentIndex = min(index, selection.anchorIndex), max(index, selection.anchorIndex-1), index
-	selection.firstOffset, selection.lastOffset = 0, len(renderedPlain(document, selection.last))
+	selection.firstOffset, selection.lastOffset = 0, len(markdownview.Plain(document, selection.last))
 }
 
 func (selection *renderedSelection) refresh(document *markdown.Document, blocks []markdownedit.Block, mapping []int) {
@@ -452,7 +453,7 @@ func (selection *renderedSelection) refresh(document *markdown.Document, blocks 
 	}
 
 	if selection.anchorVirtual != nil {
-		selection.sourceSelection.Anchor = selection.anchorVirtual.start
+		selection.sourceSelection.Anchor = selection.anchorVirtual.Start
 	}
 
 	if selection.first < 0 || selection.last < selection.first || selection.last >= len(document.Blocks) {
@@ -469,15 +470,15 @@ func (selection *renderedSelection) refresh(document *markdown.Document, blocks 
 	}
 	if anchor := selection.anchorVirtual; anchor != nil && selection.editable {
 		if selection.extentIndex >= selection.anchorIndex {
-			if anchor.start < 0 || anchor.start > selection.start || strings.Trim(selection.source[anchor.start:selection.start], " \t\r\n") != "" {
+			if anchor.Start < 0 || anchor.Start > selection.start || strings.Trim(selection.source[anchor.Start:selection.start], " \t\r\n") != "" {
 				selection.editable = false
 			} else {
-				selection.start, selection.prefix = anchor.start, ""
+				selection.start, selection.prefix = anchor.Start, ""
 			}
-		} else if anchor.start < selection.end || anchor.start > len(selection.source) || strings.Trim(selection.source[selection.end:anchor.start], " \t\r\n") != "" {
+		} else if anchor.Start < selection.end || anchor.Start > len(selection.source) || strings.Trim(selection.source[selection.end:anchor.Start], " \t\r\n") != "" {
 			selection.editable = false
 		} else {
-			selection.end, selection.suffix = anchor.start, ""
+			selection.end, selection.suffix = anchor.Start, ""
 		}
 	}
 	var visible strings.Builder
@@ -488,7 +489,7 @@ func (selection *renderedSelection) refresh(document *markdown.Document, blocks 
 		if row > selection.first {
 			visible.WriteByte('\n')
 		}
-		value := renderedPlain(document, row)
+		value := markdownview.Plain(document, row)
 		start, end := 0, len(value)
 		if row == selection.first {
 			start = selection.firstOffset

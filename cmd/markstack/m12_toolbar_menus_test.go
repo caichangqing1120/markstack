@@ -11,6 +11,7 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/cmd/markstack/editoradapter"
+	"markstack/internal/markdownedit"
 	"markstack/internal/session"
 )
 
@@ -453,7 +454,7 @@ func TestM12ClearFormattingKeepsInlineCodeContentLiteral(t *testing.T) {
 		{"<u>**[文字](https://example.invalid)**</u> ==词== ~~完成~~ <sub>2</sub> <sup>3</sup>", "文字 词 完成 2 3"},
 		{"\\*escaped\\* ![image](local.png)", "\\*escaped\\* ![image](local.png)"},
 	} {
-		if got := clearFormatText(sample.source); got != sample.want {
+		if got := markdownedit.ClearFormatText(sample.source); got != sample.want {
 			t.Errorf("clear %q: %q, want %q", sample.source, got, sample.want)
 		}
 	}

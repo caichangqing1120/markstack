@@ -13,6 +13,7 @@ import (
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownsyntax"
+	"markstack/internal/markdownview"
 	"markstack/internal/session"
 	"markstack/internal/viewportmotion"
 	"markstack/internal/workspace"
@@ -217,14 +218,14 @@ func (state *model) markdownLinkAt(event gfx.PointerEvent) string {
 	}
 	if (primary || state.mode == readMode) && rowHit && rowIdx >= 0 && rowIdx < len(state.preview.blocks) && rowIdx < len(state.parsed.Blocks) {
 		if offset, ok := state.preview.blocks[rowIdx].view.OffsetAt(point); ok {
-			if wlDest := workspace.WikiLinkAt(renderedPlain(&state.parsed, rowIdx), offset); wlDest != "" {
+			if wlDest := workspace.WikiLinkAt(markdownview.Plain(&state.parsed, rowIdx), offset); wlDest != "" {
 				return wlDest
 			}
 		}
 	}
 	if state.mode == readMode {
 		if pt, ok := state.readingSelectionPoint(gfx.Point{X: point.X, Y: point.Y}); ok && pt.Surface >= 0 && pt.Surface < len(state.parsed.Blocks) {
-			if wlDest := workspace.WikiLinkAt(renderedPlain(&state.parsed, pt.Surface), pt.Offset); wlDest != "" {
+			if wlDest := workspace.WikiLinkAt(markdownview.Plain(&state.parsed, pt.Surface), pt.Offset); wlDest != "" {
 				return wlDest
 			}
 		}

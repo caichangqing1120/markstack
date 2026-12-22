@@ -7,6 +7,7 @@ import (
 
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownsyntax"
+	"markstack/internal/markdownview"
 )
 
 func TestCenterMergeRevealNeverExpandsAlignment(t *testing.T) {
@@ -39,7 +40,7 @@ func TestCenterMergeCrossBlockSelectionUndoRedo(t *testing.T) {
 	state.selectRendered(1)
 	state.selection.lastOffset = 1
 	blocks := markdownedit.Parse([]byte(source))
-	state.selection.refresh(&state.parsed, blocks, renderedMapping(&state.parsed, blocks))
+	state.selection.refresh(&state.parsed, blocks, markdownview.Mapping(&state.parsed, blocks))
 	state.applyRenderedSelectionCommand("", false)
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)

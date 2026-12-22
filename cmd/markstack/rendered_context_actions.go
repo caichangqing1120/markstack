@@ -8,6 +8,7 @@ import (
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
+	"markstack/internal/markdownview"
 	"markstack/internal/workspace"
 )
 
@@ -445,11 +446,11 @@ func selectAllRenderedFromContext(state *model) gfx.EventResult {
 	last := len(state.parsed.Blocks) - 1
 	selection := renderedSelection{
 		active: true, wholeDocument: true, documentID: current.ID, source: current.Text(),
-		first: 0, last: last, firstOffset: 0, lastOffset: len(renderedPlain(&state.parsed, last)),
+		first: 0, last: last, firstOffset: 0, lastOffset: len(markdownview.Plain(&state.parsed, last)),
 		anchorIndex: 0, anchorOffset: 0, extentIndex: last,
 	}
 	blocks := markdownedit.Parse([]byte(selection.source))
-	selection.refresh(&state.parsed, blocks, renderedMapping(&state.parsed, blocks))
+	selection.refresh(&state.parsed, blocks, markdownview.Mapping(&state.parsed, blocks))
 	state.selection = selection
 	return result
 }

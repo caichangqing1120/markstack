@@ -15,6 +15,7 @@ import (
 	"markstack/internal/i18n"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 	"markstack/internal/session"
 )
 
@@ -324,14 +325,14 @@ func activateTableCell(state *model, hitIndex int) gfx.EventResult {
 	}
 	blocks := markdownedit.Parse([]byte(current.Text()))
 	rendered := &state.parsed.Blocks[renderedIndex]
-	sourceIndex := specialSourceBlockIndex(current.Text(), &state.parsed, renderedIndex, blocks)
+	sourceIndex := markdownview.SpecialSourceIndex(current.Text(), &state.parsed, renderedIndex, blocks)
 	if sourceIndex < 0 {
 		start, end := tableRawRowRange(current.Text(), rendered.Start, cellIndex/max(1, rendered.Columns))
 		return tableCellEditUnavailable(state, start, end)
 	}
 	block := blocks[sourceIndex]
 	cell := block.Cells[cellIndex]
-	if (cell.Start != 0 || cell.End != 0 || cell.Editable) && !renderedTableCellSourceMatches(current.Text(), rendered, cell) {
+	if (cell.Start != 0 || cell.End != 0 || cell.Editable) && !markdownview.TableCellMatches(current.Text(), rendered, cell) {
 		if cell.End <= cell.Start {
 			start, end := tableRawRowRange(current.Text(), rendered.Start, cellIndex/max(1, rendered.Columns))
 			return tableCellEditUnavailable(state, start, end)
@@ -444,8 +445,8 @@ func focusMarkdownGap(state *model, current *session.Document, position int) gfx
 	state.table = tableEditor{}
 	state.parseEditableMarkdown(current.Text())
 	blocks := markdownedit.Parse([]byte(current.Text()))
-	normalizeRenderedTasks(&state.parsed, blocks)
-	mapping := renderedMapping(&state.parsed, blocks)
+	markdownview.NormalizeTasks(&state.parsed, blocks)
+	mapping := markdownview.Mapping(&state.parsed, blocks)
 	index := 0
 	for index < len(state.parsed.Blocks) && state.parsed.Blocks[index].Start < position {
 		index++
@@ -458,11 +459,11 @@ func focusMarkdownGap(state *model, current *session.Document, position int) gfx
 		return result
 	}
 	if position == len(current.Text()) || strings.HasPrefix(current.Text()[position:], "\n") || strings.HasPrefix(current.Text()[position:], "\r\n") {
-		end := sourceLineEnd(current.Text(), position)
+		end := markdownedit.SourceLineEnd(current.Text(), position)
 		if end < len(current.Text()) {
 			end++
 		}
-		virtual := &renderedVirtualState{kind: markdownedit.Paragraph, start: position, end: end, suffix: current.Text()[position:end]}
+		virtual := &markdownview.VirtualBlock{Kind: markdownedit.Paragraph, Start: position, End: end, Suffix: current.Text()[position:end]}
 		if state.restoreRenderedStructureView(index, 0, virtual) {
 			state.historyReveal = true
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}

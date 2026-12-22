@@ -4,15 +4,15 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"markstack/cmd/markstack/vivaapp"
-
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 
 	"markstack/cmd/markstack/editoradapter"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
+	"markstack/internal/markdownview"
 	"markstack/internal/session"
 )
 
@@ -70,10 +70,10 @@ func (state *model) captureViewTarget(current *session.Document) session.ViewTar
 		t.Selection = state.selection.sourceSelection
 		t.CrossBlock = state.selection.tableText != nil || !state.selection.editable
 		t.Index = state.selection.anchorIndex
-		at := utf8.RuneCountInString(renderedPlain(&state.parsed, t.Index)[:min(state.selection.anchorOffset, len(renderedPlain(&state.parsed, t.Index)))])
+		at := utf8.RuneCountInString(markdownview.Plain(&state.parsed, t.Index)[:min(state.selection.anchorOffset, len(markdownview.Plain(&state.parsed, t.Index)))])
 		t.InputSelection = text.Range{Start: at, End: at}
 		if v := state.selection.anchorVirtual; v != nil {
-			t.Virtual = &session.VirtualSelection{Kind: string(v.kind), Start: v.start, End: v.end, Depth: v.depth, SuffixBytes: len(v.suffix), Insert: v.insert, Literal: v.literal}
+			t.Virtual = &session.VirtualSelection{Kind: string(v.Kind), Start: v.Start, End: v.End, Depth: v.Depth, SuffixBytes: len(v.Suffix), Insert: v.Insert, Literal: v.Literal}
 		}
 		return t
 	}
@@ -152,16 +152,16 @@ func (state *model) restoreViewTarget(t session.ViewTarget) bool {
 	if t.Index < 0 {
 		return false
 	}
-	var v *renderedVirtualState
+	var v *markdownview.VirtualBlock
 	if p := t.Virtual; p != nil {
 		source := current.Text()
 		if p.Start < 0 || p.End < p.Start || p.End > len(source) || p.SuffixBytes < 0 || p.SuffixBytes > p.End-p.Start {
 			return false
 		}
 		suffix := source[p.End-p.SuffixBytes : p.End]
-		v = &renderedVirtualState{kind: markdownedit.Kind(p.Kind), start: p.Start, end: p.End, depth: p.Depth, suffix: suffix, insert: p.Insert, literal: p.Literal}
+		v = &markdownview.VirtualBlock{Kind: markdownedit.Kind(p.Kind), Start: p.Start, End: p.End, Depth: p.Depth, Suffix: suffix, Insert: p.Insert, Literal: p.Literal}
 	}
-	state.restoreFormatTarget(formatViewTarget{index: t.Index, cell: t.Cell, selection: t.InputSelection, virtual: v, continueLink: t.ContinueLink})
+	state.restoreFormatTarget(markdownview.FormatTarget{Index: t.Index, Cell: t.Cell, Selection: t.InputSelection, Virtual: v, ContinueLink: t.ContinueLink})
 	_, input := state.renderedStructureInput()
 	if input == nil {
 		return false
@@ -232,7 +232,7 @@ func (state *model) restoreNativeViewSelection(current *session.Document) bool {
 	blocks := markdownedit.Parse([]byte(src))
 	for row := range state.parsed.Blocks {
 		for _, block := range blocks {
-			if !specialBlockMatches(src, &state.parsed, row, block) {
+			if !markdownview.SpecialBlockMatches(src, &state.parsed, row, block) {
 				continue
 			}
 			if block.Kind == markdownedit.FencedCode && a >= block.Code.Start && b <= block.Code.End {
@@ -278,7 +278,7 @@ func (state *model) restoreNativeViewSelection(current *session.Document) bool {
 			return state.restoreMarkdownCommandCaret(sel)
 		}
 	}
-	if a == b && (a == len(src) || strings.Trim(src[a:sourceLineEnd(src, a)], " \t\r\n") == "") {
+	if a == b && (a == len(src) || strings.Trim(src[a:markdownedit.SourceLineEnd(src, a)], " \t\r\n") == "") {
 		return state.restoreMarkdownCommandCaret(sel)
 	}
 	return false

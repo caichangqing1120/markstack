@@ -18,6 +18,7 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 )
 
 func pumpAndSync(t *testing.T, state *model, driver *app.Driver) {
@@ -83,7 +84,7 @@ func TestH01_LocalIMECompositionGrowthShrinkAndHeadingRuleSync(t *testing.T) {
 			t.Fatalf("Compose(%q) did not hit local composition projection", syllable)
 		}
 		wantVisible := "普通中英混排起始段落 MarkStack." + syllable
-		if got := renderedPlain(&state.parsed, 0); got != wantVisible {
+		if got := markdownview.Plain(&state.parsed, 0); got != wantVisible {
 			t.Fatalf("Compose(%q) renderedPlain=%q, want %q (must not accumulate prior preedit)", syllable, got, wantVisible)
 		}
 		for i, sb := range state.preview.sourceBlocks {
@@ -147,7 +148,7 @@ func TestH01_LocalIMECompositionGrowthShrinkAndHeadingRuleSync(t *testing.T) {
 	if state.session.Current().Text() != source || state.session.Current().Dirty() {
 		t.Fatalf("cancel dirtied or mutated source: dirty=%v text=%q", state.session.Current().Dirty(), state.session.Current().Text())
 	}
-	if got := renderedPlain(&state.parsed, 0); got != "普通中英混排起始段落 MarkStack." {
+	if got := markdownview.Plain(&state.parsed, 0); got != "普通中英混排起始段落 MarkStack." {
 		t.Fatalf("after cancel renderedPlain=%q", got)
 	}
 }
@@ -191,7 +192,7 @@ func TestH02_MixedCJKLatEmojiForwardReverseSelectionAndCancel(t *testing.T) {
 			if state.preview.perf.imeLocalHitCount <= beforeHits {
 				t.Fatalf("%s: expected local composition hit on CJK+Latin+emoji selection replacement", name)
 			}
-			if got := renderedPlain(&state.parsed, 0); got != "前言nihaoAlpha🎉尾文" {
+			if got := markdownview.Plain(&state.parsed, 0); got != "前言nihaoAlpha🎉尾文" {
 				t.Fatalf("%s: projected text=%q, want %q", name, got, "前言nihaoAlpha🎉尾文")
 			}
 
@@ -356,8 +357,8 @@ func TestH04_LocalCompositionMatchesFullRebuildDifferential(t *testing.T) {
 
 	assertEqual := func(step string) {
 		t.Helper()
-		if renderedPlain(&localState.parsed, 0) != renderedPlain(&fullState.parsed, 0) {
-			t.Fatalf("%s: text mismatch local=%q full=%q", step, renderedPlain(&localState.parsed, 0), renderedPlain(&fullState.parsed, 0))
+		if markdownview.Plain(&localState.parsed, 0) != markdownview.Plain(&fullState.parsed, 0) {
+			t.Fatalf("%s: text mismatch local=%q full=%q", step, markdownview.Plain(&localState.parsed, 0), markdownview.Plain(&fullState.parsed, 0))
 		}
 		if len(localState.preview.blocks) != len(fullState.preview.blocks) {
 			t.Fatalf("%s: block count mismatch %d != %d", step, len(localState.preview.blocks), len(fullState.preview.blocks))

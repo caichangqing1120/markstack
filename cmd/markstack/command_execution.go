@@ -159,7 +159,7 @@ func (r commandRegistry) formatTableCell(context formatContext) (row, column int
 	}
 	start := markdownedit.FormatLineStart(context.source, context.caret)
 	for _, cell := range context.block.Cells {
-		if cell.Start < start || cell.Start > formatLineEnd(context.source, start) {
+		if cell.Start < start || cell.Start > markdownedit.FormatLineEnd(context.source, start) {
 			continue
 		}
 		if cell.Start > context.caret {

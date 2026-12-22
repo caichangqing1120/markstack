@@ -9,7 +9,9 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 )
 
 func TestRenderedCrossCellSelectionReplacesOnlySelectedTextInOneUndo(t *testing.T) {
@@ -29,7 +31,7 @@ func TestRenderedCrossCellSelectionReplacesOnlySelectedTextInOneUndo(t *testing.
 		}
 		state.rich, state.table = renderedEditor{}, tableEditor{}
 		state.selection = renderedSelection{active: true, documentID: current.ID, source: source, first: 1, last: 1, anchorIndex: 1, extentIndex: 1, anchorOffset: anchor, firstOffset: a, lastOffset: b}
-		state.selection.refresh(&state.parsed, blocks, renderedMapping(&state.parsed, blocks))
+		state.selection.refresh(&state.parsed, blocks, markdownview.Mapping(&state.parsed, blocks))
 		if !state.selection.editable || state.selection.visible != "bc\tdef\tgh" {
 			t.Fatalf("character selection remained an atomic table: %+v", state.selection)
 		}

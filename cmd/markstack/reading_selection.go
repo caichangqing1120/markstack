@@ -7,6 +7,7 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/chromestate"
+	"markstack/internal/markdownview"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -318,7 +319,7 @@ func (state *previewView) readingSelectedText(reading *chromestate.ReadingSelect
 			return value[start:end]
 		}
 		if state.blocks[index].kind == markdown.Table {
-			value := renderedPlain(parsed, index)
+			value := markdownview.Plain(parsed, index)
 			start, end := part.Range([]byte(value))
 			return value[start:end]
 		}

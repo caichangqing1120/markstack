@@ -5,7 +5,9 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/text"
+
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 )
 
 func copyMarkdownReviewSelection(t *testing.T, source string, first, last, firstOffset, lastOffset int) (*model, renderedContextMenu) {
@@ -19,7 +21,7 @@ func copyMarkdownReviewSelection(t *testing.T, source string, first, last, first
 		first: first, last: last, firstOffset: firstOffset, lastOffset: lastOffset,
 		anchorIndex: first, anchorOffset: firstOffset,
 	}
-	selection.refresh(&state.parsed, blocks, renderedMapping(&state.parsed, blocks))
+	selection.refresh(&state.parsed, blocks, markdownview.Mapping(&state.parsed, blocks))
 	if !selection.editable || selection.start >= selection.end || selection.visible == "" {
 		t.Fatalf("fixture requires a mapped selection: %+v", selection)
 	}
@@ -91,7 +93,7 @@ func TestCopyMarkdownCrossBlockRejectsInterveningReferenceDefinition(t *testing.
 		first: 0, last: 2, firstOffset: 1, lastOffset: 2,
 		anchorIndex: 0, anchorOffset: 1,
 	}
-	selection.refresh(&state.parsed, blocks, renderedMapping(&state.parsed, blocks))
+	selection.refresh(&state.parsed, blocks, markdownview.Mapping(&state.parsed, blocks))
 	if selection.editable || !strings.HasPrefix(selection.visible, "efore\n") || !strings.HasSuffix(selection.visible, "\nAf") {
 		t.Fatalf("fixture requires an unmapped reference definition: %+v", selection)
 	}

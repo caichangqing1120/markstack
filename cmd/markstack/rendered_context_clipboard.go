@@ -9,6 +9,7 @@ import (
 	"github.com/vivaui/viva/text"
 
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 )
 
 func renderedContextMarkdown(state *model, menu renderedContextMenu) (string, bool) {
@@ -22,7 +23,7 @@ func renderedContextMarkdown(state *model, menu renderedContextMenu) (string, bo
 			return "", false
 		}
 		blocks := markdownedit.Parse(source)
-		sourceIndex := specialSourceBlockIndex(menu.source, &state.parsed, blockIndex, blocks)
+		sourceIndex := markdownview.SpecialSourceIndex(menu.source, &state.parsed, blockIndex, blocks)
 		if sourceIndex < 0 || blocks[sourceIndex].Kind != markdownedit.Table || cellIndex >= len(blocks[sourceIndex].Cells) {
 			return "", false
 		}
@@ -60,11 +61,11 @@ func renderedContextMarkdown(state *model, menu renderedContextMenu) (string, bo
 			return "", false
 		}
 		blocks := markdownedit.Parse(source)
-		mapping := renderedMapping(&state.parsed, blocks)
+		mapping := markdownview.Mapping(&state.parsed, blocks)
 		for row := selection.first; row <= selection.last; row++ {
 			index := mapping[row]
 			if index < 0 || index != mapping[selection.first]+row-selection.first ||
-				!blocks[index].Editable || blocks[index].IsCard() || renderedPlain(&state.parsed, row) != blocks[index].Visible {
+				!blocks[index].Editable || blocks[index].IsCard() || markdownview.Plain(&state.parsed, row) != blocks[index].Visible {
 				return "", false
 			}
 		}

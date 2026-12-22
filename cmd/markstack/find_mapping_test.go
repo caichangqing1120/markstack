@@ -10,6 +10,7 @@ import (
 	"github.com/vivaui/viva/markdown"
 
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 )
 
 const findMappingBody = "\u524d \U0001f469\u200d\U0001f4bb Needle \u4e2d Needle \u540e e\u0301"
@@ -32,7 +33,7 @@ func TestRenderedFindPlainMatchSurvivesUnrelatedFallbackBlocks(test *testing.T) 
 					state, driver, filename, original := renderedSourceCollisionFixture(context, scenario.source, dark, width)
 					target := -1
 					for index := range state.parsed.Blocks {
-						if renderedPlain(&state.parsed, index) == findMappingBody {
+						if markdownview.Plain(&state.parsed, index) == findMappingBody {
 							target = index
 							break
 						}
@@ -179,7 +180,7 @@ func BenchmarkRenderedMappingUnmappableBlocks(benchmark *testing.B) {
 			context.ResetTimer()
 			var mapping []int
 			for range context.N {
-				mapping = renderedMapping(&document, blocks)
+				mapping = markdownview.Mapping(&document, blocks)
 			}
 			context.StopTimer()
 			if len(mapping) != count || mapping[0] != -1 || mapping[count-1] != -1 {

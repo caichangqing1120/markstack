@@ -1,4 +1,4 @@
-package main
+package markdownview
 
 import (
 	"strings"
@@ -9,16 +9,16 @@ import (
 	"markstack/internal/markdownedit"
 )
 
-func specialSourceBlockIndex(source string, document *markdown.Document, renderedIndex int, blocks []markdownedit.Block) int {
+func SpecialSourceIndex(source string, document *markdown.Document, renderedIndex int, blocks []markdownedit.Block) int {
 	if renderedIndex < 0 || renderedIndex >= len(document.Blocks) {
 		return -1
 	}
-	if len(blocks) == len(document.Blocks) && specialBlockMatches(source, document, renderedIndex, blocks[renderedIndex]) {
+	if len(blocks) == len(document.Blocks) && SpecialBlockMatches(source, document, renderedIndex, blocks[renderedIndex]) {
 		return renderedIndex
 	}
 	match := -1
 	for index, block := range blocks {
-		if specialBlockMatches(source, document, renderedIndex, block) {
+		if SpecialBlockMatches(source, document, renderedIndex, block) {
 			if match >= 0 {
 				return -1
 			}
@@ -72,7 +72,7 @@ func specialCommentSourceIndex(source string, rendered markdown.Block, blocks []
 	return match
 }
 
-func specialBlockMatches(source string, document *markdown.Document, renderedIndex int, block markdownedit.Block) bool {
+func SpecialBlockMatches(source string, document *markdown.Document, renderedIndex int, block markdownedit.Block) bool {
 	rendered := &document.Blocks[renderedIndex]
 	if rendered.Quote != 0 {
 		return false
@@ -102,7 +102,7 @@ func specialBlockMatches(source string, document *markdown.Document, renderedInd
 	if lineStart != rendered.Start {
 		return false
 	}
-	lineEnd := sourceLineEnd(source, end)
+	lineEnd := markdownedit.SourceLineEnd(source, end)
 	if lineEnd > lineStart && source[lineEnd-1] == '\r' {
 		lineEnd--
 	}
@@ -112,14 +112,7 @@ func specialBlockMatches(source string, document *markdown.Document, renderedInd
 	return rendered.Kind != markdown.Code || strings.ReplaceAll(rendered.Text, "\r\n", "\n") == block.Code.Visible
 }
 
-func sourceLineEnd(source string, offset int) int {
-	if next := strings.IndexByte(source[offset:], '\n'); next >= 0 {
-		return offset + next
-	}
-	return len(source)
-}
-
-func renderedTableCellSourceMatches(source string, rendered *markdown.Block, cell markdownedit.Cell) bool {
+func TableCellMatches(source string, rendered *markdown.Block, cell markdownedit.Cell) bool {
 	if cell.Start < rendered.Start || cell.End < cell.Start || cell.End > rendered.End || rendered.End > len(source) {
 		return false
 	}
@@ -131,7 +124,7 @@ func renderedTableCellSourceMatches(source string, rendered *markdown.Block, cel
 	if row == 1 || row > 1 && row-1 != cell.Row || row == 0 && cell.Row != 0 {
 		return false
 	}
-	line := source[lineStart:sourceLineEnd(source, lineStart)]
+	line := source[lineStart:markdownedit.SourceLineEnd(source, lineStart)]
 	trimmed := strings.TrimSpace(line)
 	position := lineStart + len(line) - len(strings.TrimLeftFunc(line, unicode.IsSpace))
 	if strings.HasPrefix(trimmed, "|") {

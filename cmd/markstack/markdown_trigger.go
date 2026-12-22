@@ -48,7 +48,7 @@ func (state *model) m2ParagraphRange() (int, int, bool) {
 	return start, end, end == len(source) || source[end] == '\r' || source[end] == '\n'
 }
 
-func (state *model) applyM2Patch(start, end int, replacement string, index, caret, beforeCaret int, target *renderedVirtualState) bool {
+func (state *model) applyM2Patch(start, end int, replacement string, index, caret, beforeCaret int, target *markdownview.VirtualBlock) bool {
 	current := state.session.Current()
 	prior := &state.rich
 	before, beforeIndex, beforeVirtual := prior.source, prior.index, prior.virtualState()
@@ -62,7 +62,7 @@ func (state *model) applyM2Patch(start, end int, replacement string, index, care
 		return false
 	}
 	blocks := markdownedit.Parse([]byte(after))
-	normalizeRenderedTasks(&parsed, blocks)
+	markdownview.NormalizeTasks(&parsed, blocks)
 	if !validM2Target(&parsed, blocks, after, current.ID, index, caret, target) {
 		return false
 	}
@@ -70,7 +70,7 @@ func (state *model) applyM2Patch(start, end int, replacement string, index, care
 	targetBefore.Index = beforeIndex
 	targetBefore.InputSelection = text.Range{Start: beforeCaret, End: beforeCaret}
 	if v := beforeVirtual; v != nil {
-		targetBefore.Virtual = &session.VirtualSelection{Kind: string(v.kind), Start: v.start, End: v.end, Depth: v.depth, SuffixBytes: len(v.suffix), Insert: v.insert, Literal: v.literal}
+		targetBefore.Virtual = &session.VirtualSelection{Kind: string(v.Kind), Start: v.Start, End: v.End, Depth: v.Depth, SuffixBytes: len(v.Suffix), Insert: v.Insert, Literal: v.Literal}
 	}
 	selection := current.Editor.Selection()
 	if current.Editor.Caret() == selection.Start {
@@ -96,13 +96,13 @@ func (state *model) applyM2Patch(start, end int, replacement string, index, care
 	return true
 }
 
-func validM2Target(parsed *markdown.Document, blocks []markdownedit.Block, source string, documentID, index, caret int, target *renderedVirtualState) bool {
+func validM2Target(parsed *markdown.Document, blocks []markdownedit.Block, source string, documentID, index, caret int, target *markdownview.VirtualBlock) bool {
 	if target != nil {
 		_, ok := newRenderedVirtualEditor(documentID, source, index, caret, target)
 		return ok
 	}
 	if parsed.Blocks[index].Kind == markdown.Code || parsed.Blocks[index].Kind == markdown.Table {
-		position := specialSourceBlockIndex(source, parsed, index, blocks)
+		position := markdownview.SpecialSourceIndex(source, parsed, index, blocks)
 		if position < 0 {
 			return false
 		}
@@ -112,7 +112,7 @@ func validM2Target(parsed *markdown.Document, blocks []markdownedit.Block, sourc
 		}
 		return len(block.Cells) != 0 && block.Cells[0].Editable && caret <= utf8.RuneCountInString(block.Cells[0].Visible)
 	}
-	position := renderedMapping(parsed, blocks)[index]
+	position := markdownview.Mapping(parsed, blocks)[index]
 	return position >= 0 && caret <= utf8.RuneCountInString(blocks[position].Visible)
 }
 
@@ -198,7 +198,7 @@ func (state *model) updateM2Typing(beforeCaret int) bool {
 			return false
 		}
 		end = state.rich.virtualBlock.end
-		target := &renderedVirtualState{kind: kind, start: start + len(marker), end: start + len(marker) + len(suffix), insert: marker}
+		target := &markdownview.VirtualBlock{Kind: kind, Start: start + len(marker), End: start + len(marker) + len(suffix), Insert: marker}
 		state.applyM2Patch(start, end, marker+suffix, state.rich.index, 0, utf8.RuneCountInString(marker), target)
 		return true
 	}
@@ -216,8 +216,8 @@ func (state *model) updateM2Typing(beforeCaret int) bool {
 		return false
 	}
 	blocks := markdownedit.Parse([]byte(next))
-	normalizeRenderedTasks(&parsed, blocks)
-	mapping := renderedMapping(&parsed, blocks)
+	markdownview.NormalizeTasks(&parsed, blocks)
+	mapping := markdownview.Mapping(&parsed, blocks)
 	if mapping[rich.index] < 0 {
 		return false
 	}
@@ -234,9 +234,9 @@ func (state *model) updateM2Typing(beforeCaret int) bool {
 func (state *model) stageM2Literal(start, end int, value string, beforeCaret int, kind markdownedit.Kind) bool {
 	rich := &state.rich
 	encoded := markdownedit.LiteralMarkdown(value)
-	target := &renderedVirtualState{kind: kind, start: start, end: start + len(encoded), literal: true}
+	target := &markdownview.VirtualBlock{Kind: kind, Start: start, End: start + len(encoded), Literal: true}
 	if kind == markdownedit.ListItem {
-		target.insert = rich.virtualBlock.insert
+		target.Insert = rich.virtualBlock.insert
 	}
 	return state.applyM2Patch(start, end, encoded, rich.index, utf8.RuneCountInString(value), beforeCaret, target)
 }
@@ -255,7 +255,7 @@ func (state *model) syncM2Literal(beforeCaret int) bool {
 	plain.virtualBlock.literal = false
 	if _, err := virtualBlockSource(&plain, value); err == nil {
 		target := plain.virtualState()
-		target.end = start + len(value) + len(target.suffix)
+		target.End = start + len(value) + len(target.Suffix)
 		if state.applyM2Patch(start, end, value, rich.index, rich.input.Caret(), beforeCaret, target) {
 			return true
 		}
@@ -291,7 +291,7 @@ func (state *model) enterM2Marker() gfx.EventResult {
 	}
 	replacement := value + newline + newline
 	position := start + len(replacement)
-	target := &renderedVirtualState{kind: markdownedit.Paragraph, start: position, end: position, insert: newline + newline}
+	target := &markdownview.VirtualBlock{Kind: markdownedit.Paragraph, Start: position, End: position, Insert: newline + newline}
 	if state.applyM2Patch(start, state.rich.virtualBlock.end, replacement, state.rich.index+1, 0, rich.input.Caret(), target) {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 	}
@@ -370,8 +370,8 @@ func tryFormattedM2Inline(state *model, beforeCaret int, value string, caretByte
 		return false
 	}
 	blocks := markdownedit.Parse([]byte(next))
-	normalizeRenderedTasks(&parsed, blocks)
-	mapping := renderedMapping(&parsed, blocks)
+	markdownview.NormalizeTasks(&parsed, blocks)
+	mapping := markdownview.Mapping(&parsed, blocks)
 	if mapping[rich.index] < 0 {
 		return false
 	}

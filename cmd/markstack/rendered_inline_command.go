@@ -23,7 +23,7 @@ func inlineSourceSelection(source string, block markdownedit.Block, selection te
 	if selection.Start < 0 || selection.End < 0 || max(selection.Start, selection.End) > len([]rune(block.Visible)) {
 		return editing.Selection{}, false
 	}
-	locator, i := blockLocator(source, block)
+	locator, i := markdownedit.BlockLocator(source, block)
 	if locator == nil {
 		return editing.Selection{}, false
 	}
@@ -34,25 +34,6 @@ func inlineSourceSelection(source string, block markdownedit.Block, selection te
 	}
 	sel := editing.TextSelection(start, end)
 	return sel, sel.Validate(source) == nil
-}
-
-// blockLocator projects a single block fragment instead of reparsing the whole
-// document. Full-document locators stay as a fallback for unusual fragments.
-func blockLocator(source string, block markdownedit.Block) (*markdownedit.Locator, int) {
-	if block.Start >= 0 && block.End > block.Start && block.End <= len(source) {
-		fragment := source[block.Start:block.End]
-		locator := markdownedit.NewLocator([]byte(fragment))
-		if len(locator.Blocks) == 1 && locator.Blocks[0].Start == 0 && locator.Blocks[0].Visible == block.Visible {
-			locator.Shift(block.Start)
-			return locator, 0
-		}
-	}
-	locator := markdownedit.NewLocator([]byte(source))
-	i := locator.BlockAt(block.Start)
-	if i < 0 || locator.Blocks[i].Start != block.Start {
-		return nil, -1
-	}
-	return locator, i
 }
 
 func (state *model) renderedInlineSelection(wholeWhenCollapsed bool) (editing.Selection, bool) {
@@ -92,7 +73,7 @@ func (state *model) commitRenderedInline(sel editing.Selection, r command.Result
 			sel = actual
 		}
 	}
-	r = validateRenderedInlineResult(r)
+	r = command.ValidateInlineResult(r)
 	result := applyMarkdownCommandWithSelection(state, sel, r, true)
 	state.focusRequest = result.Focus
 	if r.Err == nil && len(r.Patches) > 0 && link && state.rich.active && state.rich.input != nil {
@@ -160,21 +141,4 @@ func runSourceInlineCommand(state *model, cmd formatCommand) bool {
 	}
 	commitInlineSelectionResult(state, sel, sourceID, result)
 	return true
-}
-
-// The command layer can format valid source that the legacy visible-text
-// surface cannot continue editing. Keep those editor surfaces protected until
-// their source projection/history handoff is verified.
-func validateRenderedInlineResult(r command.Result) command.Result {
-	if r.Err != nil || r.Snapshot == nil {
-		return r
-	}
-	for _, b := range r.Snapshot.Blocks {
-		if r.Sel.Head >= b.Start && r.Sel.Head <= b.End && b.Kind != markdownedit.Paragraph && !b.Editable {
-			r.Patches = nil
-			r.Err = command.ErrInlineBoundary
-			return r
-		}
-	}
-	return r
 }

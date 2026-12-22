@@ -324,8 +324,8 @@ func (r eventRouter) dispatchSourceComposingTab(event gfx.KeyEvent) (gfx.EventRe
 	current := s.session.Current()
 	source := current.Text()
 	caret := byteOffsetOfRune(source, current.Editor.Caret())
-	_, prefix, _ := splitFormatPrefix(source[markdownedit.FormatLineStart(source, caret):formatLineEnd(source, caret)])
-	if prefix != "" && formatHeadingLevel(prefix) == 0 && prefix[0] != '>' {
+	_, prefix, _ := markdownedit.SplitFormatPrefix(source[markdownedit.FormatLineStart(source, caret):markdownedit.FormatLineEnd(source, caret)])
+	if prefix != "" && markdownedit.FormatHeadingLevel(prefix) == 0 && prefix[0] != '>' {
 		if s.refuseComposingFormat() {
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: s.focusRequest}, true
 		}

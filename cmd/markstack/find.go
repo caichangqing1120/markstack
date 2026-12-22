@@ -14,8 +14,8 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/cmd/markstack/vivaapp"
-
 	"markstack/internal/docfind"
+	"markstack/internal/markdownview"
 	"markstack/internal/richedit"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
@@ -66,7 +66,7 @@ func openDocumentFind(state *model) {
 		case current.Kind == workspace.MarkdownKind && state.mode == readMode && !state.reading.Selection.Empty() && readingSelectionValid(&state.reading, state.mode, state.session.Current()):
 			selection := readingHighlight(&state.reading)
 			blocks := state.preview.sourceBlocks
-			a, b, prefix, suffix, ok := renderedSelectionSourceRange([]byte(current.Text()), blocks, renderedMapping(&state.parsed, blocks), selection.first, selection.last, selection.firstOffset, selection.lastOffset)
+			a, b, prefix, suffix, ok := renderedSelectionSourceRange([]byte(current.Text()), blocks, markdownview.Mapping(&state.parsed, blocks), selection.first, selection.last, selection.firstOffset, selection.lastOffset)
 			state.find.scope = text.Span{}
 			if ok && prefix == "" && suffix == "" {
 				state.find.scope = text.Span{Start: a, End: b}

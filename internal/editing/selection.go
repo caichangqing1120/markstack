@@ -9,6 +9,10 @@ import (
 	"markstack/internal/grapheme"
 )
 
+// RuneRange stores native editor rune indices. Source selections and
+// Markdown patches continue to use byte offsets.
+type RuneRange = struct{ Start, End int }
+
 type Affinity uint8
 
 const (

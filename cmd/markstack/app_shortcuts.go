@@ -519,8 +519,8 @@ func (state *model) onContextTabShortcut(event gfx.KeyEvent, action keybindings.
 			current := state.session.Current()
 			source := current.Text()
 			caret := byteOffsetOfRune(source, current.Editor.Caret())
-			_, prefix, _ := splitFormatPrefix(source[markdownedit.FormatLineStart(source, caret):formatLineEnd(source, caret)])
-			if prefix != "" && formatHeadingLevel(prefix) == 0 && prefix[0] != '>' {
+			_, prefix, _ := markdownedit.SplitFormatPrefix(source[markdownedit.FormatLineStart(source, caret):markdownedit.FormatLineEnd(source, caret)])
+			if prefix != "" && markdownedit.FormatHeadingLevel(prefix) == 0 && prefix[0] != '>' {
 				context := state.formatContext()
 				if context.block.List != nil {
 					state.indentFormatSource(context, outdent)

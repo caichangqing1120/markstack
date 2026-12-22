@@ -39,6 +39,7 @@ var (
 type publicationPanel struct {
 	expanded                                 string
 	open, selection, returning               bool
+	saving                                   bool
 	options                                  publicationSettings
 	request                                  publicationRequest
 	scan                                     panelScan[publicationResult]
@@ -313,6 +314,14 @@ func (p *publicationPanel) verifySource(s *model) error {
 }
 
 func (p *publicationPanel) save(s *model, pick func(vivaapp.SaveFileOptions) (string, error)) error {
+	if p.saving {
+		return vivaapp.ErrCanceled
+	}
+	p.saving = true
+	defer func() {
+		p.saving = false
+		s.invalidator.Invalidate()
+	}()
 	if p.repair != nil {
 		return workspace.ErrConflict
 	}

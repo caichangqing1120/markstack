@@ -151,6 +151,7 @@ Motivation
 }
 
 func TestRealWorldDialectsLaTeXAndPDFEmojiFallback(t *testing.T) {
+	t.Setenv("MARKSTACK_PDF_SUPPLEMENTARY_FONT", "none")
 	t.Setenv("VIVA_HEADLESS", "1")
 	privDir := filepath.Join(t.TempDir(), "private")
 	t.Setenv("MARKSTACK_SETTINGS_PATH", filepath.Join(privDir, "settings.json"))

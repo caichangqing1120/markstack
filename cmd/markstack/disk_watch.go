@@ -365,7 +365,7 @@ func (watch *diskWatch) applyObservations(state *model, changed []diskwatch.Obse
 				break
 			}
 		}
-		if target == nil || !target.SavedRevision().Same(obs.Baseline) {
+		if target == nil || !target.SavedRevision().Same(obs.Baseline) || !watch.poller.IsCurrent(obs) {
 			continue
 		}
 		watch.applyObservation(state, target, obs.Observed, false)
@@ -386,9 +386,6 @@ func (watch *diskWatch) applyObservation(state *model, document *session.Documen
 	}
 	entry.observed = observed
 	watch.entries[document] = entry
-	if watch.poller != nil {
-		watch.poller.RecordObserved(document.ID, entry.path, entry.baseline, observed)
-	}
 	if state.preferences.ExternalChangePolicy == "auto_reload" && !showAgain && observed.Available() && !observed.Same(entry.baseline) &&
 		entry.baseline.Same(document.SavedRevision()) && !document.Dirty() && !state.hasCommittedProjectionFor(document) && !state.documentComposing(document) && state.session.Pending() == nil {
 		selection := document.Editor.Selection()
@@ -532,16 +529,20 @@ func (state *model) drainDiskWatch() {
 }
 
 func (state *model) observeDisk(document *session.Document, showAgain bool) diskWatchEntry {
-	entry := state.persistence.diskWatch.entries[document]
+	watch := &state.persistence.diskWatch
+	entry := watch.entries[document]
 	if entry.path != document.Path || !entry.baseline.Same(document.SavedRevision()) {
 		state.syncDiskWatch()
-		entry = state.persistence.diskWatch.entries[document]
+		entry = watch.entries[document]
 	}
 	if entry.path == "" {
 		return entry
 	}
 	observed := workspace.ReadDiskRevision(entry.path)
-	return state.persistence.diskWatch.applyObservation(state, document, observed, showAgain)
+	// Only a synchronous read publishes an observation here. Queued reads
+	// already updated the poller and must never overwrite a newer revision.
+	watch.poller.RecordObserved(document.ID, entry.path, entry.baseline, observed)
+	return watch.applyObservation(state, document, observed, showAgain)
 }
 
 func (watch *diskWatch) openReload(state *model, document *session.Document, expected workspace.DiskRevision) {

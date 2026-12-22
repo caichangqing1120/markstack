@@ -151,9 +151,24 @@ func TestPollerRecordObservedSuppressesDuplicateCallback(t *testing.T) {
 	}
 	base := workspace.ReadDiskRevision(p)
 
+	// Hold the first background read until RecordObserved has completed.
+	// A valid notification before that call would not be a duplicate.
+	ready := make(chan struct{})
+	release := sync.OnceFunc(func() { close(ready) })
+	defer release()
+	read := make(chan struct{}, 1)
 	var callbacks atomic.Int64
 	poller := NewPoller(Config{
 		Interval: 2 * time.Millisecond,
+		ReadRevision: func(name string) workspace.DiskRevision {
+			<-ready
+			rev := workspace.ReadDiskRevision(name)
+			select {
+			case read <- struct{}{}:
+			default:
+			}
+			return rev
+		},
 		OnChange: func(ctx context.Context, changed []Observation) {
 			callbacks.Add(1)
 		},
@@ -166,11 +181,18 @@ func TestPollerRecordObservedSuppressesDuplicateCallback(t *testing.T) {
 	}
 	obs := workspace.ReadDiskRevision(p)
 	poller.RecordObserved(3, p, base, obs)
+	release()
+	select {
+	case <-read:
+	case <-time.After(3 * time.Second):
+		t.Fatal("background poll did not run")
+	}
+	// PollNow waits for the background read and callback to finish.
 
 	if changed := poller.PollNow(); len(changed) != 0 {
 		t.Fatalf("PollNow returned duplicate change after RecordObserved: %+v", changed)
 	}
-	time.Sleep(20 * time.Millisecond)
+	poller.Stop()
 	if callbacks.Load() != 0 {
 		t.Fatalf("background poller emitted duplicate callback after RecordObserved: %d", callbacks.Load())
 	}

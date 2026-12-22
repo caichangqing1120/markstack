@@ -229,9 +229,9 @@ func TestRenderedStructuralHistorySurvivesFormatRebasing(test *testing.T) {
 					}
 					expectRenderedCollisionSave(context, state, driver, filename, bytesFor(scenario.typed))
 					if scenario.name == "paste" {
-						state.applyHeadingLevel(2)
+						state.runFormat(cmdHeading2)
 					} else {
-						state.applyBoldBlock()
+						state.runFormat(cmdBold)
 					}
 					if err := driver.Pump(); err != nil {
 						context.Fatal(err)
@@ -309,9 +309,9 @@ func TestRenderedStructuralRedoIsDiscardedByNewFormattedBranch(test *testing.T) 
 						context.Fatal(err)
 					}
 					if scenario.name == "paste" {
-						state.applyHeadingLevel(2)
+						state.runFormat(cmdHeading2)
 					} else {
-						state.applyBoldBlock()
+						state.runFormat(cmdBold)
 					}
 					if err := driver.Pump(); err != nil {
 						context.Fatal(err)
@@ -377,7 +377,7 @@ func TestRenderedStructuralRedoSurvivesCompositionCancel(test *testing.T) {
 				if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
 					context.Fatal(err)
 				}
-				state.applyBoldBlock()
+				state.runFormat(cmdBold)
 				if err := driver.Pump(); err != nil {
 					context.Fatal(err)
 				}

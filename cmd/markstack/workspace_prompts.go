@@ -39,7 +39,7 @@ func (state *model) runWorkspacePrompt(wp aicontext.WorkspacePrompt) {
 	expanded = strings.ReplaceAll(expanded, "{{document}}", docText)
 
 	if wp.Mode == "chat" || cur == nil || cur.Kind != workspace.MarkdownKind || cur.ReadOnly() {
-		state.outline = true
+		state.panes.Outline = true
 		state.aiCtrl().selectRightPane("ai")
 		state.aiChat.editor = text.NewEditor("")
 		state.aiCtrl().sendAIChat(expanded)

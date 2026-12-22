@@ -82,7 +82,7 @@ func TestTableEdgeActionsLeaveTextAndPaneDividersAccessible(t *testing.T) {
 				state, driver := testDriver(t)
 				const source = "# Head\n\n| Center | Right |\n| :---: | ---: |\n| middle | data |\n| bottom | last |\n\nTail\n"
 				state.session.Current().Replace(source)
-				state.outline = width > 740
+				state.panes.Outline = width > 740
 				if err := driver.Resize(width, 520); err != nil {
 					t.Fatal(err)
 				}
@@ -91,7 +91,7 @@ func TestTableEdgeActionsLeaveTextAndPaneDividersAccessible(t *testing.T) {
 				frame := driver.Snapshot()
 				cellHit := tableControlHit(t, frame.Hits, tableInputID)
 				dividers := []gfx.Hit{tableControlHit(t, frame.Hits, sidebarResizeID)}
-				if state.outline {
+				if state.panes.Outline {
 					dividers = append(dividers, tableControlHit(t, frame.Hits, outlineResizeID))
 				}
 				ids := []gfx.ID{tableMoreID, tableCopyID, tableRowGripID, tableColumnGripID, tableActions.At(int(markdownedit.RowBelow)), tableActions.At(int(markdownedit.ColumnRight))}

@@ -78,10 +78,10 @@ func TestTableSelectionReleaseClearsDragBehindOverlays(t *testing.T) {
 func TestPaneKeyReleaseDoesNotResizeOrSave(t *testing.T) {
 	keyboardAuditEnvironment(t)
 	state, _ := testDriver(t)
-	state.chrome.sidebarWidth, state.chrome.paneViewport = 280, 1200
+	state.panes.SidebarWidth, state.chrome.viewport.Width = 280, 1200
 	before := state.preferences.SidebarWidth
 	state.onPaneKey(gfx.KeyEvent{Target: sidebarResizeID, Key: gfx.KeyLeft, Release: true})
-	if state.chrome.sidebarWidth != 280 || state.preferences.SidebarWidth != before {
+	if state.panes.SidebarWidth != 280 || state.preferences.SidebarWidth != before {
 		t.Fatal("key release resized the pane and persisted preferences")
 	}
 }

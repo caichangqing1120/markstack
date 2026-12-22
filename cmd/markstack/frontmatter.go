@@ -59,7 +59,7 @@ func (state *model) flushCardDraft() bool {
 		return true
 	}
 	state.syncRendered(state.session.Current())
-	state.syncCodeBlock(state.session.Current())
+	state.syncCodeBlockEdit(state.session.Current(), nil)
 	syncTableCell(state, state.session.Current())
 	if !state.hasCardDraft() {
 		return true

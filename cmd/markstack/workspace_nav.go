@@ -63,7 +63,7 @@ func anyDetachedWindowUsesRoot(entries []detachedWindowEntry, root string, seen 
 
 func finishWorkspaceSwitch(state *model, previousRoot string, openSidebar bool) {
 	if openSidebar {
-		state.sidebar = true
+		state.panes.Sidebar = true
 	}
 	state.tree.dismissMenu()
 	state.cancelFileAction()

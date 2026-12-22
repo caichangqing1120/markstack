@@ -45,8 +45,8 @@ type shortcutPanel struct {
 }
 
 // confirmingShortcuts reports an open clear-all or restore confirmation.
-func (state *model) confirmingShortcuts() bool {
-	return state.settings.shortcutsResetAll || state.settings.shortcuts.resetPending != keybindings.None
+func (settings *settingsPanel) confirmingShortcuts() bool {
+	return settings.shortcutsResetAll || settings.shortcuts.resetPending != keybindings.None
 }
 
 // openShortcutConfirmation leaves recording and remembers what the

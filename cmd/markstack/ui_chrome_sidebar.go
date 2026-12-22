@@ -132,7 +132,7 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 		reserveRight = 72
 	}
 	paintSidebarBrand(canvas, palette, bounds, local, reserveRight)
-	iconButton(canvas, sidebarToggleID, icons.PanelLeft, "", state.preferences.Shortcuts.Hint(local("收起侧边栏", "Hide sidebar"), keybindings.ViewSidebar), ui.Rect{X: bounds.Width - 36, Y: (topBarHeight - 26) / 2, Width: 26, Height: 26}, true, false, palette, func() { state.sidebar = false })
+	iconButton(canvas, sidebarToggleID, icons.PanelLeft, "", state.preferences.Shortcuts.Hint(local("收起侧边栏", "Hide sidebar"), keybindings.ViewSidebar), ui.Rect{X: bounds.Width - 36, Y: (topBarHeight - 26) / 2, Width: 26, Height: 26}, true, false, palette, func() { state.panes.Sidebar = false })
 
 	const footerHeight = float32(40)
 	footerTop := bounds.Y + bounds.Height - footerHeight

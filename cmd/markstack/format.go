@@ -174,13 +174,6 @@ func floatingLinkAnchorBounds(state *model, bounds ui.Rect) ui.Rect {
 	return ui.Rect{X: boxX + 12 - 16, Y: boxY - 6, Width: width + 16, Height: height + 6}
 }
 
-func (state *model) applyBlockFormat(option int) {
-	commands := [...]formatCommand{cmdQuote, cmdBullet, cmdOrdered, cmdTask, cmdCodeBlock, cmdLegacyTable}
-	if option >= 0 && option < len(commands) {
-		state.runFormat(commands[option])
-	}
-}
-
 func (state *model) openLinkEditor() {
 	if state.refuseComposingFormat() {
 		return
@@ -398,22 +391,6 @@ func (state *model) applyLinkBlock() {
 	state.chrome.linkOpen = false
 }
 
-func (state *model) applyBoldBlock() {
-	state.applyWholeBlockStyle("**")
-}
-
-func (state *model) applyWholeBlockStyle(marker string) {
-	if state.refuseComposingFormat() {
-		return
-	}
-	for cmd, pair := range formatWrappers {
-		if pair[0] == marker {
-			state.runRenderedInline(cmd)
-			return
-		}
-	}
-}
-
 func (state *renderedEditor) resetRenderedInputHistory() {
 	selection := state.input.Selection()
 	if state.input.Caret() == selection.Start {
@@ -425,11 +402,7 @@ func (state *renderedEditor) resetRenderedInputHistory() {
 	state.imeState.pendingCross = false
 }
 
-func (state *model) resetRenderedFormatHistory(before string) {
-	state.resetRenderedFormatHistoryWithContinuation(before, false)
-}
-
-func (state *model) resetRenderedFormatHistoryWithContinuation(before string, continueLink bool) {
+func (state *model) resetRenderedFormatHistory(before string, continueLink bool) {
 	rich := &state.rich
 	if !continueLink {
 		rich.linkTail.continueSourceEnd = 0
@@ -441,10 +414,4 @@ func (state *model) resetRenderedFormatHistoryWithContinuation(before string, co
 		rich.linkTail.continueCaret = max(selection.Start, selection.End)
 	}
 	state.rememberCurrentView(false)
-}
-
-func (state *model) applyHeadingLevel(level int) {
-	if level >= 0 && level <= 6 {
-		state.runFormat(cmdParagraph + formatCommand(level))
-	}
 }

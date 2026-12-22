@@ -384,7 +384,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		index := state.rich.index
 		block := &state.parsed.Blocks[index]
 		textInset, size, weight := renderedTextGeometry(&state.parsed, index, ui.Rect{Width: width}, state.dark, readingSize)
-		textInset -= state.revealedTaskInset(index, width, readingSize)
+		textInset -= state.rich.revealedTaskInset(&state.parsed, index, width, readingSize)
 		lineHeight := bodyLineHeight
 		if block.Kind == markdown.Heading {
 			_, lineHeight = markdownHeadingGeometry(block.Level, state.dark, readingSize)
@@ -514,7 +514,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	} else if state.mode == renderedMode && state.selection.active {
 		state.preview.PaintSelectionRange(canvas, paint, &state.selection)
 	} else if state.mode == readMode && !state.reading.Selection.Empty() {
-		selection := state.readingHighlight()
+		selection := readingHighlight(&state.reading)
 		state.preview.PaintSelectionRange(canvas, paint, &selection)
 	} else {
 		state.preview.Paint(canvas, paint)
@@ -535,7 +535,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 				state.message = err.Error()
 			}
 		} else {
-			state.openImageInspector(current, state.preview.clickedImage)
+			state.openImageInspectorBitmap(current, image)
 		}
 	}
 	if state.preview.clickedInlineValid {

@@ -58,7 +58,7 @@ func (state *model) onRenderedDocumentHistoryShortcut(event gfx.KeyEvent) gfx.Ev
 	}
 	state.chrome.fileMenuOpen = false
 	state.syncRendered(current)
-	state.syncCodeBlock(current)
+	state.syncCodeBlockEdit(current, nil)
 	syncTableCell(state, current)
 	eventCommand := vivaapp.TextEvent{Kind: vivaapp.TextCommandEvent, Command: command}
 	var err error

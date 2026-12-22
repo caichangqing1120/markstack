@@ -57,7 +57,7 @@ func (state *model) onMarkdownSourceTextEvent(event vivaapp.TextEvent) (vivaapp.
 	historyTraversal := event.Kind == vivaapp.TextCommandEvent && (event.Command == vivaapp.TextUndo || event.Command == vivaapp.TextRedo)
 	defer func() {
 		if err := current.SyncEncoding(); err != nil {
-			state.noteEncodingSaveFailure(current, err)
+			state.chrome.noteEncodingSaveFailure(current, err)
 			state.message = err.Error()
 		}
 		if !historyTraversal && current.Editor.CommittedString() != before {
@@ -246,7 +246,7 @@ func (state *model) pasteMarkdownClipboardImage(document *session.Document, star
 		return err
 	}
 	if cfg := state.imageHost.cfg; cfg.Mode == imagehost.ModeHTTP || cfg.Mode == imagehost.ModeS3 {
-		state.startImagePaste(cfg, document, start, end, image, rendered...)
+		_ = state.startImagePasteWithName(cfg, document, start, end, "image.png", image, state.local("正在上传剪贴板图片…", "Uploading clipboard image…"), "", "", rendered...)
 		return nil
 	}
 	if !defaultLocalImageConfig(state.imageHost.cfg.Local) {
@@ -289,10 +289,6 @@ func pasteLocalMarkdownImage(document *session.Document, start, end int, image [
 		return err
 	}
 	return applyMarkdownImageCommand(document, start, end, candidate)
-}
-
-func (state *model) startImagePaste(cfg imagehost.Config, document *session.Document, start, end int, image []byte, rendered ...bool) {
-	_ = state.startImagePasteWithName(cfg, document, start, end, "image.png", image, state.local("正在上传剪贴板图片…", "Uploading clipboard image…"), "", "", rendered...)
 }
 
 func (state *model) startImagePasteWithName(cfg imagehost.Config, document *session.Document, start, end int, filename string, image []byte, feedback, prefix, suffix string, rendered ...bool) error {

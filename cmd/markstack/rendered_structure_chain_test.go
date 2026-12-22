@@ -295,7 +295,7 @@ func TestRenderedStructureChainInterleavesInputFormatAndEarlierCycles(test *test
 					if err := driver.Type("P"); err != nil {
 						context.Fatal(err)
 					}
-					state.applyBoldBlock()
+					state.runFormat(cmdBold)
 					if err := driver.Pump(); err != nil {
 						context.Fatal(err)
 					}
@@ -306,7 +306,7 @@ func TestRenderedStructureChainInterleavesInputFormatAndEarlierCycles(test *test
 					if err := driver.Type("Q"); err != nil {
 						context.Fatal(err)
 					}
-					state.applyHeadingLevel(2)
+					state.runFormat(cmdHeading2)
 					if err := driver.Pump(); err != nil {
 						context.Fatal(err)
 					}
@@ -395,7 +395,7 @@ func TestRenderedStructureChainInterleavesInputFormatAndEarlierCycles(test *test
 					if err := driver.Type("N"); err != nil {
 						context.Fatal(err)
 					}
-					state.applyBoldBlock()
+					state.runFormat(cmdBold)
 					if err := driver.Pump(); err != nil {
 						context.Fatal(err)
 					}

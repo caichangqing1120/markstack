@@ -7,6 +7,7 @@ import (
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
@@ -75,7 +76,7 @@ func (selection *renderedSelection) refreshTableText(document *markdown.Document
 
 func restoreTableCellSourceSelection(state *model, row int, block markdownedit.Block, selection editing.Selection) bool {
 	a, b := selection.Range()
-	base, _ := state.renderedTableRange(row)
+	base, _ := renderedTableRange(&state.parsed, row)
 	for i, cell := range block.Cells {
 		if !cell.Editable || a < cell.Start || b > cell.End {
 			continue

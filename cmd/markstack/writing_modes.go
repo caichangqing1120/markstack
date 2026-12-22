@@ -11,11 +11,12 @@ import (
 )
 
 type writingMotion struct {
-	sentence bool
-	proof    writingProof
-	key      writingCaret
-	tracking bool
-	scroll   scrollMotion
+	focusRuns []components.CodeEditorRun
+	sentence  bool
+	proof     writingProof
+	key       writingCaret
+	tracking  bool
+	scroll    scrollMotion
 }
 
 type writingCaret struct {
@@ -73,14 +74,14 @@ func dimmed(color, background ui.Color) ui.Color {
 	return color
 }
 
-func (state *model) sourceFocusRuns(line string, palette colors, runs []components.CodeEditorRun, dim bool) []components.CodeEditorRun {
+func (writing *writingMotion) sourceFocusRuns(line string, palette colors, runs []components.CodeEditorRun, dim bool) []components.CodeEditorRun {
 	if !dim {
 		return markdownSourceRuns(line, palette, runs)
 	}
-	state.focusRuns = markdownSourceRuns(line, palette, state.focusRuns)
+	writing.focusRuns = markdownSourceRuns(line, palette, writing.focusRuns)
 	runs = runs[:0]
 	position := 0
-	for _, run := range state.focusRuns {
+	for _, run := range writing.focusRuns {
 		if position < run.Start {
 			runs = append(runs, components.CodeEditorRun{Start: position, End: run.Start, Color: dimmed(palette.ink, palette.background)})
 		}

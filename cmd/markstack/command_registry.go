@@ -295,14 +295,14 @@ func (r commandRegistry) checked(id commandID) bool {
 func (r commandRegistry) execute(id commandID) {
 	spec := r.mustSpec(id)
 	if spec.run != nil {
-		r.state.chrome.noteCommand(id)
+		r.state.chrome.view.NoteCommand(id)
 		spec.run(r)
 	}
 }
 
 func (r commandRegistry) executeFromMenu(id commandID) {
 	spec := r.mustSpec(id)
-	r.state.chrome.noteCommand(id)
+	r.state.chrome.view.NoteCommand(id)
 	if spec.runMenu != nil {
 		spec.runMenu(r)
 		return

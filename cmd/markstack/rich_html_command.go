@@ -1,13 +1,15 @@
 package main
 
 import (
+	"unicode/utf8"
+
 	"github.com/vivaui/viva/text"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
 	"markstack/internal/richedit"
 	htmlcommand "markstack/internal/richedit/command"
 	"markstack/internal/session"
-	"unicode/utf8"
 )
 
 func orientedHTMLSelection(input *text.Editor) text.Range {
@@ -82,16 +84,14 @@ func (state *model) applyHTMLCommand(r htmlcommand.Result) error {
 	}
 	view.listExit = nil
 	d.RememberViewSelection(r.Sel)
-	state.restoreHTMLSelection(r.Sel)
+	view.restoreSelection(d, r.Sel)
 	state.message = ""
 	state.focusRequest = htmlInputID
 	state.invalidator.Invalidate()
 	return nil
 }
-func (state *model) restoreHTMLSelection(s editing.Selection) {
-	view := &state.html
+func (view *richHTMLView) restoreSelection(d *session.Document, s editing.Selection) {
 	oldBlock, wasActive := view.blockIndex, view.active && !view.atomic
-	d := state.session.Current()
 	view.source = d.Text()
 	view.parsed = richedit.Parse([]byte(view.source))
 	view.workspaceMatch = nil
@@ -159,9 +159,8 @@ func (state *model) restoreHTMLSelection(s editing.Selection) {
 		}
 	}
 }
-func (state *model) stepHTMLHistory(undo bool) vivaapp.TextState {
-	state.html.listExit = nil
-	d := state.session.Current()
+func (view *richHTMLView) stepHistory(d *session.Document, undo bool) vivaapp.TextState {
+	view.listExit = nil
 	changed := false
 	if undo {
 		changed = d.Editor.Undo()
@@ -169,21 +168,21 @@ func (state *model) stepHTMLHistory(undo bool) vivaapp.TextState {
 		changed = d.Editor.Redo()
 	}
 	if changed {
-		if state.html.input != nil {
+		if view.input != nil {
 			if undo {
-				state.html.input.Undo()
+				view.input.Undo()
 			} else {
-				state.html.input.Redo()
+				view.input.Redo()
 			}
 		}
 		s, ok := d.ViewSelection()
 		if !ok {
-			state.html.refreshHTMLSource(d)
-			return state.html.nativeTextState()
+			view.refreshHTMLSource(d)
+			return view.nativeTextState()
 		}
-		state.restoreHTMLSelection(s)
+		view.restoreSelection(d, s)
 	}
-	return state.html.nativeTextState()
+	return view.nativeTextState()
 }
 func (view *richHTMLView) refreshHTMLSource(current *session.Document) {
 	view.source = current.Text()

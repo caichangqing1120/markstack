@@ -43,7 +43,7 @@ func TestAIChatDiffReplaceFullDocumentAndGraphGating(t *testing.T) {
 	doc := state.session.Current()
 	original := "# 原标题\n\n原始第一段内容。\n"
 	doc.Replace(original)
-	state.outline = true
+	state.panes.Outline = true
 	state.aiChat.selected = true
 	state.aiChat.includeDoc = true
 	state.invalidator.Invalidate()

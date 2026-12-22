@@ -174,7 +174,7 @@ func (state *model) enablePreferences(store session.PreferencesStore) error {
 			initial.InitializeEmptyNewline(state.session.NewDocumentNewline)
 		}
 	}
-	state.chrome.sidebarWidth = float32(loaded.SidebarWidth)
+	state.panes.SidebarWidth = float32(loaded.SidebarWidth)
 	state.dark = loaded.Dark
 	state.dark = effectiveDarkMode(state)
 	state.applyNativeAppearance()
@@ -236,7 +236,7 @@ func (state *model) commitPreferences(next session.Preferences, restored bool) e
 	prevLabs := state.preferences.Labs
 	prevGhost := state.preferences.AIGhostText
 	if next.SidebarWidth != state.preferences.SidebarWidth {
-		state.chrome.sidebarWidth = float32(next.SidebarWidth)
+		state.panes.SidebarWidth = float32(next.SidebarWidth)
 	}
 	state.preferences = next
 	if restored {

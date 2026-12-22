@@ -134,7 +134,7 @@ func (state *model) toggleTaskAt(index int) gfx.EventResult {
 	if keepSelection {
 		state.rich.source = current.Text()
 		state.rich.block = markdownedit.Parse(next)[state.rich.sourceIndex]
-		state.resetRenderedFormatHistory(source)
+		state.resetRenderedFormatHistory(source, false)
 		result.Focus = richInputID
 	} else {
 		state.table, state.codeBlock = tableEditor{}, codeBlockEditor{}

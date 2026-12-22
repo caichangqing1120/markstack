@@ -153,7 +153,7 @@ func inlineMarkerData(state *model) (*markdownedit.Locator, int, []markdownedit.
 		fragment := []byte(rich.source[localStart:localEnd])
 		l = markdownedit.NewLocator(fragment)
 		l.Shift(localStart)
-		inlines = state.parseMarkdownInlines(string(fragment))
+		inlines = state.preview.parseInlines(string(fragment))
 		for ii := range inlines {
 			for _, r := range []*markdownedit.Span{&inlines[ii].Span, &inlines[ii].MarkerOpen, &inlines[ii].Content, &inlines[ii].MarkerClose} {
 				r.Start += localStart
@@ -166,7 +166,7 @@ func inlineMarkerData(state *model) (*markdownedit.Locator, int, []markdownedit.
 		if rich.markerCache.locator == nil || rich.markerCache.source != rich.source {
 			rich.markerCache.locator = markdownedit.NewLocator([]byte(rich.source))
 			rich.markerCache.source = rich.source
-			rich.markerCache.inlines = state.parseMarkdownInlines(rich.source)
+			rich.markerCache.inlines = state.preview.parseInlines(rich.source)
 		}
 		l = rich.markerCache.locator
 		i = l.BlockAt(rich.block.Start)

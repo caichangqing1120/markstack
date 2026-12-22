@@ -200,46 +200,46 @@ func TestRedesignNativeMenuBarStructure(t *testing.T) {
 
 func TestRedesignSidebarToggleButtonAndShortcut(t *testing.T) {
 	state, driver := testDriver(t)
-	if !state.sidebar {
+	if !state.panes.Sidebar {
 		t.Fatal("sidebar should start open")
 	}
 
 	// Single click on sidebar top-right button collapses sidebar immediately
 	clickID(t, driver, sidebarToggleID)
-	if state.sidebar {
+	if state.panes.Sidebar {
 		t.Fatal("clicking sidebar toggle button did not close sidebar")
 	}
 
 	// Single click on main topbar button reopens sidebar immediately
 	clickID(t, driver, sidebarToggleID)
-	if !state.sidebar {
+	if !state.panes.Sidebar {
 		t.Fatal("clicking topbar sidebar toggle button did not reopen sidebar")
 	}
 
 	// Collapsing from workspace-search view also closes cleanly on single click
 	clickID(t, driver, workspaceOpenID)
 	clickID(t, driver, sidebarToggleID)
-	if state.sidebar {
+	if state.panes.Sidebar {
 		t.Fatal("clicking sidebar toggle button in workspace search did not close sidebar")
 	}
 
 	// Global keyboard shortcut (Cmd+Shift+B / Ctrl+Shift+B) toggles sidebar cleanly
-	if handled, err := driver.ShortcutChord(primaryModifier()|gfx.ModifierShift, 'b'); err != nil || !handled || !state.sidebar {
-		t.Fatalf("sidebar shortcut did not reopen sidebar: handled=%v err=%v sidebar=%v", handled, err, state.sidebar)
+	if handled, err := driver.ShortcutChord(primaryModifier()|gfx.ModifierShift, 'b'); err != nil || !handled || !state.panes.Sidebar {
+		t.Fatalf("sidebar shortcut did not reopen sidebar: handled=%v err=%v sidebar=%v", handled, err, state.panes.Sidebar)
 	}
-	if handled, err := driver.ShortcutChord(primaryModifier()|gfx.ModifierShift, 'b'); err != nil || !handled || state.sidebar {
-		t.Fatalf("sidebar shortcut did not close sidebar: handled=%v err=%v sidebar=%v", handled, err, state.sidebar)
+	if handled, err := driver.ShortcutChord(primaryModifier()|gfx.ModifierShift, 'b'); err != nil || !handled || state.panes.Sidebar {
+		t.Fatalf("sidebar shortcut did not close sidebar: handled=%v err=%v sidebar=%v", handled, err, state.panes.Sidebar)
 	}
 }
 
 func TestRedesignViewOutlineShortcut(t *testing.T) {
 	state, driver := testDriver(t)
-	initial := state.outline
-	if handled, err := driver.ShortcutChord(primaryModifier()|gfx.ModifierShift, 'o'); err != nil || !handled || state.outline == initial {
-		t.Fatalf("outline shortcut did not toggle outline: handled=%v err=%v outline=%v", handled, err, state.outline)
+	initial := state.panes.Outline
+	if handled, err := driver.ShortcutChord(primaryModifier()|gfx.ModifierShift, 'o'); err != nil || !handled || state.panes.Outline == initial {
+		t.Fatalf("outline shortcut did not toggle outline: handled=%v err=%v outline=%v", handled, err, state.panes.Outline)
 	}
-	if handled, err := driver.ShortcutChord(primaryModifier()|gfx.ModifierShift, 'o'); err != nil || !handled || state.outline != initial {
-		t.Fatalf("second outline shortcut did not restore outline: handled=%v err=%v outline=%v", handled, err, state.outline)
+	if handled, err := driver.ShortcutChord(primaryModifier()|gfx.ModifierShift, 'o'); err != nil || !handled || state.panes.Outline != initial {
+		t.Fatalf("second outline shortcut did not restore outline: handled=%v err=%v outline=%v", handled, err, state.panes.Outline)
 	}
 }
 
@@ -511,7 +511,7 @@ func TestRedesignInPaperTOCAndNarrowFloatingPopover(t *testing.T) {
 	state, driver := testDriver(t)
 	t.Cleanup(state.shutdownBackground)
 	state.session.Current().Replace("# 第一章\n\n导语内容。\n\n## 第二节\n\n细节内容。\n\n## 第三节\n\n总结。\n")
-	state.outline = false
+	state.panes.Outline = false
 	if err := driver.Resize(1400, 820); err != nil {
 		t.Fatal(err)
 	}

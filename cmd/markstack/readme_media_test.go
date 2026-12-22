@@ -93,7 +93,7 @@ func TestGenerateReadmeHeroMedia(t *testing.T) {
 	state.session.Active = 0
 	state.resetDocumentView()
 	state.cmdReg().setViewMode(renderedMode)
-	state.outline = false
+	state.panes.Outline = false
 	_ = driver.Move(8, 8)
 
 	renderAndSave := func(fileName string) {

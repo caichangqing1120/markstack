@@ -46,7 +46,7 @@ func newPublicationRequest(s *model, opts publication.Settings, selection bool) 
 		return publicationRequest{}, errors.New(s.local("请先完成输入或应用编辑草稿", "Finish typing or apply the edit draft first"))
 	}
 	src := d.Editor.CommittedString()
-	r := publicationRequest{identity: documentIdentity{d, editoradapter.Native(d.Editor), d.Path}, revision: d.SavedRevision(), Build: publication.Build{
+	r := publicationRequest{identity: identifyDocument(d), revision: d.SavedRevision(), Build: publication.Build{
 		Access: markdownmedia.Access{Root: s.session.Root, Path: d.Path, Saved: d.SavedLocation(), Roots: append([]string(nil), s.imageHost.cfg.Local.AuthorizedRoots...)},
 		Title:  d.Title, Original: src, Source: src, Options: opts, Rich: d.Kind == workspace.RichHTMLKind,
 		Prefs: s.preferences, HTML: publication.HTMLOptions(&s.preferences, exportThemeSnapshot(s)), Profile: opts.Template(s.preferences.ExportTemplates), Locale: s.effectiveLocale()}}

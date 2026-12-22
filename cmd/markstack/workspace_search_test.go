@@ -495,7 +495,7 @@ func TestWorkspaceSearchOptionsAndNarrowSidebar(t *testing.T) {
 	if err := driver.Resize(740, 520); err != nil {
 		t.Fatal(err)
 	}
-	sidebarWidth, _ := state.paneWidths(740)
+	sidebarWidth, _ := state.panes.Widths(740, state.aiChat.selected)
 	clickID(t, driver, workspaceOpenID)
 	for _, id := range []gfx.ID{workspaceQueryID, workspaceCaseID, workspaceRegexID, workspaceOnlyID, workspaceRunID, workspaceStopID, workspaceBackID} {
 		found := false

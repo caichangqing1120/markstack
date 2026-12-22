@@ -186,7 +186,12 @@ func (stats *DocumentStats) ByteAt(index int) int {
 }
 
 func (stats *DocumentStats) Selected(start, end int) int {
-	source := stats.Source
+	return SelectedWords(stats.Source, start, end)
+}
+
+// SelectedWords counts words intersecting a byte range without building a
+// second line and offset index for a temporary selection or projected block.
+func SelectedWords(source string, start, end int) int {
 	start = max(0, min(start, len(source)))
 	end = max(0, min(end, len(source)))
 	if start >= end {

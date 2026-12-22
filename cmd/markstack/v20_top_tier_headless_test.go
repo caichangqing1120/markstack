@@ -308,7 +308,7 @@ func TestV20TopTierFiveBattlesHeadlessSuite(t *testing.T) {
 	if !foundPinyinArch {
 		t.Fatalf("[[jgsj did not match 架构设计方案.md across 600+ vault notes: %+v", state.wikiLink.matches)
 	}
-	state.closeWikiLink()
+	state.wikiLink.close()
 	state.saveActive(false)
 
 	// 2B. Real HTTP Neural Embedding `/api/embed` + BM25F RRF Hybrid Retrieval
@@ -758,7 +758,7 @@ func TestLinuxCrossPlatformTopbarAndWordGhostAccept(t *testing.T) {
 	}
 	state := newModel()
 	t.Cleanup(state.shutdownBackground)
-	state.chrome.sidebarWidth = 240
+	state.panes.SidebarWidth = 240
 	state.chrome.nativeMenuActive = false
 	state.session.Current().Replace("# Head\n\nBody\n")
 	var canvas gfx.Canvas

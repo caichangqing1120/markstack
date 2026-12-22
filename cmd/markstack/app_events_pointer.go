@@ -130,7 +130,7 @@ func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 		return result
 	}
 	if event.Kind == gfx.PointerDown && event.Target != richInputID {
-		state.richScrollFocus = nil
+		state.scrollFocus.Cancel()
 	}
 	if state.palette.query != nil {
 		return gfx.EventResult{}
@@ -176,7 +176,7 @@ func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 		return state.settings.scrollPointer(event)
 	}
 	if state.media.imageInspector.open {
-		return state.onImageInspectorPointer(event)
+		return state.media.imageInspector.onPointer(event)
 	}
 	if result := onSlashGridPointer(state, event); result.Handled {
 		return result

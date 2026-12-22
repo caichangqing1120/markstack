@@ -39,6 +39,7 @@ type State[M ~string, ID comparable] struct {
 	HasPreferredMarkdownMode bool
 	ForcedSourceMode         bool
 
+	TabStart         int
 	TabVisibleCap    int
 	TabLastActive    int
 	QuietChrome      bool

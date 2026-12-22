@@ -21,7 +21,7 @@ func readOutlineHistoryRoundTrip(context *testing.T, state *model, driver *app.D
 		modeID = splitModeID
 	}
 	clickID(context, driver, modeID)
-	state.outline = true
+	state.panes.Outline = true
 	if err := driver.Resize(max(1100, width), 780); err != nil {
 		context.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestRenderedReadOutlineRetainsOwnedHistory(test *testing.T) {
 						clickID(context, driver, renderedRows.At(1))
 						if kind == "format" {
 							state.rich.input.SetSelection(beforeSelection)
-							state.applyBoldBlock()
+							state.runFormat(cmdBold)
 							if err := driver.Pump(); err != nil {
 								context.Fatal(err)
 							}
@@ -193,7 +193,7 @@ func TestRenderedReadOutlineRejectsStaleCarrier(test *testing.T) {
 					state.rich.source += "stale"
 				}
 				clickID(context, driver, readModeID)
-				state.outline = true
+				state.panes.Outline = true
 				if err := driver.Resize(1200, 780); err != nil {
 					context.Fatal(err)
 				}

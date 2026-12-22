@@ -373,7 +373,7 @@ func TestEmptyFocusedInputsRenderPlaceholderWithSingleCaret(t *testing.T) {
 	state, driver := testDriver(t)
 	t.Cleanup(state.shutdownBackground)
 	state.preferences.Language = "zh-CN"
-	state.sidebar = true
+	state.panes.Sidebar = true
 	if err := driver.Resize(1200, 780); err != nil {
 		t.Fatal(err)
 	}
@@ -397,7 +397,7 @@ func TestEmptyFocusedInputsRenderPlaceholderWithSingleCaret(t *testing.T) {
 	if !state.openFile(note) {
 		t.Fatal("openFile failed")
 	}
-	state.outline = true
+	state.panes.Outline = true
 	state.aiChat.selected = false
 	state.tags.selected = false
 	if err := driver.Resize(1200, 780); err != nil {
@@ -1181,7 +1181,7 @@ func TestTruncatedWorkspaceLazyFolderExpandAndOneClickOpenAsRoot(t *testing.T) {
 	if changed, err := state.session.RequestWorkspace(evalWS); err != nil || !changed {
 		t.Fatalf("RequestWorkspace: changed=%v err=%v", changed, err)
 	}
-	state.sidebar = true
+	state.panes.Sidebar = true
 	// Simulate a truncated scan where Desktop and Documents were emitted as top-level shells with 0 children.
 	truncatedShells := []workspace.Node{
 		{Path: desktopDir, Name: "Desktop", Depth: 1, Dir: true},

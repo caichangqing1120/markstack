@@ -107,7 +107,7 @@ func TestAIReviewRegressionReferenceBudgetIncludesMetadata(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	configureAIAssistantTest(state, server.URL)
-	state.outline, state.aiChat.selected, state.aiChat.includeDoc, state.aiChat.disableRecall = true, true, false, true
+	state.panes.Outline, state.aiChat.selected, state.aiChat.includeDoc, state.aiChat.disableRecall = true, true, false, true
 	for index := 0; index < 16; index++ {
 		document := state.session.NewDocument()
 		document.Title = fmt.Sprintf("note-%02d.md", index)
@@ -147,7 +147,7 @@ func TestAIReviewRegressionRetryPreservesTurnWhenReferencesNeedReview(t *testing
 	}))
 	t.Cleanup(server.Close)
 	configureAIAssistantTest(state, server.URL)
-	state.outline, state.aiChat.selected, state.aiChat.includeDoc, state.aiChat.disableRecall = true, true, false, true
+	state.panes.Outline, state.aiChat.selected, state.aiChat.includeDoc, state.aiChat.disableRecall = true, true, false, true
 	document := state.session.Current()
 	document.Replace("Newly attached unsaved note")
 	state.aiChat.vaultRefs = []aicontext.VaultCapsule{{DocumentID: document.ID, Label: "note"}}
@@ -183,7 +183,7 @@ func TestAIReviewRegressionGhostCannotAcceptFromChatInput(t *testing.T) {
 	document.Replace(source)
 	clickID(t, driver, editModeID)
 	document.Editor.MoveTo(len("Prefix"), false)
-	state.outline = true
+	state.panes.Outline = true
 	state.aiCtrl().selectRightPane("ai")
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
@@ -279,7 +279,7 @@ func TestAIReviewRegressionMentionCannotMutateIMEPreedit(t *testing.T) {
 	keyboardAuditEnvironment(t)
 	state, _ := testDriver(t)
 	t.Cleanup(state.shutdownBackground)
-	state.outline, state.aiChat.selected = true, true
+	state.panes.Outline, state.aiChat.selected = true, true
 	state.ai.config.Provider = "openai"
 	state.aiChat.editor = text.NewEditor("@note")
 	state.aiChat.editor.MoveTo(5, false)
@@ -364,7 +364,7 @@ func TestAIReviewRegressionMentionPreservesBothComposersAndCandidateKeys(t *test
 			keyboardAuditEnvironment(t)
 			state, _ := testDriver(t)
 			t.Cleanup(state.shutdownBackground)
-			state.outline, state.aiChat.selected = true, true
+			state.panes.Outline, state.aiChat.selected = true, true
 			editor := text.NewEditor("@note")
 			editor.MoveTo(5, false)
 			bar := &aiPromptBar{editor: editor, target: aiTarget{documentID: state.session.Current().ID, generation: state.documentGeneration(state.session.Current())}}
@@ -495,7 +495,7 @@ func TestH70AIReviewDynamicMultilineCardHeightAndNoOverlap(t *testing.T) {
 	state, driver := testDriver(t)
 	t.Cleanup(state.shutdownBackground)
 	configureAIAssistantTest(state, "http://127.0.0.1:1")
-	state.outline = true
+	state.panes.Outline = true
 	state.aiChat.selected = true
 
 	shortNote := aiReviewNote{

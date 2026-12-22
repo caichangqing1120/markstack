@@ -9,6 +9,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/editoradapter"
 	"markstack/internal/session"
 )
@@ -108,13 +109,13 @@ func TestM12ToolbarLayoutAndVisibility(t *testing.T) {
 		t.Fatal("read mode paints a formatting toolbar")
 	}
 	clickID(t, driver, editModeID)
-	state.sidebar, state.outline = true, false
+	state.panes.Sidebar, state.panes.Outline = true, false
 	clickID(t, driver, formatZenID)
-	if state.sidebar || state.outline || !state.zen.active {
+	if state.panes.Sidebar || state.panes.Outline || !state.zen.active {
 		t.Fatal("zen did not collapse both panels")
 	}
 	clickID(t, driver, formatZenID)
-	if !state.sidebar || state.outline || state.zen.active {
+	if !state.panes.Sidebar || state.panes.Outline || state.zen.active {
 		t.Fatal("zen did not restore the original panels")
 	}
 }

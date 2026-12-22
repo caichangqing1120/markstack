@@ -8,16 +8,17 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/keymap"
 	"github.com/vivaui/viva/text"
+
 	"markstack/internal/keybindings"
 )
 
 func (state *model) onSettingsShortcut(event gfx.KeyEvent) gfx.EventResult {
-	if state.settingsOpen && state.settings.capturing == keybindings.None && !state.confirmingShortcuts() &&
+	if state.settingsOpen && state.settings.capturing == keybindings.None && !state.settings.confirmingShortcuts() &&
 		!event.Release && state.preferences.Shortcuts.Matches(keybindings.AppSettings, keybindingsEvent(event)) && state.pendingFormatCompositionFocus().IsZero() {
 		state.dismissSettings()
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
-	if !state.settingsOpen || state.settings.section != settingsShortcuts || state.settings.capturing == keybindings.None || state.confirmingShortcuts() {
+	if !state.settingsOpen || state.settings.section != settingsShortcuts || state.settings.capturing == keybindings.None || state.settings.confirmingShortcuts() {
 		return gfx.EventResult{Handled: state.settingsOpen}
 	}
 	return state.captureSettingsShortcut(event)
@@ -32,7 +33,7 @@ func (state *model) onSettingsKey(event gfx.KeyEvent) gfx.EventResult {
 	if !state.settingsOpen || state.settings.section != settingsShortcuts {
 		return gfx.EventResult{}
 	}
-	if state.confirmingShortcuts() {
+	if state.settings.confirmingShortcuts() {
 		// A confirmation owns the keyboard; Escape reaches its Cancel.
 		state.settings.capturing = keybindings.None
 		return gfx.EventResult{}

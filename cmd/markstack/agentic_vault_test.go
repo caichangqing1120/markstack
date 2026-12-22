@@ -140,7 +140,7 @@ func TestWorkspaceTreeWatcherAutoRefreshesAndAIChatCitesVaultNotes(t *testing.T)
 	defer aiSrv.Close()
 
 	state.ai.config = aiclient.Config{Provider: "openai", BaseURL: aiSrv.URL, Model: "mock-gpt", APIKey: "sk-test"}
-	state.outline = true
+	state.panes.Outline = true
 	state.aiCtrl().selectRightPane("ai")
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)

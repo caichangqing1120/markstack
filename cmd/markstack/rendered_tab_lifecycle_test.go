@@ -89,7 +89,7 @@ func TestRenderedTabHistoryKeepsSameByteDocumentsIndependent(test *testing.T) {
 	first, firstTab := state.session.Current(), state.session.Active
 	clickID(test, driver, renderedRows.At(0))
 	state.rich.input.SetSelection(text.Range{Start: 3, End: 1})
-	state.applyBoldBlock()
+	state.runFormat(cmdBold)
 	state.invalidator.Invalidate()
 	if err := driver.Pump(); err != nil {
 		test.Fatal(err)
@@ -107,7 +107,7 @@ func TestRenderedTabHistoryKeepsSameByteDocumentsIndependent(test *testing.T) {
 	second, secondTab := state.session.Current(), state.session.Active
 	clickID(test, driver, renderedRows.At(0))
 	state.rich.input.SetSelection(text.Range{Start: 1, End: 3})
-	state.applyBoldBlock()
+	state.runFormat(cmdBold)
 	state.invalidator.Invalidate()
 	if err := driver.Pump(); err != nil {
 		test.Fatal(err)

@@ -218,7 +218,7 @@ func handleFileContextPointer(state *model, event gfx.PointerEvent) gfx.EventRes
 			y:        event.Y,
 			tabIndex: 0,
 		}
-	} else if state.sidebar && !state.workspaceSearch.open && state.session.Root != "" && !state.chrome.fileMenuOpen && state.chrome.formatMenu.trigger.IsZero() && !state.chrome.appearanceOpen && !state.chrome.statsOpen && contains(state.tree.rect, pt) {
+	} else if state.panes.Sidebar && !state.workspaceSearch.open && state.session.Root != "" && !state.chrome.fileMenuOpen && state.chrome.formatMenu.trigger.IsZero() && !state.chrome.appearanceOpen && !state.chrome.statsOpen && contains(state.tree.rect, pt) {
 		next = fileContextMenuState{
 			open: true,
 			kind: fileContextTreeEmpty,

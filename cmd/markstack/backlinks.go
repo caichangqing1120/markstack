@@ -92,7 +92,7 @@ func (state *model) syncBacklinks() {
 	panel := &state.panels.backlinks
 	current := state.session.Current()
 	root, target := state.session.Root, ""
-	if state.outline && panel.selected && !state.aiChat.selected && root != "" && current != nil && current.Kind == workspace.MarkdownKind && current.Path != "" {
+	if state.panes.Outline && panel.selected && !state.aiChat.selected && root != "" && current != nil && current.Kind == workspace.MarkdownKind && current.Path != "" {
 		if relative, err := filepath.Rel(root, current.SavedLocation()); err == nil && filepath.IsLocal(relative) {
 			target = current.SavedLocation()
 		}

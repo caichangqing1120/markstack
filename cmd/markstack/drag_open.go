@@ -20,14 +20,14 @@ func (state *model) onFileDrop(event gfx.FileDropEvent) (res gfx.EventResult) {
 	if hasBlockingOverlay(state) {
 		return gfx.EventResult{}
 	}
-	if event.Phase == gfx.FileDropLeave || event.X < 0 || event.X >= state.chrome.paneViewport || event.Y < 32 || event.Y >= state.chrome.dropHeight || state.tree.fileAction != fileActionNone {
+	if event.Phase == gfx.FileDropLeave || event.X < 0 || event.X >= state.chrome.viewport.Width || event.Y < 32 || event.Y >= state.chrome.viewport.Height || state.tree.fileAction != fileActionNone {
 		return gfx.EventResult{}
 	}
 	if state.pendingCompositionFocus() != (gfx.ID{}) {
 		return gfx.EventResult{}
 	}
 	if event.Phase == gfx.FileDropOver {
-		state.tree.dropActive = state.sidebar && !state.workspaceSearch.open && contains(state.tree.rect, ui.Point{X: event.X, Y: event.Y})
+		state.tree.dropActive = state.panes.Sidebar && !state.workspaceSearch.open && contains(state.tree.rect, ui.Point{X: event.X, Y: event.Y})
 		return gfx.EventResult{Handled: true}
 	}
 	if event.Phase != gfx.FileDropDrop {

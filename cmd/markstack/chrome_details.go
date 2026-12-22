@@ -13,14 +13,6 @@ import (
 	"markstack/internal/workspace"
 )
 
-// Usage is scoped to the current window's Frequent group.
-func (chrome *chromePopoverState) noteCommand(id commandID) {
-	if chrome.view.CommandUses == nil {
-		chrome.view.CommandUses = make(map[commandID]int)
-	}
-	chrome.view.CommandUses[id]++
-}
-
 func (chrome *chromePopoverState) prioritizeFrequent(entries []paletteEntry) []paletteEntry {
 	if len(chrome.view.CommandUses) == 0 {
 		return entries

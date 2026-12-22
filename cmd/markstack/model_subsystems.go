@@ -59,7 +59,6 @@ type aiWorkspaceState struct {
 	bar              *aiPromptBar
 	switcher         aiModelSwitcher
 	ticker           aiStreamTicker
-	chatWidth        float32
 	selectionMenu    bool
 	replay           map[string]aiRunParams
 	background       context.Context
@@ -157,11 +156,8 @@ type chromePopoverState struct {
 	confirmationShown   *session.Confirmation
 	confirmationPress   *session.Confirmation
 	confirmationButton  gfx.ID
-	sidebarWidth        float32
-	outlineWidth        float32
 	paneDragging        gfx.ID
-	paneViewport        float32
-	dropHeight          float32
+	viewport            ui.Size
 	headingMenuOpen     bool
 	formatBarRect       ui.Rect
 	formatLinkAnchor    ui.Rect
@@ -285,6 +281,7 @@ type renderedLinkTail struct {
 }
 
 type renderedIMEState struct {
+	preview              markdown.Document
 	compositionEdit      bool
 	compositionSelection *editing.Selection
 	pendingView          *session.ViewTarget

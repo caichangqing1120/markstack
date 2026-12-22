@@ -10,7 +10,7 @@ import (
 
 func TestAIChatMarkdownUsesNativeLayoutWithoutEditingDocument(t *testing.T) {
 	state, driver, canvas, engine := fontSlotDriver(t, "\ufeff# Original\r\n\r\nUnchanged.\r\n")
-	state.outline, state.aiChat.selected = true, true
+	state.panes.Outline, state.aiChat.selected = true, true
 	state.ai.config.Provider = "openai"
 	state.aiChat.messages = []aiChatMessage{{role: "assistant", text: "# Heading\n\n- **Bold** and [link](https://example.com)\n- 中文\n\n| A | B |\n|---|---|\n| one | two |\n\n![alt](https://example.com/private.png)\n\n<script>never execute</script>"}}
 	document := state.session.Current()
@@ -36,7 +36,7 @@ func TestAIChatMarkdownUsesNativeLayoutWithoutEditingDocument(t *testing.T) {
 
 func TestAIChatMarkdownSelectionCopiesOnlyChatText(t *testing.T) {
 	state, driver, _, _ := fontSlotDriver(t, "untouched")
-	state.outline, state.aiChat.selected = true, true
+	state.panes.Outline, state.aiChat.selected = true, true
 	state.ai.config.Provider = "openai"
 	state.aiChat.messages = []aiChatMessage{{role: "assistant", text: "**Selected** chat text"}}
 	state.invalidator.Invalidate()

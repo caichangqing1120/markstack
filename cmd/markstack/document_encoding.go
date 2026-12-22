@@ -27,9 +27,9 @@ func documentEncodingLabel(document *session.Document) string {
 	return label
 }
 
-func (state *model) noteEncodingSaveFailure(document *session.Document, err error) {
+func (chrome *chromePopoverState) noteEncodingSaveFailure(document *session.Document, err error) {
 	if errors.Is(err, workspace.ErrUnrepresentableEncoding) || errors.Is(err, workspace.ErrSourceProvenance) {
-		state.chrome.view.EncodingFailureID = document.ID
+		chrome.view.EncodingFailureID = document.ID
 	}
 }
 

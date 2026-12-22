@@ -478,8 +478,8 @@ func TestV127OverlayPrecedenceMutualExclusionAndFocusRestoration(t *testing.T) {
 	if err := driver.Resize(900, 700); err != nil {
 		t.Fatal(err)
 	}
-	state.sidebar = false
-	state.outline = true
+	state.panes.Sidebar = false
+	state.panes.Outline = true
 	state.session.Current().Replace("# Heading One\n\nParagraph with selectable words.\n\n## Heading Two\n")
 	// Refresh the platform-specific titlebar layout after changing the sidebar directly.
 	if err := driver.Paint(); err != nil {

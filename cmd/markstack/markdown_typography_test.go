@@ -49,7 +49,7 @@ func typographySession(t *testing.T, night bool, viewport int) (*model, *app.Dri
 		t.Skip("platform text engine unavailable")
 	}
 	state := newModel()
-	state.chrome.sidebarWidth = 270
+	state.panes.SidebarWidth = 270
 	state.dark = night
 	state.session.Current().Replace(markdownTypographySource)
 	var canvas gfx.Canvas

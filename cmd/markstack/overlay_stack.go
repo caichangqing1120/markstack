@@ -389,7 +389,7 @@ func (d overlayDispatcher) handleSettingsKey(event gfx.KeyEvent) (gfx.EventResul
 	if result := s.onSettingsKey(event); result.Handled {
 		return result, true
 	}
-	if !event.Release && s.settings.capturing == keybindings.None && !s.confirmingShortcuts() &&
+	if !event.Release && s.settings.capturing == keybindings.None && !s.settings.confirmingShortcuts() &&
 		s.preferences.Shortcuts.Matches(keybindings.AppSettings, keybindingsEvent(event)) && s.pendingFormatCompositionFocus().IsZero() {
 		s.dismissSettings()
 		return gfx.EventResult{Handled: true, Repaint: true}, true

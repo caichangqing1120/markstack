@@ -54,8 +54,8 @@ func (state *model) activeWikiLinkInput() (*text.Editor, string) {
 	return nil, ""
 }
 
-func (state *model) closeWikiLink() {
-	state.wikiLink = wikiLinkState{}
+func (w *wikiLinkState) close() {
+	*w = wikiLinkState{}
 }
 
 func (state *model) checkWikiLinkTrigger() {
@@ -63,7 +63,7 @@ func (state *model) checkWikiLinkTrigger() {
 	ed, targetMode := state.activeWikiLinkInput()
 	if cur == nil || ed == nil {
 		if state.wikiLink.open {
-			state.closeWikiLink()
+			state.wikiLink.close()
 		}
 		return
 	}
@@ -77,7 +77,7 @@ func (state *model) checkWikiLinkTrigger() {
 	query, _, _, ok := editorcore.ParseWikilinkLineTrigger(val, caretByte)
 	if !ok {
 		if state.wikiLink.open {
-			state.closeWikiLink()
+			state.wikiLink.close()
 		}
 		return
 	}
@@ -115,7 +115,7 @@ func (state *model) updateWikiLinkMatches(query string) {
 
 func (state *model) applyWikiLinkSelection(index int) bool {
 	if index < 0 || index >= len(state.wikiLink.matches) {
-		state.closeWikiLink()
+		state.wikiLink.close()
 		return false
 	}
 	candidate := state.wikiLink.matches[index]
@@ -123,7 +123,7 @@ func (state *model) applyWikiLinkSelection(index int) bool {
 	cur := state.session.Current()
 	ed, targetMode := state.activeWikiLinkInput()
 	if cur == nil || ed == nil {
-		state.closeWikiLink()
+		state.wikiLink.close()
 		return false
 	}
 
@@ -185,7 +185,7 @@ func (state *model) applyWikiLinkSelection(index int) bool {
 			caretByte = startByte
 		}
 		_ = cur.EditRange(startByte, caretByte, mdLink)
-		state.closeWikiLink()
+		state.wikiLink.close()
 		return true
 	}
 	if targetMode == "table" {
@@ -199,12 +199,12 @@ func (state *model) applyWikiLinkSelection(index int) bool {
 		ed.SetSelection(text.Range{Start: startR, End: endR})
 		ed.Insert(mdLink)
 		syncTableCell(state, cur)
-		state.closeWikiLink()
+		state.wikiLink.close()
 		return true
 	}
 	srcSel, ok := state.markdownCommandSelection(vivaapp.TextEvent{})
 	if !ok {
-		state.closeWikiLink()
+		state.wikiLink.close()
 		return false
 	}
 	startOffset := srcSel.Head
@@ -215,7 +215,7 @@ func (state *model) applyWikiLinkSelection(index int) bool {
 	replaceSel := editing.TextSelection(startOffset, srcSel.Head)
 	r := command.InsertText([]byte(cur.Text()), replaceSel, mdLink, cur.Newline())
 	applyMarkdownCommandWithSelection(state, replaceSel, r, false)
-	state.closeWikiLink()
+	state.wikiLink.close()
 	return true
 }
 
@@ -237,7 +237,7 @@ func (state *model) onWikiLinkKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
 	retFocus := state.wikiLink.wikiLinkReturnFocus()
 	switch event.Key {
 	case gfx.KeyEscape:
-		state.closeWikiLink()
+		state.wikiLink.close()
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: retFocus}, true
 	case gfx.KeyUp:
 		if state.wikiLink.selected > 0 {
@@ -263,7 +263,7 @@ func (state *model) paintWikiLinkPopup(canvas *gfx.Canvas, palette colors, viewp
 	}
 	cur := state.session.Current()
 	if cur == nil || cur.ID != w.docID {
-		state.closeWikiLink()
+		state.wikiLink.close()
 		return
 	}
 	const rowH = float32(28)
@@ -310,7 +310,7 @@ func (state *model) paintWikiLinkPopup(canvas *gfx.Canvas, palette colors, viewp
 	}()
 	canvas.HitWithOptions(wikiLinkBackdropID, viewport, state.local("关闭双链菜单", "Close link menu"), gfx.HitOptions{Role: gfx.RoleButton, Backdrop: true, SkipFocus: true})
 	if canvas.Clicked(wikiLinkBackdropID) {
-		state.closeWikiLink()
+		state.wikiLink.close()
 		return
 	}
 	paintPopoverSurface(canvas, palette, box)

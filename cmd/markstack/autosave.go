@@ -190,7 +190,7 @@ func (state *model) autosaveOnBlur() {
 		}
 		if document == state.session.Current() {
 			state.syncRendered(document)
-			state.syncCodeBlock(document)
+			state.syncCodeBlockEdit(document, nil)
 			syncTableCell(state, document)
 			if state.hasCommittedProjectionFor(document) {
 				state.message = state.local("编辑内容尚未写回原文，本次未保存", "The current edit could not be applied to source; it was not saved")
@@ -218,7 +218,7 @@ func (state *model) saveAutoDocument(index int, document *session.Document) {
 		}
 		writer.blocked[document.ID] = document.CommittedText()
 		state.message = state.local("自动保存失败：", "Auto-save failed: ") + err.Error()
-		state.noteEncodingSaveFailure(document, err)
+		state.chrome.noteEncodingSaveFailure(document, err)
 	} else {
 		// Only our own successful save may advance the baseline of a panel.
 		// Both panels still verify the current disk contents before acting.

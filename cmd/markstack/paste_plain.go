@@ -124,7 +124,7 @@ func pastePlainText(state *model, value string) (result gfx.EventResult) {
 		if err != nil {
 			state.message = err.Error()
 		}
-		state.syncCodeBlock(current)
+		state.syncCodeBlockEdit(current, nil)
 		result.Focus = codeInputID
 		return result
 	}

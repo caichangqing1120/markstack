@@ -83,7 +83,7 @@ func TestRenderedDocumentShortcutRestoresOwnedHistory(test *testing.T) {
 						switch kind {
 						case "format":
 							state.rich.input.SetSelection(beforeSelection)
-							state.applyBoldBlock()
+							state.runFormat(cmdBold)
 							state.invalidator.Invalidate()
 							if err := driver.Pump(); err != nil {
 								context.Fatal(err)

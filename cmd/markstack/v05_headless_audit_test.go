@@ -470,8 +470,8 @@ func TestV05HeadlessOptimizationsAndSystems(t *testing.T) {
 
 		m5OpenWorkspace(t, driver, wsRoot)
 		m5OpenFile(t, driver, targetPath)
-		state.sidebar = true
-		state.outline = true
+		state.panes.Sidebar = true
+		state.panes.Outline = true
 		state.aiCtrl().selectRightPane("backlinks")
 		assertV05LayoutClean(t, hs, driver, state, "watcher-initial")
 
@@ -762,8 +762,8 @@ func TestV05HeadlessUIAndVisualAudit(t *testing.T) {
 	// 1. Single-File Zen Launch (no workspace bound yet -> sidebar=false, outline=false, HideFormatBar=true)
 	showcasePath := filepath.Join(wsRoot, "notes", "editorial-showcase.md")
 	m5OpenFile(t, driver, showcasePath)
-	state.sidebar = false
-	state.outline = false
+	state.panes.Sidebar = false
+	state.panes.Outline = false
 	state.preferences.HideFormatBar = true
 	state.cmdReg().setViewMode(renderedMode)
 	capture("01-zen-editorial-math-mermaid-light", 1280, 820, false)
@@ -779,7 +779,7 @@ func TestV05HeadlessUIAndVisualAudit(t *testing.T) {
 	// 2. Warm Paper ("soft"), Parchment & Academic Themes in Rendered & Read Modes
 	m5OpenWorkspace(t, driver, wsRoot)
 	m5OpenFile(t, driver, showcasePath)
-	state.sidebar = true
+	state.panes.Sidebar = true
 	state.preferences.ReadingTheme = "soft"
 	state.cmdReg().setViewMode(renderedMode)
 	capture("03-soft-paper-serif-workspace-light", 1280, 820, false)
@@ -935,7 +935,7 @@ func TestV05HeadlessUIAndVisualAudit(t *testing.T) {
 		Model:    "gpt-5.4",
 	}
 
-	state.outline = true
+	state.panes.Outline = true
 	state.aiCtrl().selectRightPane("ai")
 	assertV05LayoutClean(t, hs, driver, state, "ai-chat-open")
 	clickID(t, driver, aiChatInputID)

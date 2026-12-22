@@ -64,44 +64,35 @@ func (state *model) paintTabs(canvas *gfx.Canvas, palette colors, main ui.Rect) 
 	if len(state.session.Tabs) > capacity {
 		available = max(float32(60), available-58)
 		capacity = max(1, int(available/minTabWidth))
-		maxStart := max(0, len(state.session.Tabs)-capacity)
-		state.tabStart = min(max(state.tabStart, 0), maxStart)
-		if state.session.Active != state.chrome.view.TabLastActive || capacity != state.chrome.view.TabVisibleCap {
-			if state.session.Active < state.tabStart {
-				state.tabStart = state.session.Active
-			} else if state.session.Active >= state.tabStart+capacity {
-				state.tabStart = state.session.Active - capacity + 1
-			}
-		}
-		state.tabStart = min(max(state.tabStart, 0), maxStart)
-		panTabs := func(delta int) {
+	}
+	count := len(state.session.Tabs)
+	state.chrome.view.SetTabViewport(count, state.session.Active, capacity)
+	if count > capacity {
+		panTabs := func(delta float32) {
 			if focus := state.pendingCompositionFocus(); !focus.IsZero() {
 				state.focusRequest = focus
 				return
 			}
-			state.tabStart = min(max(state.tabStart+delta, 0), maxStart)
+			state.chrome.view.PanTabs(len(state.session.Tabs), delta)
 		}
-		iconButton(canvas, tabPreviousID, icons.ChevronLeft, "", state.local("向左滚动标签页", "Scroll tabs left"), ui.Rect{X: bar.X + tabsWidth - 57, Y: bar.Y + 4, Width: 25, Height: 25}, false, state.tabStart <= 0, palette, func() {
+		iconButton(canvas, tabPreviousID, icons.ChevronLeft, "", state.local("向左滚动标签页", "Scroll tabs left"), ui.Rect{X: bar.X + tabsWidth - 57, Y: bar.Y + 4, Width: 25, Height: 25}, false, state.chrome.view.TabStart <= 0, palette, func() {
 			panTabs(-1)
 		})
-		iconButton(canvas, tabNextID, icons.ChevronRight, "", state.local("向右滚动标签页", "Scroll tabs right"), ui.Rect{X: bar.X + tabsWidth - 30, Y: bar.Y + 4, Width: 25, Height: 25}, false, state.tabStart >= maxStart, palette, func() {
+		iconButton(canvas, tabNextID, icons.ChevronRight, "", state.local("向右滚动标签页", "Scroll tabs right"), ui.Rect{X: bar.X + tabsWidth - 30, Y: bar.Y + 4, Width: 25, Height: 25}, false, state.chrome.view.TabStart >= count-capacity, palette, func() {
 			panTabs(1)
 		})
-	} else {
-		state.tabStart = 0
 	}
-	state.chrome.view.TabVisibleCap = capacity
-	state.chrome.view.TabLastActive = state.session.Active
-	visibleEnd := min(len(state.session.Tabs), state.tabStart+capacity)
-	width := min(float32(184), available/float32(max(1, visibleEnd-state.tabStart)))
+	start := state.chrome.view.TabStart
+	visibleEnd := min(len(state.session.Tabs), start+capacity)
+	width := min(float32(184), available/float32(max(1, visibleEnd-start)))
 	activeBg := palette.background
 	if state.mode == renderedMode || state.mode == readMode {
 		activeBg = state.markdownAppearance(palette).palette.background
 	}
 	displayLabels := session.TabDisplayLabels(state.session.Tabs, state.local)
-	for index := state.tabStart; index < visibleEnd && index < len(state.session.Tabs); index++ {
+	for index := start; index < visibleEnd && index < len(state.session.Tabs); index++ {
 		document := state.session.Tabs[index]
-		x := bar.X + 8 + float32(index-state.tabStart)*width
+		x := bar.X + 8 + float32(index-start)*width
 		isActive := index == state.session.Active
 		tab := ui.Rect{X: x, Y: bar.Y + 4, Width: max(0, width-4), Height: bar.Height - 8}
 		closeID := tabClose.At(index)
@@ -165,7 +156,7 @@ func (state *model) paintTabs(canvas *gfx.Canvas, palette colors, main ui.Rect) 
 			break
 		}
 	}
-	newTab := ui.Rect{X: bar.X + 10 + float32(visibleEnd-state.tabStart)*width, Y: bar.Y + (bar.Height-25)/2, Width: 25, Height: 25}
+	newTab := ui.Rect{X: bar.X + 10 + float32(visibleEnd-start)*width, Y: bar.Y + (bar.Height-25)/2, Width: 25, Height: 25}
 	iconButton(canvas, newFileID, icons.Plus, "", state.preferences.Shortcuts.Hint(state.local("新建文档", "New document"), keybindings.FileNew), newTab, false, false, palette, state.newDocumentFromControl)
 	canvas.Unclip()
 }
@@ -183,7 +174,7 @@ func syncDocumentOutlines(state *model) ([]outlineEntry, int) {
 		if len(committed) >= editorcore.LargeDocumentStatsThreshold && state.outlinePanel.documentID == current.ID && len(state.outlinePanel.entries) > 0 && state.outlinePanel.source != committed {
 			if state.chrome.view.QuietChrome || (state.mode == renderedMode && state.rich.active && state.rich.block.Kind != markdownedit.Heading) {
 				entries := state.outlinePanel.entries
-				if !state.outline {
+				if !state.panes.Outline {
 					state.outlines = entries
 				}
 				pos := state.outlinePosition()
@@ -196,7 +187,7 @@ func syncDocumentOutlines(state *model) ([]outlineEntry, int) {
 			parsed = &state.parsed
 		}
 		state.outlinePanel.indexParsed(current.ID, committed, parsed)
-		if !state.outline {
+		if !state.panes.Outline {
 			state.outlines = state.outlinePanel.entries
 		}
 		entries := state.outlinePanel.entries
@@ -205,7 +196,7 @@ func syncDocumentOutlines(state *model) ([]outlineEntry, int) {
 		return entries, active
 	case workspace.RichHTMLKind:
 		entries := state.html.richHTMLHeadingEntries()
-		if !state.outline {
+		if !state.panes.Outline {
 			state.outlines = entries
 		}
 		return entries, -1
@@ -217,7 +208,7 @@ func syncDocumentOutlines(state *model) ([]outlineEntry, int) {
 func canShowInlinePaperTOC(state *model, editorWidth float32, headingCount int) bool {
 	current := state.session.Current()
 	return current != nil && current.Kind == workspace.MarkdownKind && !current.ReadOnly() &&
-		!state.outline && !state.chrome.view.InPaperTOCHidden &&
+		!state.panes.Outline && !state.chrome.view.InPaperTOCHidden &&
 		state.mode != splitMode && !state.panels.refPane.open &&
 		state.preferences.EditorWidth != "full" &&
 		editorWidth >= 1040 && headingCount >= 2
@@ -226,7 +217,7 @@ func canShowInlinePaperTOC(state *model, editorWidth float32, headingCount int) 
 func reserveInlinePaperTOC(state *model, editorBounds ui.Rect) (railBounds, docBounds ui.Rect, entries []outlineEntry, active int, showRail bool) {
 	current := state.session.Current()
 	if current == nil || current.Kind != workspace.MarkdownKind || current.ReadOnly() ||
-		state.outline || state.chrome.view.InPaperTOCHidden ||
+		state.panes.Outline || state.chrome.view.InPaperTOCHidden ||
 		state.mode == splitMode || state.panels.refPane.open ||
 		state.preferences.EditorWidth == "full" || editorBounds.Width < 1040 {
 		return ui.Rect{}, editorBounds, nil, -1, false
@@ -519,7 +510,7 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 		if current.Kind == workspace.MarkdownKind && state.outlinePanel.documentID == current.ID {
 			headingCount = len(state.outlinePanel.entries)
 		}
-		sidebarW, outlineW := state.paneWidths(size.Width)
+		sidebarW, outlineW := state.panes.Widths(size.Width, state.aiChat.selected)
 		edW := max(0, size.Width-sidebarW-outlineW)
 		inlineEligible := canShowInlinePaperTOC(state, edW, headingCount)
 		tocActive := inlineEligible || state.chrome.inPaperTOCPopover
@@ -562,7 +553,7 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 			dismissOtherPopoversForFileContext(state)
 			state.tree.dismissMenu()
 			entries, _ := syncDocumentOutlines(state)
-			canInlineNow := current.Kind == workspace.MarkdownKind && !state.outline &&
+			canInlineNow := current.Kind == workspace.MarkdownKind && !state.panes.Outline &&
 				state.mode != splitMode && !state.panels.refPane.open &&
 				state.preferences.EditorWidth != "full" && edW >= 1040 && len(entries) >= 2
 			if canInlineNow {

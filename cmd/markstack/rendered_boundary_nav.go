@@ -6,6 +6,7 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
+
 	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/markdownedit"
@@ -40,7 +41,7 @@ func (state *model) enterRenderedBlock(index int, atEnd bool) gfx.EventResult {
 		}
 		return result
 	case markdown.Table:
-		if cellBase, cellCount := state.renderedTableRange(index); cellCount > 0 {
+		if cellBase, cellCount := renderedTableRange(&state.parsed, index); cellCount > 0 {
 			offset := 0
 			if atEnd {
 				offset = cellCount - 1
@@ -111,16 +112,16 @@ func (state *model) enterRenderedBlockVertical(index int, fromUp bool) gfx.Event
 	return res
 }
 
-func (state *model) renderedTableRange(renderedIndex int) (cellBase, cellCount int) {
-	if renderedIndex < 0 || renderedIndex >= len(state.parsed.Blocks) || state.parsed.Blocks[renderedIndex].Kind != markdown.Table {
+func renderedTableRange(parsed *markdown.Document, renderedIndex int) (cellBase, cellCount int) {
+	if renderedIndex < 0 || renderedIndex >= len(parsed.Blocks) || parsed.Blocks[renderedIndex].Kind != markdown.Table {
 		return 0, 0
 	}
 	for i := 0; i < renderedIndex; i++ {
-		if state.parsed.Blocks[i].Kind == markdown.Table {
-			cellBase += len(state.parsed.Cells(&state.parsed.Blocks[i]))
+		if parsed.Blocks[i].Kind == markdown.Table {
+			cellBase += len(parsed.Cells(&parsed.Blocks[i]))
 		}
 	}
-	cellCount = len(state.parsed.Cells(&state.parsed.Blocks[renderedIndex]))
+	cellCount = len(parsed.Cells(&parsed.Blocks[renderedIndex]))
 	return cellBase, cellCount
 }
 
@@ -148,7 +149,7 @@ func (state *model) moveCodeBlockBoundary(event gfx.KeyEvent) gfx.EventResult {
 		if !strings.ContainsRune(value[caret:], '\n') {
 			if next := code.renderedIndex + 1; next < len(state.parsed.Blocks) {
 				if state.parsed.Blocks[next].Kind == markdown.Table {
-					if _, cells := state.renderedTableRange(next); cells > 0 {
+					if _, cells := renderedTableRange(&state.parsed, next); cells > 0 {
 						return state.enterRenderedBlock(next, false)
 					}
 				}
@@ -210,7 +211,7 @@ func (state *model) moveTableBoundary(event gfx.KeyEvent) gfx.EventResult {
 	if len(cells) == 0 {
 		return gfx.EventResult{}
 	}
-	cellBase, _ := state.renderedTableRange(table.renderedIndex)
+	cellBase, _ := renderedTableRange(&state.parsed, table.renderedIndex)
 	pos, maxRow := -1, 0
 	for i, cell := range cells {
 		if cell.Row > maxRow {

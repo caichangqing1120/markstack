@@ -208,7 +208,7 @@ func (state *model) activeMixedSpan() bool {
 
 func (state *model) virtualParagraphNeedsPlaceholder() bool {
 	rich := &state.rich
-	if !rich.virtual || rich.block.Visible != "" || state.virtualListRow() {
+	if !rich.virtual || rich.block.Visible != "" || rich.virtualListRow(&state.parsed) {
 		return false
 	}
 	return rich.block.Kind != markdownedit.Heading || rich.index >= len(state.parsed.Blocks) || state.parsed.Blocks[rich.index].Kind != markdown.Heading
@@ -426,7 +426,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 			block := state.rich.block
 			inputBounds := row
 			textX, fontSize, weight := renderedTextGeometry(&state.parsed, index, row, state.dark, baseSize)
-			textX -= state.revealedTaskInset(index, row.Width, baseSize)
+			textX -= state.rich.revealedTaskInset(&state.parsed, index, row.Width, baseSize)
 			textColor := appearance.headingColor(layout.heading, state.dark)
 			if layout.quoted {
 				textColor = palette.muted

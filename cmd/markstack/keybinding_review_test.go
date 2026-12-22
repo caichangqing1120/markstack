@@ -530,11 +530,11 @@ func TestStyleKeysChangeDocumentAndInterface(t *testing.T) {
 	t.Run("typora filename search", func(t *testing.T) {
 		state, driver := testDriver(t)
 		withStyle(t, state, keybindings.StyleTypora)
-		state.sidebar = false
+		state.panes.Sidebar = false
 		if _, err := driver.ShortcutChord(ctrl|gfx.ModifierAlt, 'f'); err != nil {
 			t.Fatal(err)
 		}
-		if !state.sidebar || state.find.open {
+		if !state.panes.Sidebar || state.find.open {
 			t.Fatal("Ctrl+Alt+F did not open the filename search")
 		}
 	})

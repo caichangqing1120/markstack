@@ -352,7 +352,7 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}
 		}
 		state.chrome.fileMenuOpen = false
-		state.sidebar = !state.sidebar
+		state.panes.Sidebar = !state.panes.Sidebar
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
 	if action == keybindings.ViewFormatBar {
@@ -483,7 +483,7 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		state.workspaceSearch.open = false
 		state.workspaceSearch.rect = ui.Rect{}
 		state.workspaceSearch.resultsRect = ui.Rect{}
-		state.sidebar = true
+		state.panes.Sidebar = true
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: searchID}
 	default:
 		return gfx.EventResult{}

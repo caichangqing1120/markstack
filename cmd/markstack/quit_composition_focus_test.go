@@ -71,7 +71,7 @@ func TestQuitConfirmationKeepsNativeComposition(test *testing.T) {
 						requireNativeComposition(context, driver, focus, before, "composing Tab")
 					}
 					background := hitBounds(context, driver, sidebarToggleID)
-					sidebar := state.sidebar
+					sidebar := state.panes.Sidebar
 					for _, button := range []gfx.PointerButton{gfx.PointerButtonPrimary, gfx.PointerButtonSecondary} {
 						if target, hit := driver.HitTest(background.X+background.Width/2, background.Y+background.Height/2); hit && target == sidebarToggleID {
 							context.Fatal("the modal backdrop exposed an underlying toolbar hit")
@@ -80,7 +80,7 @@ func TestQuitConfirmationKeepsNativeComposition(test *testing.T) {
 							context.Fatal(err)
 						}
 						requireNativeComposition(context, driver, focus, before, "modal background")
-						if state.session.Current() != current || state.session.Pending() == nil || state.sidebar != sidebar {
+						if state.session.Current() != current || state.session.Pending() == nil || state.panes.Sidebar != sidebar {
 							context.Fatal("a background click reached a document/toolbar action")
 						}
 					}

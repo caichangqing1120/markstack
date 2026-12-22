@@ -482,9 +482,8 @@ func matchVirtualBlock(block markdownedit.Block, kind markdownedit.Kind, start i
 	return markdownedit.Block{}, false
 }
 
-func (state *model) virtualListRow() bool {
-	rich := &state.rich
-	return rich.active && rich.virtual && rich.block.Kind == markdownedit.ListItem && rich.input.String() == "" && rich.index < len(state.parsed.Blocks) && state.parsed.Blocks[rich.index].Kind == markdown.Item && renderedPlain(&state.parsed, rich.index) == ""
+func (rich *renderedEditor) virtualListRow(parsed *markdown.Document) bool {
+	return rich.active && rich.virtual && rich.block.Kind == markdownedit.ListItem && rich.input.String() == "" && rich.index < len(parsed.Blocks) && parsed.Blocks[rich.index].Kind == markdown.Item && renderedPlain(parsed, rich.index) == ""
 }
 
 func syncPendingRenderedForSelection(state *model) {

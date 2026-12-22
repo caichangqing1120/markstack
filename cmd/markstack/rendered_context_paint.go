@@ -23,7 +23,7 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 			menu.selection = menu.owner.Selection()
 		}
 	}
-	state.captureCodeContextSelection(canvas, theme)
+	state.renderedContext.captureCodeSelection(&state.codeBlock, canvas, theme)
 	if menu := &state.renderedContext; menu.open && menu.tablePlaceCaret {
 		menu.tablePlaceCaret = false
 		if offset, ok := state.table.OffsetAt(menu.point); ok && offset >= 0 && offset <= len(menu.value) {

@@ -100,23 +100,23 @@ type aiChatPanel struct {
 }
 
 func (ctrl aiController) aiChatVisible() bool {
-	return ctrl.state.outline && ctrl.state.aiChat.selected && !ctrl.state.settingsOpen && ctrl.state.palette.query == nil && ctrl.state.session.Pending() == nil
+	return ctrl.state.panes.Outline && ctrl.state.aiChat.selected && !ctrl.state.settingsOpen && ctrl.state.palette.query == nil && ctrl.state.session.Pending() == nil
 }
 
 func (ctrl aiController) toggleAIChatPanel() {
 	if !ctrl.state.pendingCompositionFocus().IsZero() || ctrl.state.aiChat.aiChatComposing() {
 		return
 	}
-	wasOpen := ctrl.state.outline && ctrl.state.aiChat.selected
+	wasOpen := ctrl.state.panes.Outline && ctrl.state.aiChat.selected
 	if ctrl.state.zen.active {
 		ctrl.state.toggleZen()
 	}
 	if wasOpen {
-		ctrl.state.outline = false
+		ctrl.state.panes.Outline = false
 		ctrl.restoreAIChatFocus()
 		ctrl.state.syncBacklinks()
 	} else {
-		ctrl.state.outline = true
+		ctrl.state.panes.Outline = true
 		ctrl.selectRightPane("ai")
 	}
 	ctrl.state.invalidator.Invalidate()
@@ -148,11 +148,11 @@ func (ctrl aiController) toggleOutlinePane() {
 	if ctrl.state.aiChat.aiChatComposing() {
 		return
 	}
-	if ctrl.state.outline && ctrl.state.aiChat.selected {
+	if ctrl.state.panes.Outline && ctrl.state.aiChat.selected {
 		ctrl.selectRightPane("outline")
 	} else {
-		ctrl.state.outline = !ctrl.state.outline
-		if ctrl.state.outline && ctrl.state.aiChat.selected {
+		ctrl.state.panes.Outline = !ctrl.state.panes.Outline
+		if ctrl.state.panes.Outline && ctrl.state.aiChat.selected {
 			ctrl.selectRightPane("outline")
 		}
 		ctrl.state.syncBacklinks()

@@ -100,12 +100,12 @@ func (state *model) paintSource(canvas *gfx.Canvas, theme ui.Theme, palette colo
 					return markdownSourceRuns(line, palette, runs)
 				}
 				at := state.stats.LineStarts[index]
-				return sentenceSourceRuns(state, line, palette, runs, start-at, end-at)
+				return state.writing.sentenceSourceRuns(line, palette, runs, start-at, end-at)
 			}
 		} else if state.preferences.FocusMode && !current.Composing() {
 			first, last := state.sourceFocusLines(snapshot.Caret)
 			snapshot.HighlightLine = func(_ string, index int, line string, runs []components.CodeEditorRun) []components.CodeEditorRun {
-				return state.sourceFocusRuns(line, palette, runs, index < first || index > last)
+				return state.writing.sourceFocusRuns(line, palette, runs, index < first || index > last)
 			}
 		} else {
 			snapshot.Highlight = func(_ string, line string, runs []components.CodeEditorRun) []components.CodeEditorRun {

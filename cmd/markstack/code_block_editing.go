@@ -262,10 +262,6 @@ func (state *model) stepCodeBlockHistory(command vivaapp.TextCommand) vivaapp.Te
 	return state.stepSourceHistory(command, false)
 }
 
-func (state *model) syncCodeBlock(current *session.Document) {
-	state.syncCodeBlockEdit(current, nil)
-}
-
 func (state *model) syncCodeBlockEdit(current *session.Document, beforeSelection *text.Range) {
 	code := &state.codeBlock
 	if !code.active {

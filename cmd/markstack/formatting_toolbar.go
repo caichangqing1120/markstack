@@ -62,19 +62,19 @@ func (state *model) toggleZen() {
 		return
 	}
 	if state.zen.active {
-		state.sidebar, state.outline = state.zen.sidebar, state.zen.outline
+		state.panes.Sidebar, state.panes.Outline = state.zen.sidebar, state.zen.outline
 		state.zen = zenView{}
-		if state.outline && state.aiChat.selected {
+		if state.panes.Outline && state.aiChat.selected {
 			state.focusRequest = aiChatInputID
 		}
 		state.syncBacklinks()
 		return
 	}
-	if state.outline && state.aiChat.selected {
+	if state.panes.Outline && state.aiChat.selected {
 		state.aiCtrl().restoreAIChatFocus()
 	}
-	state.zen = zenView{active: true, sidebar: state.sidebar, outline: state.outline}
-	state.sidebar, state.outline = false, false
+	state.zen = zenView{active: true, sidebar: state.panes.Sidebar, outline: state.panes.Outline}
+	state.panes.Sidebar, state.panes.Outline = false, false
 	state.syncBacklinks()
 }
 

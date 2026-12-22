@@ -22,7 +22,7 @@ func TestWindowsFileMenuFlushLeftTightHeightAndBrandMark(t *testing.T) {
 	state := newModel()
 	t.Cleanup(state.shutdownBackground)
 	state.chrome.nativeMenuActive = false
-	state.chrome.sidebarWidth = 240
+	state.panes.SidebarWidth = 240
 	leadingInset, trailingInset := float32(0), float32(138)
 	var canvas gfx.Canvas
 	if engine := app.PlatformTextEngine(); engine != nil {
@@ -194,7 +194,7 @@ func TestInWindowSixMenusParityAndNoOverlap(t *testing.T) {
 	state := newModel()
 	t.Cleanup(state.shutdownBackground)
 	state.chrome.nativeMenuActive = false
-	state.chrome.sidebarWidth = 240
+	state.panes.SidebarWidth = 240
 	var canvas gfx.Canvas
 	if engine := app.PlatformTextEngine(); engine != nil {
 		canvas.SetTextEngine(engine)

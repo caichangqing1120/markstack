@@ -84,7 +84,7 @@ func openMenuSaveFixture(test *testing.T, owner compositionCancelCase, encoding 
 		test.Fatal(err)
 	}
 	clickID(test, driver, openFileID)
-	state.outline, state.mode = true, renderedMode
+	state.panes.Outline, state.mode = true, renderedMode
 	if err := driver.Resize(1201, 780); err != nil {
 		test.Fatal(err)
 	}

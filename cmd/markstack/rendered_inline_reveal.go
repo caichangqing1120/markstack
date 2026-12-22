@@ -5,6 +5,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
@@ -47,7 +48,7 @@ func (state *model) refreshInlineReveal() {
 		}
 	}
 	if rich.revealState.source != rich.source {
-		rich.revealState.inlines = state.parseMarkdownInlines(rich.source)
+		rich.revealState.inlines = state.preview.parseInlines(rich.source)
 		rich.revealState.source = rich.source
 	}
 	next := markdownedit.BuildInlineReveal(rich.source, rich.block, rich.revealState.inlines, sel.Head)
@@ -160,7 +161,7 @@ func (state *model) anchorInlineReveal(canvas *gfx.Canvas, bounds ui.Rect) {
 	size, lineHeight, weight := float32(state.preferences.ReadingSize), state.preferences.BodyLineHeight(float32(state.preferences.ReadingSize)), float32(gfx.WeightRegular)
 	row := ui.Rect{Width: width}
 	inset, size, weight := renderedTextGeometry(&state.parsed, rich.index, row, state.dark, size)
-	inset -= state.revealedTaskInset(rich.index, width, float32(state.preferences.ReadingSize))
+	inset -= state.rich.revealedTaskInset(&state.parsed, rich.index, width, float32(state.preferences.ReadingSize))
 	if rich.block.Kind == markdownedit.Heading {
 		_, lineHeight = markdownHeadingGeometry(state.parsed.Blocks[rich.index].Level, state.dark, float32(state.preferences.ReadingSize))
 	}
@@ -181,7 +182,7 @@ func (state *model) setInlineRevealSelection(sel editing.Selection) {
 	if !rich.active || rich.input == nil || rich.virtual || !markdownedit.PrefixRevealSafe(rich.source, rich.block) || sel.Anchor > rich.block.Start || sel.Head > rich.block.Start {
 		return
 	}
-	inlines := state.parseMarkdownInlines(rich.source)
+	inlines := state.preview.parseInlines(rich.source)
 	p := markdownedit.BuildInlineReveal(rich.source, rich.block, inlines, sel.Head)
 	if p == nil {
 		return
@@ -243,7 +244,7 @@ func (rich *renderedEditor) paintRevealRow(canvas *gfx.Canvas, row gfx.TextRow, 
 // Exact source navigation distinguishes marker bytes from a nearby visible
 // boundary even when the old locator gives both the same upstream affinity.
 func (state *model) openInlineSourceLocation(index int, source string, block markdownedit.Block, start, end int) bool {
-	inlines := state.parseMarkdownInlines(source)
+	inlines := state.preview.parseInlines(source)
 	marker := false
 	for _, in := range inlines {
 		for _, span := range []markdownedit.Span{in.MarkerOpen, in.MarkerClose} {
@@ -327,11 +328,11 @@ func (state *model) focusMarkdownInlineSource(start, end int) bool {
 	return true
 }
 
-func (state *model) revealedTaskInset(index int, width, size float32) float32 {
-	if !state.rich.active || state.rich.index != index || !state.rich.markerTaskPrefix() && (state.rich.revealState.active == nil || !state.rich.revealState.active.Prefix || !state.rich.block.Task) {
+func (rich *renderedEditor) revealedTaskInset(parsed *markdown.Document, index int, width, size float32) float32 {
+	if !rich.active || rich.index != index || !rich.markerTaskPrefix() && (rich.revealState.active == nil || !rich.revealState.active.Prefix || !rich.block.Task) {
 		return 0
 	}
-	native, extra := markdownListInset(&state.parsed.Blocks[index], size, width)
+	native, extra := markdownListInset(&parsed.Blocks[index], size, width)
 	return min(native+extra, 24*size/16)
 }
 

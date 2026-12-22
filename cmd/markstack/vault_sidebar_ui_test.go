@@ -58,7 +58,7 @@ func TestH84VaultSidebarAutoSwitchOnReady(t *testing.T) {
 	if !state.openFile(target) {
 		t.Fatalf("open target: %s", state.message)
 	}
-	state.outline = true
+	state.panes.Outline = true
 	state.panels.backlinks.selected = true
 
 	// Cold start: no snapshot yet, so the panel keeps using the streaming scan.

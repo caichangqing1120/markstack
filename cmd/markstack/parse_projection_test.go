@@ -27,7 +27,7 @@ func TestProjectionPreservesFrontMatterSourceLinks(t *testing.T) {
 					t.Fatalf("source link %s lost: %+v", label, state.localLinks.Links)
 				}
 			}
-			inlines := state.parseMarkdownInlines(input)
+			inlines := state.preview.parseInlines(input)
 			if len(inlines) != 1 || input[inlines[0].Content.Start:inlines[0].Content.End] != "inside" {
 				t.Fatalf("editing inline boundaries changed: %+v", inlines)
 			}
@@ -45,7 +45,7 @@ func TestProjectionFormulaPointersFollowVivaRevision(t *testing.T) {
 		"",
 	} {
 		got := state.parseMarkdownProjectionWithBlocks(input)
-		if !reflect.DeepEqual(got, markdownedit.Parse([]byte(input))) || !reflect.DeepEqual(state.parseMarkdownInlines(input), markdownedit.ParseInlines([]byte(input))) {
+		if !reflect.DeepEqual(got, markdownedit.Parse([]byte(input))) || !reflect.DeepEqual(state.preview.parseInlines(input), markdownedit.ParseInlines([]byte(input))) {
 			t.Fatal("source metadata retained from a previous revision")
 		}
 		if strings.Contains(input, "$") != (len(state.preview.formulas) > 0) || strings.Contains(input, "$$") != (len(state.preview.displayMath) == 1) {
@@ -90,7 +90,7 @@ func TestProjectionPreservesRawGFMLinksInTechnicalSyntax(t *testing.T) {
 		if state.localLinks.At(strings.Index(input, "label")) != "other.md" {
 			t.Fatalf("raw GFM source link was hidden by technical syntax: %q", input)
 		}
-		for _, in := range state.parseMarkdownInlines(input) {
+		for _, in := range state.preview.parseInlines(input) {
 			if in.Kind == "link" {
 				t.Fatalf("technical AST unexpectedly exposes the raw GFM link: %q", input)
 			}

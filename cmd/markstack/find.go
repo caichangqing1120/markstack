@@ -64,7 +64,7 @@ func openDocumentFind(state *model) {
 				state.find.scope = text.Span{}
 			}
 		case current.Kind == workspace.MarkdownKind && state.mode == readMode && !state.reading.Selection.Empty() && readingSelectionValid(&state.reading, state.mode, state.session.Current()):
-			selection := state.readingHighlight()
+			selection := readingHighlight(&state.reading)
 			blocks := state.preview.sourceBlocks
 			a, b, prefix, suffix, ok := renderedSelectionSourceRange([]byte(current.Text()), blocks, renderedMapping(&state.parsed, blocks), selection.first, selection.last, selection.firstOffset, selection.lastOffset)
 			state.find.scope = text.Span{}

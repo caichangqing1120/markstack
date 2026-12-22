@@ -291,7 +291,7 @@ func TestExperienceOutlineFoldPointerAndScroll(t *testing.T) {
 	d.Editor.SetSelection(text.Range{Start: 2, End: 4})
 	s.resetDocumentView()
 	s.mode = editMode
-	s.outline = true
+	s.panes.Outline = true
 	if err := driver.Resize(1200, 720); err != nil {
 		t.Fatal(err)
 	}

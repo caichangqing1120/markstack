@@ -13,6 +13,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/workspace"
 )
 
@@ -64,7 +65,7 @@ func TestOutlineH41DragDropBeforeAfterIntoWithSingleUndoAndBOMCRLF(t *testing.T)
 	state, driver := testDriver(t)
 	defer state.shutdownBackground()
 	state.openFile(path)
-	state.outline = true
+	state.panes.Outline = true
 	state.mode = editMode
 	if err := driver.Resize(1200, 760); err != nil {
 		t.Fatal(err)
@@ -191,7 +192,7 @@ func TestOutlineH42SubtreePromoteDemoteAndGestureArbitration(t *testing.T) {
 		defer state.shutdownBackground()
 		initial := "## A\nBody A\n### A1\nBody A1\n#### A1a\nBody A1a\n## B\nBody B\n"
 		state.session.Current().Replace(initial)
-		state.outline = true
+		state.panes.Outline = true
 		state.mode = editMode
 		if err := driver.Resize(1200, 760); err != nil {
 			t.Fatal(err)
@@ -255,7 +256,7 @@ func TestOutlineH42SubtreePromoteDemoteAndGestureArbitration(t *testing.T) {
 		defer state.shutdownBackground()
 		src := "# Alpha\n" + strings.Repeat("正文内容。\n", 10) + "# Beta\nBody B\n# Gamma\nBody C\n"
 		state.session.Current().Replace(src)
-		state.outline = true
+		state.panes.Outline = true
 		state.mode = editMode
 		if err := driver.Resize(1200, 760); err != nil {
 			t.Fatal(err)
@@ -346,7 +347,7 @@ func TestOutlineH42SubtreePromoteDemoteAndGestureArbitration(t *testing.T) {
 		defer state.shutdownBackground()
 		src := "## Alpha\nBody A\n## Beta\nBody B\n"
 		state.session.Current().Replace(src)
-		state.outline = true
+		state.panes.Outline = true
 		state.mode = editMode
 		if err := driver.Resize(1200, 760); err != nil {
 			t.Fatal(err)

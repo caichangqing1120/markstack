@@ -282,9 +282,9 @@ func (state *model) parseMarkdownProjectionWithBlocks(source string) []markdowne
 	return projection.Blocks
 }
 
-func (state *model) parseMarkdownInlines(source string) []markdownedit.InlineSpan {
-	if source != "" && state.preview.inlineSource == source {
-		return state.preview.sourceInlines
+func (preview *previewView) parseInlines(source string) []markdownedit.InlineSpan {
+	if source != "" && preview.inlineSource == source {
+		return preview.sourceInlines
 	}
 	return markdownedit.ParseInlines([]byte(source))
 }

@@ -10,7 +10,6 @@ import (
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
-	"markstack/cmd/markstack/editoradapter"
 	"markstack/internal/aiclient"
 	"markstack/internal/editproposal"
 	"markstack/internal/i18n"
@@ -290,7 +289,7 @@ func (ctrl aiController) currentProposal() (editproposal.Proposal, *proposalRevi
 	if current == nil {
 		return editproposal.Proposal{}, nil
 	}
-	if identity, tracked := ctrl.state.runtime.docIdentities[current.ID]; tracked && identity != (documentIdentity{current, editoradapter.Native(current.Editor), current.Path}) {
+	if identity, tracked := ctrl.state.runtime.docIdentities[current.ID]; tracked && identity != identifyDocument(current) {
 		ctrl.state.syncDocumentGenerations()
 	}
 	if proposal, ok := ctrl.state.proposals.queue.Active(current.ID); ok {

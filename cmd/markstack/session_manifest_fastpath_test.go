@@ -209,3 +209,12 @@ func TestH68SessionManifestSteadyFrameSkipHeadingCacheAndInactiveTabMutations(t 
 		t.Fatalf("flushSessionManifest missed tab update: %+v", loaded.Tabs)
 	}
 }
+
+func (state *model) flushSessionManifest() error {
+	if state.persistence.sessionWriter == nil {
+		return nil
+	}
+	state.persistence.sessionWriter.lastKey.valid = false
+	state.scheduleSessionManifest()
+	return state.persistence.sessionWriter.Flush()
+}

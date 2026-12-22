@@ -64,8 +64,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	}()
 	defer state.scheduleAutoSave()
 	state.outlinePanel.peek.visible = false
-	state.chrome.paneViewport = size.Width
-	state.chrome.dropHeight = size.Height
+	state.chrome.viewport = size
 	if current := state.session.Current(); current != nil && current.Kind == workspace.RichHTMLKind && state.mode == splitMode {
 		if !state.chrome.view.ForcedSourceMode {
 			state.chrome.view.PreferredMarkdownMode = splitMode
@@ -91,7 +90,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 		if current := state.session.Current(); current != nil {
 			tSync := perfTraceStart()
 			state.syncRendered(current)
-			state.syncCodeBlock(current)
+			state.syncCodeBlockEdit(current, nil)
 			syncTableCell(state, current)
 			perfTracePhase("syncRendered", tSync, "")
 		}
@@ -105,7 +104,6 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 		state.applyNativeAppearance()
 	}
 	theme, palette := state.look()
-	state.refreshTextMenuLabels()
 	viewport := ui.Rect{Width: size.Width, Height: size.Height}
 	canvas.Fill(viewport, palette.background)
 	canvas.MoveRegion(ui.Rect{X: 0, Y: 0, Width: size.Width, Height: topBarHeight})
@@ -116,8 +114,8 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	} else if recoveryWarning != "" {
 		statusHeight += 22
 	}
-	sidebarOpen := state.sidebar
-	sidebarWidth, outlineWidth := state.paneWidths(size.Width)
+	sidebarOpen := state.panes.Sidebar
+	sidebarWidth, outlineWidth := state.panes.Widths(size.Width, state.aiChat.selected)
 	if sidebarOpen {
 		state.paintSidebar(canvas, theme, palette, ui.Rect{X: 0, Y: 0, Width: sidebarWidth, Height: size.Height - statusHeight})
 		if state.tree.dropActive && !hasBlockingOverlay(state) && !state.workspaceSearch.open {
@@ -145,8 +143,7 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 		contentY += tabBarHeight
 	} else {
 		state.chrome.tabBarRect = ui.Rect{}
-		state.chrome.view.TabVisibleCap = 0
-		state.chrome.view.TabLastActive = state.session.Active
+		state.chrome.view.SetTabViewport(len(state.session.Tabs), state.session.Active, 0)
 	}
 	content := ui.Rect{X: main.X, Y: contentY, Width: main.Width, Height: max(0, size.Height-contentY-statusHeight)}
 	state.chrome.formatBarRect = ui.Rect{}
@@ -368,7 +365,7 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 
 	// Unified clean cross-platform left icon cluster (macOS, Windows, and Linux).
 	if !sidebarOpen {
-		iconButton(canvas, sidebarToggleID, icons.PanelLeft, "", state.preferences.Shortcuts.Hint(local("展开侧边栏", "Show sidebar"), keybindings.ViewSidebar), next(controlWidth), false, false, palette, func() { state.sidebar = true })
+		iconButton(canvas, sidebarToggleID, icons.PanelLeft, "", state.preferences.Shortcuts.Hint(local("展开侧边栏", "Show sidebar"), keybindings.ViewSidebar), next(controlWidth), false, false, palette, func() { state.panes.Sidebar = true })
 	}
 
 	singleDoc := !showTabs && len(state.session.Tabs) > 0
@@ -603,8 +600,8 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 			openSettingsClean(state, settingsGeneral)
 		}
 	})
-	iconButton(canvas, outlineToggleID, icons.PanelRight, "", state.preferences.Shortcuts.Hint(local("大纲与反向链接", "Outline & backlinks"), keybindings.ViewOutline), next(controlWidth), state.outline && !state.aiChat.selected, false, palette, state.aiCtrl().toggleOutlinePane)
-	iconButton(canvas, aiChatToggleID, icons.Sparkles, "", state.preferences.Shortcuts.Hint(local("AI 助手", "AI Assistant"), keybindings.ViewAIChat), next(controlWidth), state.outline && state.aiChat.selected, false, palette, state.aiCtrl().toggleAIChatPanel)
+	iconButton(canvas, outlineToggleID, icons.PanelRight, "", state.preferences.Shortcuts.Hint(local("大纲与反向链接", "Outline & backlinks"), keybindings.ViewOutline), next(controlWidth), state.panes.Outline && !state.aiChat.selected, false, palette, state.aiCtrl().toggleOutlinePane)
+	iconButton(canvas, aiChatToggleID, icons.Sparkles, "", state.preferences.Shortcuts.Hint(local("AI 助手", "AI Assistant"), keybindings.ViewAIChat), next(controlWidth), state.panes.Outline && state.aiChat.selected, false, palette, state.aiCtrl().toggleAIChatPanel)
 }
 
 func (state *model) cmdReg() commandRegistry {

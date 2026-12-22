@@ -12,13 +12,13 @@ import (
 )
 
 func TestRenderedFormattingKeepsPendingComposition(test *testing.T) {
-	type formatCommand struct {
+	type formatCase struct {
 		name     string
 		id       gfx.ID
 		key      rune
 		callback func(*model)
 	}
-	commands := []formatCommand{
+	commands := []formatCase{
 		{name: "bold-button", id: boldBlockID},
 		{name: "italic-button", id: italicBlockID},
 		{name: "strike-button", id: strikeBlockID},
@@ -29,15 +29,17 @@ func TestRenderedFormattingKeepsPendingComposition(test *testing.T) {
 		{name: "heading-menu", id: headingMenuID},
 	}
 	for level := 0; level <= 6; level++ {
-		commands = append(commands, formatCommand{
+		commands = append(commands, formatCase{
 			name:     fmt.Sprintf("heading-callback-%d", level),
-			callback: func(state *model) { state.applyHeadingLevel(level) },
+			callback: func(state *model) { state.runFormat(cmdParagraph + formatCommand(level)) },
 		})
 	}
 	for option := 0; option <= 5; option++ {
-		commands = append(commands, formatCommand{
-			name:     fmt.Sprintf("structure-callback-%d", option),
-			callback: func(state *model) { state.applyBlockFormat(option) },
+		commands = append(commands, formatCase{
+			name: fmt.Sprintf("structure-callback-%d", option),
+			callback: func(state *model) {
+				state.runFormat([...]formatCommand{cmdQuote, cmdBullet, cmdOrdered, cmdTask, cmdCodeBlock, cmdLegacyTable}[option])
+			},
 		})
 	}
 	for _, command := range commands {

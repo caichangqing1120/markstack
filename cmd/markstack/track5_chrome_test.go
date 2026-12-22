@@ -319,7 +319,7 @@ func TestNonMarkdownModeMemoryOutlineAndMenus(t *testing.T) {
 	if !state.openFile(txtPath) {
 		t.Fatal("open txt failed")
 	}
-	state.outline = true
+	state.panes.Outline = true
 	state.invalidator.Invalidate()
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
@@ -362,14 +362,14 @@ func TestTabBarNoOverflowCliffPanningWheelAndMiddleClick(t *testing.T) {
 		t.Fatal(err)
 	}
 	initialActive := state.session.Active
-	initialStart := state.tabStart
+	initialStart := state.chrome.view.TabStart
 	if initialStart <= 0 {
 		t.Fatalf("expected overflowing tabStart > 0, got %d (cap=%d)", initialStart, state.chrome.view.TabVisibleCap)
 	}
 	// Clicking ‹ pans tabStart without changing Active.
 	clickID(t, driver, tabPreviousID)
-	if state.session.Active != initialActive || state.tabStart != initialStart-1 {
-		t.Fatalf("tabPreviousID: active=%d (want %d) tabStart=%d (want %d)", state.session.Active, initialActive, state.tabStart, initialStart-1)
+	if state.session.Active != initialActive || state.chrome.view.TabStart != initialStart-1 {
+		t.Fatalf("tabPreviousID: active=%d (want %d) tabStart=%d (want %d)", state.session.Active, initialActive, state.chrome.view.TabStart, initialStart-1)
 	}
 	// Next button disabled once panned to right boundary.
 	clickID(t, driver, tabNextID)
@@ -380,15 +380,15 @@ func TestTabBarNoOverflowCliffPanningWheelAndMiddleClick(t *testing.T) {
 	// Horizontal wheel over tabBarRect pans tabStart left.
 	bar := state.chrome.tabBarRect
 	wRes := state.onScroll(gfx.ScrollEvent{X: bar.X + 40, Y: bar.Y + 10, DeltaX: -12})
-	if !wRes.Handled || !wRes.Repaint || state.tabStart != initialStart-1 {
-		t.Fatalf("tab bar wheel pan failed: res=%+v start=%d", wRes, state.tabStart)
+	if !wRes.Handled || !wRes.Repaint || state.chrome.view.TabStart != initialStart-1 {
+		t.Fatalf("tab bar wheel pan failed: res=%+v start=%d", wRes, state.chrome.view.TabStart)
 	}
 
 	// Unhovered inactive clean tab does NOT expose tabClose hit box.
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
-	inactiveIdx := state.tabStart
+	inactiveIdx := state.chrome.view.TabStart
 	if inactiveIdx == state.session.Active {
 		inactiveIdx++
 	}
@@ -627,7 +627,7 @@ func TestCrossOSHelpersPortablePathPrefixAndBlockingOverlay(t *testing.T) {
 
 	// Verify brand mark paints inside workspace search panel when leading inset == 0.
 	state.updates.prompt = false
-	state.sidebar = true
+	state.panes.Sidebar = true
 	state.workspaceSearch.open = true
 	var canvas gfx.Canvas
 	cfg := newConfig(state)

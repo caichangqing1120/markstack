@@ -140,7 +140,7 @@ func selectionHasActiveLink(state *model, focus gfx.ID) bool {
 	default:
 		return false
 	}
-	for _, in := range state.parseMarkdownInlines(source) {
+	for _, in := range state.preview.parseInlines(source) {
 		if in.Kind == "link" && probe >= in.Span.Start && probe <= in.Span.End {
 			return true
 		}
@@ -170,27 +170,21 @@ func paintSelectionFormat(state *model, canvas *gfx.Canvas, palette colors) {
 	}()
 
 	focus := canvas.Focused()
-	state.previewRichFocused = focus == richInputID
-	if !focus.IsZero() && focus != richInputID {
-		state.richScrollFocus = nil
-	}
+	state.scrollFocus.Observe(focus == richInputID, !focus.IsZero() && focus != richInputID)
 	current := state.session.Current()
 	if current == nil || current.Kind != workspace.MarkdownKind || current.ReadOnly() || hasBlockingOverlay(state) ||
 		state.find.open || state.chrome.headingMenuOpen || state.chrome.linkOpen || state.slash.documentID != 0 ||
 		state.tree.fileAction != fileActionNone || !state.pendingFormatCompositionFocus().IsZero() {
-		state.richScrollFocus = nil
+		state.scrollFocus.Cancel()
 		return
 	}
-	if state.richScrollFocus != nil {
+	if state.scrollFocus.Pending() {
 		rich := &state.rich
-		if state.mode == renderedMode && !state.selection.active && rich.active && rich.input == state.richScrollFocus &&
-			rich.documentID == current.ID && rich.documentID == state.richScrollDocument && rich.rect.Width > 0 && focus.IsZero() {
+		if state.mode != renderedMode || state.selection.active || !rich.active || rich.documentID != current.ID {
+			state.scrollFocus.Cancel()
+		} else if state.scrollFocus.Restore(rich.input, rich.documentID, rich.rect.Width > 0, state.viewport.Active) {
 			canvas.RequestFocus(richInputID)
 			return
-		}
-		// A glide can carry the editor offscreen several frames after the notch.
-		if (focus == richInputID && rich.rect.Width > 0 && !state.viewport.Active) || state.mode != renderedMode || state.selection.active || !rich.active || rich.input != state.richScrollFocus || rich.documentID != current.ID || rich.documentID != state.richScrollDocument {
-			state.richScrollFocus = nil
 		}
 	}
 	if pressed := canvas.Pressed(); state.aiCtrl().proposalCardVisible() || state.aiCtrl().visibleAIBar() != nil || pressed == sourceID || pressed == richInputID || pressed == tableInputID {

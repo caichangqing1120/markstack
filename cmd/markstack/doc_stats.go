@@ -132,8 +132,7 @@ func (state *model) selectedWordCount(stats *editorcore.DocumentStats) int {
 				}
 				selected = stats.Selected(startByte, endByte)
 			} else {
-				state.selectionStats.Update(state.selection.visible)
-				selected = state.selectionStats.WordCount
+				selected = editorcore.SelectedWords(state.selection.visible, 0, len(state.selection.visible))
 			}
 		case state.codeBlock.active:
 			editor = state.codeBlock.input
@@ -145,8 +144,7 @@ func (state *model) selectedWordCount(stats *editorcore.DocumentStats) int {
 		if editor != nil && !editor.CompositionActive() {
 			selection := editor.Selection()
 			if selection.Start < selection.End {
-				state.selectionStats.Update(editor.CommittedString())
-				selected = state.selectionStats.Selected(state.selectionStats.ByteAt(selection.Start), state.selectionStats.ByteAt(selection.End))
+				selected = editorcore.SelectedWords(editor.CommittedString(), editor.ByteOffset(selection.Start), editor.ByteOffset(selection.End))
 			}
 		}
 	} else if state.mode != readMode && !current.Composing() {

@@ -40,7 +40,7 @@ func TestAIChatContextRefreshesUnsavedTabsAndBudgetsVisibleItems(t *testing.T) {
 	if _, ready := state.aiCtrl().chatContextForSend("question"); ready {
 		t.Fatal("changed unsaved tab was sent before its visible context refreshed")
 	}
-	state.outline, state.aiChat.selected = true, true
+	state.panes.Outline, state.aiChat.selected = true, true
 	state.ai.config.Provider = "openai"
 	state.invalidator.Invalidate()
 	if err := driver.Pump(); err != nil {
@@ -79,7 +79,7 @@ func TestAIChatContextVisibleItemsMatchProviderRequest(t *testing.T) {
 	first.Replace(strings.Repeat("中文 reference body. ", 2000))
 	second := state.session.NewDocument()
 	second.Replace("EXCLUDED-REFERENCE-MUST-NOT-LEAVE")
-	state.outline, state.aiChat.selected, state.aiChat.includeDoc = true, true, false
+	state.panes.Outline, state.aiChat.selected, state.aiChat.includeDoc = true, true, false
 	state.aiChat.vaultRefs = []aicontext.VaultCapsule{{DocumentID: first.ID}, {DocumentID: second.ID}}
 	if state.aiCtrl().sendAIChat("question") {
 		t.Fatal("provider called before reference review")
@@ -167,7 +167,7 @@ func TestAIChatIMEAndSendKeyPreference(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	configureAIAssistantTest(state, server.URL)
-	state.outline, state.aiChat.selected, state.aiChat.includeDoc = true, true, false
+	state.panes.Outline, state.aiChat.selected, state.aiChat.includeDoc = true, true, false
 	state.preferences.AISendKey = "primary-enter"
 	state.aiChat.editor = text.NewEditor("line")
 	state.aiChat.editor.MoveTo(4, false)
@@ -213,7 +213,7 @@ func TestAIChatContextRejectsWorkspaceEscapeAndAllowsRemovingAnItem(t *testing.T
 		t.Fatal(err)
 	}
 	state.session.Root = root
-	state.outline, state.aiChat.selected = true, true
+	state.panes.Outline, state.aiChat.selected = true, true
 	state.ai.config.Provider = "openai"
 	state.aiChat.includeDoc, state.aiChat.disableRecall = false, true
 	state.aiChat.vaultRefs = []aicontext.VaultCapsule{{Path: outside, Relative: "escape.md", Label: "escape"}}

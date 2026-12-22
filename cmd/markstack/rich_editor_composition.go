@@ -88,7 +88,7 @@ func (state *model) projectCrossStyleComposition(from, to int, marked string) {
 	if err != nil {
 		return
 	}
-	projected := &state.compositionPreview
+	projected := &state.rich.imeState.preview
 	parseFreshMarkdown(projected, string(next))
 	if len(projected.Blocks) != len(state.parsed.Blocks) || renderedPlain(projected, rich.index) != rich.input.String() {
 		return
@@ -108,7 +108,7 @@ func (state *model) projectCrossStyleComposition(from, to int, marked string) {
 		}
 		after.Start, after.End = before.Start, before.End
 	}
-	state.parsed, state.compositionPreview = state.compositionPreview, state.parsed
+	state.parsed, state.rich.imeState.preview = state.rich.imeState.preview, state.parsed
 }
 
 func (state *model) onRenderedTextEvent(event vivaapp.TextEvent) (vivaapp.TextState, error) {

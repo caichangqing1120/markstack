@@ -9,6 +9,7 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+
 	"markstack/internal/markdownedit"
 	"markstack/internal/workspace"
 )
@@ -89,7 +90,7 @@ func TestExperienceChromeTitle(t *testing.T) {
 	s, d := testDriver(t)
 	defer s.shutdownBackground()
 	s.session.Current().Title = strings.Repeat("很长", 25) + "标题末尾.md"
-	s.sidebar = false
+	s.panes.Sidebar = false
 	if err := d.Resize(740, 500); err != nil {
 		t.Fatal(err)
 	}

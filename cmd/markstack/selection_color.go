@@ -94,7 +94,7 @@ func selectionColorSourceSelection(state *model) (editing.Selection, gfx.ID, boo
 		}
 		covered = true
 	}
-	for _, in := range state.parseMarkdownInlines(current.Text()) {
+	for _, in := range state.preview.parseInlines(current.Text()) {
 		if in.Span.Start < b && in.Span.End > a && (in.Kind == "code" || in.Kind == "math" || in.Kind == "image") {
 			return sel, focus, false
 		}

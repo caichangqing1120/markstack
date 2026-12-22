@@ -383,7 +383,7 @@ func performSpecialContextAction(state *model, context renderedContextMenu, acti
 		syncTableCell(state, current)
 	} else {
 		_, _ = state.onCodeBlockTextEvent(vivaapp.TextEvent{Kind: vivaapp.TextPaste, Text: inserted})
-		state.syncCodeBlock(current)
+		state.syncCodeBlockEdit(current, nil)
 	}
 	if current.Text() != before && state.mode == renderedMode && action == renderedContextCut {
 		result.ClipboardText = context.value[start:end]

@@ -101,7 +101,7 @@ func TestFileTreeCreatesFolderAndRefusesExistingName(t *testing.T) {
 	if err := driver.Resize(740, 520); err != nil {
 		t.Fatal(err)
 	}
-	sidebarWidth, _ := state.paneWidths(740)
+	sidebarWidth, _ := state.panes.Widths(740, state.aiChat.selected)
 	for _, id := range []gfx.ID{fileNewID, folderNewID} {
 		visible := false
 		for _, hit := range driver.Snapshot().Hits {

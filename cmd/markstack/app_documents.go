@@ -104,7 +104,7 @@ func (state *model) saveActiveWithPicker(choosePath bool, saveFile func(vivaapp.
 	priorPath, priorLocation := current.Path, current.SavedLocation()
 	if err := state.session.Save(state.session.Active, path); err != nil {
 		state.message = err.Error()
-		state.noteEncodingSaveFailure(current, err)
+		state.chrome.noteEncodingSaveFailure(current, err)
 		if current.Path != "" && errors.Is(err, workspace.ErrConflict) {
 			state.observeDisk(current, true)
 		}
@@ -249,7 +249,7 @@ func (state *model) prepareDocumentNavigation() bool {
 	}
 	if current := state.session.Current(); current != nil {
 		state.syncRendered(current)
-		state.syncCodeBlock(current)
+		state.syncCodeBlockEdit(current, nil)
 		syncTableCell(state, current)
 	}
 	return true
@@ -268,10 +268,11 @@ func (state *model) resetDocumentView() {
 		}
 	}
 	state.storeDocumentView()
-	if current := state.session.Current(); current == nil || state.viewDocument == nil || current.Editor != state.viewDocument.Editor {
+	// Projection caches belong to the document. Replacing its source editor
+	// resets navigation and input below, but retains the preview configuration.
+	if current := state.session.Current(); current == nil || current != state.documentView.document {
 		state.preview = previewView{}
 		state.parsed = markdown.Document{}
-		state.compositionPreview = markdown.Document{}
 	}
 	state.source = components.CodeEditor{}
 	state.codeHighlight = codeHighlightCache{}
@@ -394,17 +395,6 @@ func (state *model) newFromTemplate(kind session.Template) {
 	if state.mode != renderedMode {
 		state.deferEditingFocus()
 	}
-}
-
-func (state *model) newRichHTML() {
-	state.chrome.fileMenuOpen = false
-	document := state.session.NewRichHTML()
-	state.retainSingleDocumentTabs()
-	state.mode = renderedMode
-	state.resetDocumentView()
-	state.html.sync(document)
-	state.focusRequest = state.activateHTMLLeafAt(0, 0).Focus
-	state.invalidator.Invalidate()
 }
 
 func (state *model) toggleTheme() {

@@ -80,7 +80,7 @@ func syncActiveRenderedEditorsForGutter(state *model, cur *session.Document) {
 		state.syncRendered(cur)
 	}
 	if state.codeBlock.active && state.codeBlock.documentID == cur.ID {
-		state.syncCodeBlock(cur)
+		state.syncCodeBlockEdit(cur, nil)
 	}
 	if state.table.active && state.table.documentID == cur.ID {
 		syncTableCell(state, cur)

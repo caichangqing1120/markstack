@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/vivaui/viva/text"
+
 	"markstack/internal/markdownedit"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
@@ -210,7 +211,7 @@ func TestExperienceOutlineFoldAllowsLocalParagraphUpdate(t *testing.T) {
 	d.ResetCleanContent("示例.md", src)
 	s.resetDocumentView()
 	s.mode = renderedMode
-	s.outline = true
+	s.panes.Outline = true
 	if err := driver.Resize(1100, 690); err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +239,7 @@ func TestExperienceOutlineFoldCommitAndPreeditInOneFrame(t *testing.T) {
 	d := s.session.Current()
 	src := "# 上一节\n\n隐藏段\n\n# 输入\n\n末段"
 	d.ResetCleanContent("组合输入.md", src)
-	s.mode, s.outline = editMode, true
+	s.mode, s.panes.Outline = editMode, true
 	s.resetDocumentView()
 	d.Editor.MoveTo(d.Editor.RuneCount(), false)
 	if !toggleSectionFold(s, 0) {
@@ -275,7 +276,7 @@ func TestExperienceOutlineFoldSourceReuse(t *testing.T) {
 		d := s.session.Current()
 		src := "# 第一节\n\n起始段落\n\n# 隐藏节\n\n" + strings.Repeat("隐藏段落\n\n", 450) + "# 下一节\n\n结束"
 		d.ResetCleanContent("示例.md", src)
-		s.mode, s.outline = mode, false
+		s.mode, s.panes.Outline = mode, false
 		s.resetDocumentView()
 		d.Editor.MoveTo(d.Editor.RuneIndex(strings.Index(src, "始段")), false)
 		if !toggleSectionFold(s, 1) {

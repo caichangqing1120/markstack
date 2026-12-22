@@ -609,7 +609,7 @@ func TestWorkspaceHeaderMenuBackdropRestoresFocusInReadMode(t *testing.T) {
 	}
 
 	// If sidebar hides while focusRequest targets rootSelectID, paint clears it instead of leaking.
-	state.sidebar = false
+	state.panes.Sidebar = false
 	state.focusRequest = rootSelectID
 	state.invalidator.Invalidate()
 	if err := driver.Pump(); err != nil {

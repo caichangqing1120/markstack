@@ -162,7 +162,7 @@ func TestV04VisualAuditScreenshots(t *testing.T) {
 	}
 	capture("15-v04-aichat-code-light", false)
 	capture("15-v04-aichat-code-dark", true)
-	state.outline = false
+	state.panes.Outline = false
 
 	// 5. Command Palette # Heading Navigation
 	state.paletteCtrl().open(true, gfx.ID{})

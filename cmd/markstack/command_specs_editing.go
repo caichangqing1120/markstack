@@ -33,8 +33,8 @@ func commandSpecsViewWriting() []commandSpec {
 			paletteZh: "切换侧栏",
 			paletteEn: "Toggle Sidebar",
 			action:    keybindings.ViewSidebar,
-			checked:   func(r commandRegistry) bool { return r.state.sidebar },
-			run:       func(r commandRegistry) { r.state.sidebar = !r.state.sidebar },
+			checked:   func(r commandRegistry) bool { return r.state.panes.Sidebar },
+			run:       func(r commandRegistry) { r.state.panes.Sidebar = !r.state.panes.Sidebar },
 		},
 		{
 			id:        cmdIDViewFormatBar,
@@ -56,7 +56,7 @@ func commandSpecsViewWriting() []commandSpec {
 			paletteZh: "切换大纲",
 			paletteEn: "Toggle Outline",
 			action:    keybindings.ViewOutline,
-			checked:   func(r commandRegistry) bool { return r.state.outline && !r.state.aiChat.selected },
+			checked:   func(r commandRegistry) bool { return r.state.panes.Outline && !r.state.aiChat.selected },
 			run:       func(r commandRegistry) { r.state.aiCtrl().toggleOutlinePane() },
 		},
 		{
@@ -77,7 +77,7 @@ func commandSpecsViewWriting() []commandSpec {
 			zh:      "AI 助手面板",
 			en:      "AI Assistant Panel",
 			action:  keybindings.ViewAIChat,
-			checked: func(r commandRegistry) bool { return r.state.outline && r.state.aiChat.selected },
+			checked: func(r commandRegistry) bool { return r.state.panes.Outline && r.state.aiChat.selected },
 			run:     func(r commandRegistry) { r.state.aiCtrl().toggleAIChatPanel() },
 		},
 		{
@@ -239,7 +239,7 @@ func commandSpecsViewWriting() []commandSpec {
 			paletteZh: "工作区全文搜索",
 			paletteEn: "Search Across Workspace",
 			action:    keybindings.SearchWorkspace,
-			run:       func(r commandRegistry) { r.state.sidebar = true; r.state.workspaceSearch.open = true },
+			run:       func(r commandRegistry) { r.state.panes.Sidebar = true; r.state.workspaceSearch.open = true },
 			runMenu:   func(r commandRegistry) { r.state.openWorkspaceSearch() },
 		},
 		{

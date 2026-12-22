@@ -373,7 +373,7 @@ func (ctrl aiController) aiDocumentRange(value string, focus gfx.ID) (start, end
 
 func (ctrl aiController) aiReadingRange(value string) (start, end int, selected bool) {
 	if !ctrl.state.reading.Selection.Empty() && readingSelectionValid(&ctrl.state.reading, ctrl.state.mode, ctrl.state.session.Current()) {
-		selection := ctrl.state.readingHighlight()
+		selection := readingHighlight(&ctrl.state.reading)
 		blocks := ctrl.state.preview.sourceBlocks
 		from, to, prefix, suffix, ok := renderedSelectionSourceRange([]byte(value), blocks, renderedMapping(&ctrl.state.parsed, blocks), selection.first, selection.last, selection.firstOffset, selection.lastOffset)
 		if ok && from < to && prefix == "" && suffix == "" && editproposal.ValidateRange(value, from, to) == nil {

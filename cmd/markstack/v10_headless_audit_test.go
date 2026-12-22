@@ -359,7 +359,7 @@ func TestV10HeadlessVisualSurfacesAudit(t *testing.T) {
 	// 2. Local Graph in Right Backlinks Pane + Global Vault Knowledge Graph Modal
 	state.dark = false
 	state.preferences.Dark = false
-	state.outline = true
+	state.panes.Outline = true
 	state.aiCtrl().selectRightPane("backlinks")
 	state.panels.vaultGraph.localMode = true
 	capture("04-local-graph-right-pane-light", 1280, 820, false)
@@ -379,7 +379,7 @@ func TestV10HeadlessVisualSurfacesAudit(t *testing.T) {
 	if err := hs.Resize(1280, 820); err != nil {
 		t.Fatal(err)
 	}
-	state.outline = false
+	state.panes.Outline = false
 	state.dark = false
 	state.preferences.Dark = false
 	if !state.showHoverPreviewForLink(workspace.WikiLinkDestination("01-engine", "渲染管线参数"), ui.Rect{X: 360, Y: 180, Width: 110, Height: 22}) {

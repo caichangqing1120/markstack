@@ -487,7 +487,7 @@ func (state *model) onHTMLTextEvent(event vivaapp.TextEvent) (vivaapp.TextState,
 	view := &state.html
 	current := state.session.Current()
 	if event.Kind == vivaapp.TextCommandEvent && (event.Command == vivaapp.TextUndo || event.Command == vivaapp.TextRedo) {
-		return state.stepHTMLHistory(event.Command == vivaapp.TextUndo), nil
+		return state.html.stepHistory(state.session.Current(), event.Command == vivaapp.TextUndo), nil
 	}
 	if view.atomic {
 		return state.onHTMLAtomicText(event)

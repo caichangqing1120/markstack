@@ -265,7 +265,7 @@ func TestNightMarkdownDetailsMatchMeasuredGeometryAndPalette(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			state, driver := testDriver(t)
-			state.chrome.sidebarWidth, state.dark = test.sidebar, test.dark
+			state.panes.SidebarWidth, state.dark = test.sidebar, test.dark
 			state.session.Current().Replace(source)
 			if err := driver.Resize(test.width, 780); err != nil {
 				t.Fatal(err)

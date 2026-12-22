@@ -113,8 +113,8 @@ func paintInPaperTOCPopover(state *model, canvas *gfx.Canvas, palette colors, vi
 	height := 38 + float32(maxRows)*rowH + 10
 	footerTop := viewport.Height - statusHeight
 	x := float32(12)
-	if state.sidebar {
-		sidebarW, _ := state.paneWidths(viewport.Width)
+	if state.panes.Sidebar {
+		sidebarW, _ := state.panes.Widths(viewport.Width, state.aiChat.selected)
 		x = max(12, min(sidebarW+12, viewport.Width-width-12))
 	}
 	x = min(x, max(8, viewport.Width-width-12))
@@ -150,7 +150,7 @@ func paintInPaperTOCPopover(state *model, canvas *gfx.Canvas, palette colors, vi
 	canvas.HitWithOptions(inPaperTOCDockRightID, dockRect, dockLabel, gfx.HitOptions{Role: gfx.RoleButton})
 	if canvas.Clicked(inPaperTOCDockRightID) {
 		state.chrome.inPaperTOCPopover = false
-		state.outline = true
+		state.panes.Outline = true
 		state.aiChat.selected = false
 		state.invalidator.Invalidate()
 		return

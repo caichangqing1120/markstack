@@ -167,7 +167,7 @@ func (state *model) restoreViewTarget(t session.ViewTarget) bool {
 		return false
 	}
 	if t.Reveal && state.rich.active {
-		inlines := state.parseMarkdownInlines(current.Text())
+		inlines := state.preview.parseInlines(current.Text())
 		if p := markdownedit.BuildInlineReveal(current.Text(), state.rich.block, inlines, t.Selection.Head); p != nil {
 			state.rich.installInlineRevealSelection(t.Selection, p, inlines)
 		}
@@ -295,18 +295,14 @@ func (state *model) deactivateRenderedView(current *session.Document) {
 
 // Navigation carries no history of its own. Each document owns its view journal.
 func (state *model) storeDocumentView() {
-	if d := state.viewDocument; d != nil && editoradapter.Native(d.Editor) == state.viewEditor {
+	if d := state.documentView.document; d != nil && state.documentView.sameEditor(d) {
 		captureLongDocument(state, d)
 		state.rich.storeNavigationView(d)
 	}
 }
 func (state *model) restoreDocumentView() {
-	state.viewDocument = state.session.Current()
-	state.viewEditor = nil
-	if state.viewDocument != nil {
-		state.viewEditor = editoradapter.Native(state.viewDocument.Editor)
-	}
-	if d := state.viewDocument; d != nil && editoradapter.Native(d.Editor) == state.viewEditor {
+	state.documentView = identifyDocument(state.session.Current())
+	if d := state.documentView.document; d != nil {
 		state.rich = renderedEditor{documentID: d.ID, source: d.Text()}
 		if t, ok := d.NavigationView(); ok && t.Virtual != nil {
 			p := t.Virtual
@@ -316,13 +312,13 @@ func (state *model) restoreDocumentView() {
 	restoreLongDocument(state)
 }
 func (state *model) syncDocumentView() {
-	if state.viewDocument == nil && state.session.Current() != nil {
-		state.viewDocument = state.session.Current()
-		state.viewEditor = editoradapter.Native(state.viewDocument.Editor)
+	current := state.session.Current()
+	if state.documentView.document == nil && current != nil {
+		state.documentView = identifyDocument(current)
 		syncLongDocument(state)
 		return
 	}
-	if state.viewDocument != state.session.Current() || state.viewDocument != nil && state.viewEditor != editoradapter.Native(state.viewDocument.Editor) {
+	if !state.documentView.sameEditor(current) {
 		state.resetDocumentView()
 	}
 }
@@ -428,14 +424,4 @@ func (state *model) applyRenderedTypingPatch(current *session.Document, patch se
 		state.outlinePanel.applyTypingShift(beforeSource, afterSource, patch.Start, patch.End, state.rich.block.Kind == markdownedit.Heading)
 	}
 	return nil
-}
-
-// A visible input boundary also terminates the authoritative typing unit.
-func (state *model) breakRenderedUndoGroup() {
-	if state.rich.input != nil {
-		state.rich.input.BreakUndoGroup()
-	}
-	if d := state.session.Current(); d != nil {
-		d.Editor.BreakUndoGroup()
-	}
 }

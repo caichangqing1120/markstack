@@ -579,3 +579,13 @@ func TestRenderedLeadingSpaceKeepsPriorEditHistory(test *testing.T) {
 	}
 	expectRenderedCollisionSave(test, state, driver, filename, original)
 }
+
+// A visible input boundary also terminates the authoritative typing unit.
+func (state *model) breakRenderedUndoGroup() {
+	if state.rich.input != nil {
+		state.rich.input.BreakUndoGroup()
+	}
+	if d := state.session.Current(); d != nil {
+		d.Editor.BreakUndoGroup()
+	}
+}

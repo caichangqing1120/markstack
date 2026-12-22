@@ -328,7 +328,7 @@ func TestRenderedVirtualHistoryRetainsEarlierFormatting(test *testing.T) {
 			test.Run(fmt.Sprintf("dark-%v/width-%d", dark, width), func(context *testing.T) {
 				state, driver, filename, _ := renderedSourceCollisionFixture(context, "abcd\n", dark, width)
 				clickID(context, driver, renderedRows.At(0))
-				state.applyHeadingLevel(2)
+				state.runFormat(cmdHeading2)
 				if err := driver.Pump(); err != nil {
 					context.Fatal(err)
 				}

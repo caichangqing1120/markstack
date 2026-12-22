@@ -25,7 +25,7 @@ func compositionDriver(t *testing.T, source string) (*model, *app.Driver) {
 	}
 	state, driver := testDriver(t)
 	state.openFile(path)
-	state.outline = true
+	state.panes.Outline = true
 	state.mode = renderedMode
 	if err := driver.Resize(1201, 780); err != nil {
 		t.Fatal(err)

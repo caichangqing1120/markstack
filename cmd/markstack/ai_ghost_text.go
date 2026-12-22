@@ -319,7 +319,7 @@ func (ctrl aiController) acceptAIGhostPart(mode int) bool {
 			return false
 		}
 		if err := cur.SyncEncoding(); err != nil {
-			ctrl.state.noteEncodingSaveFailure(cur, err)
+			ctrl.state.chrome.noteEncodingSaveFailure(cur, err)
 			ctrl.state.message = err.Error()
 		}
 		ctrl.state.rich = renderedEditor{}

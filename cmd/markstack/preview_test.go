@@ -202,7 +202,7 @@ func TestRenderedTableFillsReadingColumnAtWideAndNarrowWidths(t *testing.T) {
 	state.session.Current().Replace("| A | B |\n| --- | --- |\n| one | two |\n")
 	clickID(t, driver, renderedModeID)
 	for _, sidebar := range []float32{0, 300} {
-		state.chrome.sidebarWidth = sidebar
+		state.panes.SidebarWidth = sidebar
 		for _, size := range []struct{ width, height int }{{1200, 780}, {740, 520}} {
 			if err := driver.Resize(size.width, size.height); err != nil {
 				t.Fatal(err)

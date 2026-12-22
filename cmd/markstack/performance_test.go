@@ -299,8 +299,8 @@ func TestLargeFileCacheHitInRenderedAndSourceMode(t *testing.T) {
 	t.Cleanup(state.shutdownBackground)
 	state.session.Current().Replace(sample)
 	state.mode = renderedMode
-	state.sidebar = false
-	state.outline = true
+	state.panes.Sidebar = false
+	state.panes.Outline = true
 	var canvas gfx.Canvas
 	driver, err := app.NewDriver(newConfig(state), &canvas)
 	if err != nil {
@@ -429,7 +429,7 @@ func BenchmarkLargeFilePaintAndScroll(b *testing.B) {
 		b.Cleanup(state.shutdownBackground)
 		state.session.Current().Replace(sample)
 		state.mode = mode
-		state.sidebar = false
+		state.panes.Sidebar = false
 		var canvas gfx.Canvas
 		driver, err := app.NewDriver(newConfig(state), &canvas)
 		if err != nil {

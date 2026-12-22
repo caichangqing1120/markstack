@@ -242,7 +242,7 @@ func (search *workspaceSearchState) showReplacement(state *model, plan workspace
 }
 
 func (state *model) openWorkspaceSearch() {
-	state.sidebar = true
+	state.panes.Sidebar = true
 	state.workspaceSearch.open = true
 	state.workspaceSearch.setEditingReplace(false)
 	state.focusRequest, state.focusReset = workspaceQueryID, true

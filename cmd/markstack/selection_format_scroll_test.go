@@ -64,7 +64,7 @@ func TestRenderedSelectionBubbleRestoresFocusAfterScrollingBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !upgradeHasHit(driver, selectionFormatButtons.At(0)) {
-		t.Fatalf("selection bubble did not return with selected text: focus=%v selection=%+v scrollOwner=%v lastRichFocus=%v rect=%+v", driver.Snapshot().Focused, state.rich.input.Selection(), state.richScrollFocus == state.rich.input, state.previewRichFocused, state.rich.rect)
+		t.Fatalf("selection bubble did not return with selected text: focus=%v selection=%+v scrollOwner=%v lastRichFocus=%v rect=%+v", driver.Snapshot().Focused, state.rich.input.Selection(), state.scrollFocus.Pending(), driver.Snapshot().Focused == richInputID, state.rich.rect)
 	}
 	if driver.Snapshot().Focused != richInputID {
 		t.Fatalf("scroll return did not restore editor focus: %v", driver.Snapshot().Focused)
@@ -187,7 +187,7 @@ func TestRenderedScrollFocusOwnerClearsOnModeOrSelectionChange(t *testing.T) {
 			if err := driver.Scroll(gfx.ScrollEvent{X: state.previewRect.X + 40, Y: state.previewRect.Y + 80, DeltaY: 600, Precise: true}); err != nil {
 				t.Fatal(err)
 			}
-			if state.richScrollFocus == nil {
+			if !state.scrollFocus.Pending() {
 				t.Fatal("scroll did not retain its original editor owner")
 			}
 			switch change {
@@ -203,7 +203,7 @@ func TestRenderedScrollFocusOwnerClearsOnModeOrSelectionChange(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if state.richScrollFocus != nil {
+			if state.scrollFocus.Pending() {
 				t.Fatal("old scroll editor owner survived a context change")
 			}
 			if err := driver.Scroll(gfx.ScrollEvent{X: state.previewRect.X + 40, Y: state.previewRect.Y + 80, DeltaY: -10000, Precise: true}); err != nil {

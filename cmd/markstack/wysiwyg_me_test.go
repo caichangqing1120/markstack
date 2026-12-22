@@ -296,7 +296,7 @@ func TestMECodeBackwardNativeReplacementHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state.syncCodeBlock(d)
+	state.syncCodeBlockEdit(d, nil)
 	if d.Text() != strings.Replace(input, "abcd", "a中d", 1) {
 		t.Fatal("native replacement changed neighboring bytes")
 	}

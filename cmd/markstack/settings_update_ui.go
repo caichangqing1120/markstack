@@ -48,9 +48,8 @@ func (state *model) activeOfferHighlights(maxItems int) []string {
 	return updater.ExtractReleaseHighlights(state.updates.offer.Notes, preferEn, maxItems)
 }
 
-func (state *model) onUpdatePromptScroll(event gfx.ScrollEvent) gfx.EventResult {
-	panel := &state.updates
-	if !panel.prompt || state.session.Pending() != nil || panel.installing {
+func (panel *updatePanel) onScroll(blocked bool, event gfx.ScrollEvent) gfx.EventResult {
+	if !panel.prompt || blocked || panel.installing {
 		return gfx.EventResult{}
 	}
 	if contains(panel.notesRect, ui.Point{X: event.X, Y: event.Y}) && panel.notesExtent > 0 {

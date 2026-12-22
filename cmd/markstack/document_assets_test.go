@@ -357,7 +357,7 @@ func TestExperienceAssetBundleSaveAsUsesCurrentImage(t *testing.T) {
 	if err := a.prepare(state, nil, true); err != nil {
 		t.Fatal(err)
 	}
-	if len(a.changes) != 1 || a.changes[0].target != markdownmedia.LocalImageAssetPath(newImg, ".png") {
+	if len(a.changes) != 1 || a.changes[0].Target != markdownmedia.LocalImageAssetPath(newImg, ".png") {
 		t.Fatalf("collection differs from preview: %+v", a.changes)
 	}
 	if err := a.apply(state); err != nil {

@@ -4,12 +4,13 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
-	"github.com/vivaui/viva/text"
 	"math/rand"
 	"os"
 	"path/filepath"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/vivaui/viva/text"
 )
 
 func TestExactEditRejectsWrongNewlineWithoutChangingHistory(t *testing.T) {
@@ -44,7 +45,7 @@ func TestApplyPatchesRandomHistoryRoundTrip(t *testing.T) {
 			if random.Intn(2) == 0 {
 				insert += nl + "中"
 			}
-			patches := []Patch{{0, first, insert}, {len(source) - last, len(source), "終"}}
+			patches := []Patch{{Start: 0, End: first, Text: insert}, {Start: len(source) - last, End: len(source), Text: "終"}}
 			want := insert + source[first:len(source)-last] + "終"
 			after := text.Range{Start: utf8.RuneCountInString(want), End: 0}
 			if err := d.ApplyPatches(patches, text.Range{}, after); err != nil || d.Text() != want {
@@ -122,7 +123,7 @@ func TestApplyPatchesNoopPreservesRedoAndIsolatesTyping(t *testing.T) {
 	d.Editor.Insert("x")
 	d.Editor.Undo()
 	before := d.Editor.Selection()
-	for _, patches := range [][]Patch{nil, {{0, 1, "a"}}} {
+	for _, patches := range [][]Patch{nil, {{Start: 0, End: 1, Text: "a"}}} {
 		if err := d.ApplyPatches(patches, text.Range{}, text.Range{}); err != nil || d.Editor.Selection() != before || !d.Editor.CanRedo() {
 			t.Fatalf("no-op changed selection/Redo: %v", err)
 		}
@@ -134,7 +135,7 @@ func TestApplyPatchesNoopPreservesRedoAndIsolatesTyping(t *testing.T) {
 
 	d = New().Current()
 	d.Editor.Insert("A")
-	if err := d.ApplyPatches([]Patch{{1, 1, "B"}}, text.Range{Start: 1, End: 1}, text.Range{Start: 2, End: 2}); err != nil {
+	if err := d.ApplyPatches([]Patch{{Start: 1, End: 1, Text: "B"}}, text.Range{Start: 1, End: 1}, text.Range{Start: 2, End: 2}); err != nil {
 		t.Fatal(err)
 	}
 	d.Editor.Insert("C")
@@ -152,18 +153,18 @@ func TestApplyPatchesRejectsAtomically(t *testing.T) {
 		patches       []Patch
 		before, after text.Range
 	}{
-		{name: "overlap", patches: []Patch{{0, 3, "x"}, {2, 4, "y"}}},
-		{name: "same-start", patches: []Patch{{0, 0, "x"}, {0, 0, "y"}}},
-		{name: "unsorted", patches: []Patch{{4, 4, "x"}, {0, 0, "y"}}},
-		{name: "utf8-boundary", patches: []Patch{{1, 2, "x"}}},
-		{name: "invalid-text", patches: []Patch{{0, 0, string([]byte{0xff})}}},
-		{name: "negative", patches: []Patch{{-1, 0, "x"}}},
-		{name: "past-end", patches: []Patch{{99, 99, "x"}}},
-		{name: "reversed", patches: []Patch{{4, 3, "x"}}},
-		{name: "newline", patches: []Patch{{0, 0, "\n"}}},
-		{name: "split-crlf", patches: []Patch{{4, 4, "x"}}},
-		{name: "before", patches: []Patch{{0, 0, "x"}}, before: text.Range{Start: -1}},
-		{name: "after", patches: []Patch{{0, 0, "x"}}, after: text.Range{End: 100}},
+		{name: "overlap", patches: []Patch{{Start: 0, End: 3, Text: "x"}, {Start: 2, End: 4, Text: "y"}}},
+		{name: "same-start", patches: []Patch{{Start: 0, End: 0, Text: "x"}, {Start: 0, End: 0, Text: "y"}}},
+		{name: "unsorted", patches: []Patch{{Start: 4, End: 4, Text: "x"}, {Start: 0, End: 0, Text: "y"}}},
+		{name: "utf8-boundary", patches: []Patch{{Start: 1, End: 2, Text: "x"}}},
+		{name: "invalid-text", patches: []Patch{{Start: 0, End: 0, Text: string([]byte{0xff})}}},
+		{name: "negative", patches: []Patch{{Start: -1, End: 0, Text: "x"}}},
+		{name: "past-end", patches: []Patch{{Start: 99, End: 99, Text: "x"}}},
+		{name: "reversed", patches: []Patch{{Start: 4, End: 3, Text: "x"}}},
+		{name: "newline", patches: []Patch{{Start: 0, End: 0, Text: "\n"}}},
+		{name: "split-crlf", patches: []Patch{{Start: 4, End: 4, Text: "x"}}},
+		{name: "before", patches: []Patch{{Start: 0, End: 0, Text: "x"}}, before: text.Range{Start: -1}},
+		{name: "after", patches: []Patch{{Start: 0, End: 0, Text: "x"}}, after: text.Range{End: 100}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			d := &Document{Editor: newEditor("中\r\nx")}
@@ -181,13 +182,13 @@ func TestApplyPatchesRejectsAtomically(t *testing.T) {
 	}
 	d := &Document{Editor: newEditor("text")}
 	d.snapshot.Preview = true
-	if err := d.ApplyPatches([]Patch{{0, 0, "x"}}, text.Range{}, text.Range{}); err == nil {
+	if err := d.ApplyPatches([]Patch{{Start: 0, End: 0, Text: "x"}}, text.Range{}, text.Range{}); err == nil {
 		t.Fatal("read-only accepted")
 	}
 	d.snapshot.Preview = false
 	d.Editor.SetMarkedText("pin", text.Range{})
 	original := d.Text()
-	if err := d.ApplyPatches([]Patch{{0, 0, "x"}}, text.Range{}, text.Range{}); !errors.Is(err, ErrCompositionPending) || d.Text() != original || !d.Composing() {
+	if err := d.ApplyPatches([]Patch{{Start: 0, End: 0, Text: "x"}}, text.Range{}, text.Range{}); !errors.Is(err, ErrCompositionPending) || d.Text() != original || !d.Composing() {
 		t.Fatal("composition modified")
 	}
 }

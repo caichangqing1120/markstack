@@ -122,6 +122,13 @@ func HasLocalMarkdownLinkCandidate(source string) bool {
 	}
 }
 
+func scanLocalLinks(raw []byte, dst []IndexedLink) []IndexedLink {
+	context := parser.NewContext()
+	context.Set(localLinkContext, &dst)
+	markdownLinkParser.Parse(mdtext.NewReader(raw), parser.WithContext(context))
+	return dst
+}
+
 func (links *LinkIndex) Update(source string) {
 	if links.Source == source {
 		return
@@ -131,10 +138,9 @@ func (links *LinkIndex) Update(source string) {
 	if !HasLocalMarkdownLinkCandidate(source) {
 		return
 	}
-	context := parser.NewContext()
-	context.Set(localLinkContext, &links.Links)
-	markdownLinkParser.Parse(mdtext.NewReader([]byte(source)), parser.WithContext(context))
-	for _, wl := range ParseWikiLinks([]byte(source)) {
+	raw := []byte(source)
+	links.Links = scanLocalLinks(raw, links.Links)
+	for _, wl := range ParseWikiLinks(raw) {
 		if wl.Embed {
 			continue
 		}

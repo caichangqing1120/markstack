@@ -10,6 +10,7 @@ import (
 	"github.com/vivaui/viva/text"
 
 	"markstack/internal/markdownedit"
+	mdcommand "markstack/internal/markdownedit/command"
 )
 
 func TestM2AutoTriggerDriver(test *testing.T) {
@@ -132,7 +133,7 @@ func TestM2SlashDriver(test *testing.T) {
 			if err := driver.Type("/"); err != nil {
 				test.Fatal(err)
 			}
-			if len(state.slashMatches()) != len(slashCommands) {
+			if len(state.slashMatches()) != mdcommand.SlashCount {
 				test.Fatal("slash menu failed to open")
 			}
 			if err := driver.Type(entry.query); err != nil {

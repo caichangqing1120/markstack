@@ -13,6 +13,7 @@ import (
 	"markstack/cmd/markstack/editoradapter"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
+	mdcommand "markstack/internal/markdownedit/command"
 	"markstack/internal/markdownsyntax"
 	"markstack/internal/markdownview"
 	"markstack/internal/session"
@@ -509,7 +510,7 @@ func (state *model) insertFormatBlock(context formatContext, command formatComma
 	case cmdMathBlock:
 		value, kind, offset = "$$"+newline+newline+"$$", markdownedit.FencedCode, len("$$"+newline)
 	case cmdFlowchart, cmdSequence, cmdStateDiagram, cmdClassDiagram, cmdERDiagram, cmdPieChart:
-		starter, _ := mermaidTemplateBody(command, newline)
+		starter, _ := mdcommand.MermaidTemplate(diagramCommandIDs[command], newline)
 		opening := "```mermaid" + newline
 		value, kind, offset = opening+starter+newline+"```", markdownedit.FencedCode, len(opening)
 	case cmdRule:

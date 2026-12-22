@@ -19,8 +19,10 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+
 	"markstack/internal/aiclient"
 	"markstack/internal/editproposal"
+	mdcommand "markstack/internal/markdownedit/command"
 )
 
 func pumpAIUntil(t *testing.T, driver *app.Driver, ready func() bool) {
@@ -44,8 +46,8 @@ func TestAIVirtualSlashAndDisabledPalette(t *testing.T) {
 	}
 	disabledCommands := state.paletteCtrl().commands()
 	basePalette := len(disabledCommands)
-	if len(state.slashMatches()) != len(slashCommands) || basePalette == 0 {
-		t.Fatalf("disabled AI/MCP changed command lists: slash=%d matches=%d palette=%d", len(slashCommands), len(state.slashMatches()), basePalette)
+	if len(state.slashMatches()) != mdcommand.SlashCount || basePalette == 0 {
+		t.Fatalf("disabled AI/MCP changed command lists: slash=%d matches=%d palette=%d", mdcommand.SlashCount, len(state.slashMatches()), basePalette)
 	}
 	for _, cmd := range disabledCommands {
 		if strings.Contains(cmd.zh, "AI ") || strings.HasPrefix(cmd.en, "AI:") || strings.Contains(cmd.zh, "知识图谱") || strings.Contains(cmd.zh, "MCP") {

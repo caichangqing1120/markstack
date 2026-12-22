@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 
+	mdcommand "markstack/internal/markdownedit/command"
 	"markstack/internal/markdownview"
 )
 
@@ -67,54 +68,6 @@ func slashGridPointAt(box ui.Rect, point gfx.Point) (rows, columns int, ok bool)
 	return min(slashGridRows, int((point.Y-top)/(cell+gap))+1), min(slashGridColumns, int((point.X-left)/(cell+gap))+1), true
 }
 
-func slashPreviewMarkdown(state *model, command int) string {
-	if command == slashCommandAI {
-		return state.local("选择文字，让 AI 帮你改写与续写。", "Select text to rewrite or continue with AI.")
-	}
-	if command < 0 || command >= len(slashCommands) {
-		return ""
-	}
-	if body, ok := mermaidTemplateForSlashID(slashCommands[command].id, "\n"); ok {
-		return "```mermaid\n" + body + "\n```"
-	}
-	title := state.local("标题示例", "Sample heading")
-	body := state.local("在这里开始写作，保留你的思路。", "Start writing here and keep your ideas flowing.")
-	item := state.local("列表项目", "List item")
-	switch slashCommands[command].id {
-	case "h1":
-		return "# " + title
-	case "h2":
-		return "## " + title
-	case "h3":
-		return "### " + title
-	case "code":
-		return "```go\nfmt.Println(\"Hello\")\n```"
-	case "bullet":
-		return "- " + item + "\n- " + item
-	case "ordered":
-		return "1. " + item + "\n2. " + item
-	case "task":
-		return "- [ ] " + item + "\n- [x] " + item
-	case "quote":
-		return "> " + body
-	case "callout":
-		return "> [!NOTE]\n> " + body
-	case "rule":
-		return body + "\n\n---\n\n" + body
-	case "toc":
-		return "# " + title + "\n\n[TOC]"
-	case "frontmatter":
-		return "---\ntitle: " + title + "\ntags: []\n---"
-	case "math":
-		return "$$\nE = mc^2\n$$"
-	case "footnote":
-		return body + "[^1]\n\n[^1]: " + state.local("补充说明。", "Additional detail.")
-	case "image":
-		return state.local("选择一张本地图片后，图片会显示在文档中。", "Choose a local image to show it in your document.")
-	}
-	return body
-}
-
 func paintSlashPreview(state *model, canvas *gfx.Canvas, palette colors, box ui.Rect, command int) {
 	paintPopoverSurface(canvas, palette, box)
 	if isTableSlashCommand(command) {
@@ -124,7 +77,7 @@ func paintSlashPreview(state *model, canvas *gfx.Canvas, palette colors, box ui.
 	proposalLabel(canvas, palette, ui.Rect{X: box.X + 12, Y: box.Y + 7, Width: box.Width - 24, Height: 22}, state.local("插入预览", "Insert preview"), palette.muted, 11)
 	area := box.Inset(gfx.Insets{Left: 12, Right: 12, Top: 36, Bottom: 12})
 	menu := &state.slash
-	source := slashPreviewMarkdown(state, command)
+	source := mdcommand.SlashPreview(command, state.effectiveLocale())
 	if source != menu.previewSource {
 		menu.preview = previewView{}
 		menu.preview.formulas, menu.preview.displayMath = markdownview.ParseProjection(&menu.previewDoc, source, true, false)

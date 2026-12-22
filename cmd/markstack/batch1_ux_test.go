@@ -22,6 +22,7 @@ import (
 	"markstack/internal/editorcore"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
+	mdcommand "markstack/internal/markdownedit/command"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -615,7 +616,7 @@ func TestH22SlashMenuChineseFullWidthPunctuationTriggerAndUndo(t *testing.T) {
 		t.Fatal(err)
 	}
 	matches := state.slashMatches()
-	if len(matches) == 0 || slashCommands[matches[0]].id != "h1" {
+	if len(matches) == 0 || mdcommand.SlashAt(matches[0]).ID != "h1" {
 		t.Fatalf("expected h1 match for query after '。/', got %v", matches)
 	}
 	beforeCommand := doc.Text()

@@ -30,6 +30,7 @@ import (
 	"markstack/internal/exporthtml"
 	"markstack/internal/imagehost"
 	"markstack/internal/markdownedit"
+	mdcommand "markstack/internal/markdownedit/command"
 	"markstack/internal/markdownmedia"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
@@ -37,10 +38,10 @@ import (
 
 func TestTrack4SlashPreservesInlineMarkdownAndFootnoteNumbering(t *testing.T) {
 	// 1. nextFootnoteNumber scans existing [^N] references.
-	if got := nextFootnoteNumber("no footnotes here"); got != 1 {
+	if got := mdcommand.NextFootnoteNumber("no footnotes here"); got != 1 {
 		t.Fatalf("nextFootnoteNumber empty = %d, want 1", got)
 	}
-	if got := nextFootnoteNumber("a[^1] and b[^3]\n\n[^1]: one\n[^3]: three\n"); got != 4 {
+	if got := mdcommand.NextFootnoteNumber("a[^1] and b[^3]\n\n[^1]: one\n[^3]: three\n"); got != 4 {
 		t.Fatalf("nextFootnoteNumber max 3 = %d, want 4", got)
 	}
 

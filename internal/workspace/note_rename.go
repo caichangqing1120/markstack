@@ -13,7 +13,7 @@ import (
 type NoteRename struct {
 	root, oldPath, newPath string
 	oldRel, newRel         string
-	before, after          WikiLinkRewriteIndex
+	before, after          *WikiLinkIndex
 }
 
 func NewNoteRename(root, oldPath, newPath string, files []string) (NoteRename, bool) {
@@ -30,8 +30,7 @@ func NewNoteRename(root, oldPath, newPath string, files []string) (NoteRename, b
 		return NoteRename{}, false
 	}
 	r.oldRel, r.newRel = filepath.ToSlash(old), filepath.ToSlash(next)
-	r.before = NewWikiLinkRewriteIndex(files, r.oldRel, r.newRel, true)
-	r.after = NewWikiLinkRewriteIndex(files, r.oldRel, r.newRel, false)
+	r.before, r.after = renameIndexes(files, r.oldRel, r.newRel)
 	return r, true
 }
 
@@ -50,6 +49,10 @@ func (r NoteRename) Patches(rel, source string) []TextPatch {
 	dest := EscapeMarkdownRelPath(filepath.ToSlash(next))
 	var patches []TextPatch
 	for _, link := range scanLocalLinks(raw, nil) {
+		// Explicit wikilink: URLs are opaque to relative Markdown path edits.
+		if strings.HasPrefix(link.Destination, WikiLinkSchemePrefix) {
+			continue
+		}
 		target, local := MarkdownLinkURL(link.Destination)
 		if !local || target.Path == "" || filepath.Join(dir, filepath.FromSlash(target.Path)) != r.oldPath {
 			continue
@@ -69,18 +72,10 @@ func (r NoteRename) Patches(rel, source string) []TextPatch {
 	}
 	from := path.Clean(filepath.ToSlash(rel))
 	for _, link := range ParseWikiLinks(raw) {
-		if link.Target == "" || link.TargetStart >= link.TargetEnd || !WikiLinkMatchesRenamedTarget(r.before, from, link.Target, r.oldRel) {
+		if link.TargetStart >= link.TargetEnd {
 			continue
 		}
-		target := strings.TrimSuffix(r.newRel, path.Ext(r.newRel))
-		if !strings.ContainsRune(link.Target, '/') && path.Dir(r.oldRel) == path.Dir(r.newRel) &&
-			(path.Dir(from) == path.Dir(r.newRel) || r.after.UniqueBase(r.newRel)) {
-			target = path.Base(target)
-		}
-		if path.Ext(link.Target) != "" {
-			target += path.Ext(r.newRel)
-		}
-		if target != link.Target {
+		if target, ok := r.replacementTarget(from, link.Target); ok && target != link.Target {
 			patches = append(patches, TextPatch{Start: link.TargetStart, End: link.TargetEnd, Text: target})
 		}
 	}

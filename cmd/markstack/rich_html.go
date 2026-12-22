@@ -659,10 +659,17 @@ func (view *richHTMLView) refreshLeaf() {
 
 func (state *richHTMLView) richHTMLHeadingEntries() []markdownview.Entry {
 	var entries []markdownview.Entry
+	last, offset := 0, 0
 	for _, block := range state.parsed.Blocks {
-		if block.Kind == richedit.Heading {
-			entries = append(entries, markdownview.Entry{Title: strings.TrimSpace(block.Visible), Level: block.Level, Rune: utf8.RuneCountInString(state.source[:block.Start])})
+		if block.Kind != richedit.Heading {
+			continue
 		}
+		offset += utf8.RuneCountInString(state.source[last:block.Start])
+		last = block.Start
+		entries = append(entries, markdownview.Entry{
+			Title: strings.TrimSpace(block.Visible), Level: block.Level,
+			Start: block.Start, End: block.End, Rune: offset,
+		})
 	}
 	return entries
 }

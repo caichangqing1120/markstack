@@ -71,6 +71,16 @@ func (panel *outlinePanel) index(documentID int, source string) {
 	panel.indexParsed(documentID, source, nil)
 }
 
+// outlineDocument borrows only a committed projection of this document.
+// Expanded embeds and IME preedit use offsets or text outside that source.
+func (view *previewView) outlineDocument(id int, source string, mode viewMode, parsed *markdown.Document) *markdown.Document {
+	key := view.layoutKey
+	if mode == editMode || key.documentID != id || key.source != source || key.composing || len(view.embeds) != 0 || len(parsed.Blocks) == 0 {
+		return nil
+	}
+	return parsed
+}
+
 func (panel *outlinePanel) indexParsed(documentID int, source string, parsed *markdown.Document) {
 	if panel.documentID == documentID && panel.Source == source {
 		return
@@ -158,10 +168,7 @@ func (state *model) paintOutline(canvas *gfx.Canvas, theme ui.Theme, palette col
 	case workspace.MarkdownKind:
 		v := syncLongDocument(state)
 		committed := current.CommittedText()
-		var parsed *markdown.Document
-		if state.mode != editMode && state.preview.layoutKey.source == committed && len(state.parsed.Blocks) > 0 {
-
-		}
+		parsed := state.preview.outlineDocument(current.ID, committed, state.mode, &state.parsed)
 		panel.indexParsed(current.ID, committed, parsed)
 		state.outlines = panel.Entries
 		position := state.outlinePosition()

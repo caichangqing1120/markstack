@@ -6,106 +6,64 @@ import (
 	"strings"
 )
 
-type WikiLinkRewriteIndex struct {
-	exactLower  map[string]string
-	byBaseLower map[string][]string
-}
-
-func NewWikiLinkRewriteIndex(files []string, oldRelSlash, newRelSlash string, preRename bool) WikiLinkRewriteIndex {
-	idx := WikiLinkRewriteIndex{
-		exactLower:  make(map[string]string, len(files)+1),
-		byBaseLower: make(map[string][]string, len(files)+1),
-	}
-	add := func(rel string) {
-		clean := path.Clean(filepath.ToSlash(rel))
-		if clean == "." || clean == ".." || strings.HasPrefix(clean, "../") {
-			return
-		}
-		lower := strings.ToLower(clean)
-		if _, exists := idx.exactLower[lower]; exists {
-			return
-		}
-		idx.exactLower[lower] = clean
-		base := strings.ToLower(path.Base(clean))
-		idx.byBaseLower[base] = append(idx.byBaseLower[base], clean)
-	}
-	sameIgnoreCase := strings.EqualFold(oldRelSlash, newRelSlash)
+// A rename can be observed before, during or after the workspace index is
+// refreshed. Exclude both spellings from the common set and add each to exactly
+// one side. Keep distinct case-sensitive files in the common set.
+func renameIndexes(files []string, oldRel, newRel string) (before, after *WikiLinkIndex) {
+	before, after = NewWikiLinkIndex(nil), NewWikiLinkIndex(nil)
 	for _, rel := range files {
-		clean := path.Clean(filepath.ToSlash(rel))
-		if preRename {
-			if strings.EqualFold(clean, newRelSlash) && !sameIgnoreCase {
-				continue
-			}
-			if sameIgnoreCase && strings.EqualFold(clean, newRelSlash) {
-				add(oldRelSlash)
-				continue
-			}
-		} else {
-			if strings.EqualFold(clean, oldRelSlash) && !sameIgnoreCase {
-				continue
-			}
-			if sameIgnoreCase && strings.EqualFold(clean, oldRelSlash) {
-				add(newRelSlash)
-				continue
-			}
+		rel = path.Clean(filepath.ToSlash(rel))
+		if rel == oldRel || rel == newRel {
+			continue
 		}
-		add(clean)
+		before.Add(rel)
+		after.Add(rel)
 	}
-	if preRename {
-		add(oldRelSlash)
-	} else {
-		add(newRelSlash)
-	}
-	return idx
+	before.Add(oldRel)
+	after.Add(newRel)
+	return before, after
 }
 
-func (idx WikiLinkRewriteIndex) UniqueBase(relSlash string) bool {
-	base := strings.ToLower(path.Base(relSlash))
-	return len(idx.byBaseLower[base]) <= 1
-}
-
-func WikiLinkMatchesRenamedTarget(preIndex WikiLinkRewriteIndex, fromRel, rawTarget, oldRelSlash string) bool {
-	target := strings.TrimSpace(filepath.ToSlash(rawTarget))
-	if target == "" || strings.Contains(target, "://") || strings.HasPrefix(target, "/") || strings.ContainsRune(target, '\x00') {
-		return false
+// replacementTarget keeps the old shorthand when it still opens the renamed
+// file. Qualify a shadowed name by extension, path, or an explicit relative
+// path. Never substitute another note on a basename tie.
+func (r NoteRename) replacementTarget(from, original string) (string, bool) {
+	if original == "" {
+		return "", false
 	}
-	candidates := []string{target}
-	if path.Ext(target) == "" {
-		candidates = append(candidates, target+".md", target+".markdown")
+	old, ok := r.before.resolve(from, original, true)
+	if !ok || old != r.oldRel {
+		return "", false
 	}
-	fromDir := "."
-	if fromRel != "" {
-		fromDir = path.Dir(fromRel)
-	}
-	// 1. Relative to current document directory.
-	for _, cand := range candidates {
-		cleaned := path.Clean(path.Join(fromDir, cand))
-		if got, ok := preIndex.exactLower[strings.ToLower(cleaned)]; ok {
-			return strings.EqualFold(got, oldRelSlash)
+	keepExt := path.Ext(original) != ""
+	check := func(candidate string) (string, bool) {
+		if strings.ContainsAny(candidate, "#|[]\r\n") {
+			return "", false
 		}
-	}
-	// 2. Relative to workspace root.
-	for _, cand := range candidates {
-		cleaned := path.Clean(cand)
-		if got, ok := preIndex.exactLower[strings.ToLower(cleaned)]; ok {
-			return strings.EqualFold(got, oldRelSlash)
-		}
-	}
-	// 3. Unique basename across vault when target has no '/'.
-	if strings.ContainsRune(target, '/') {
-		return false
-	}
-	var matched []string
-	seen := make(map[string]struct{}, 2)
-	for _, cand := range candidates {
-		for _, hit := range preIndex.byBaseLower[strings.ToLower(cand)] {
-			if _, ok := seen[hit]; !ok {
-				seen[hit] = struct{}{}
-				matched = append(matched, hit)
+		if !keepExt {
+			short := strings.TrimSuffix(candidate, path.Ext(candidate))
+			if got, ok := r.after.resolve(from, short, true); ok && got == r.newRel {
+				return short, true
 			}
 		}
+		if got, ok := r.after.resolve(from, candidate, true); ok && got == r.newRel {
+			return candidate, true
+		}
+		return "", false
 	}
-	return len(matched) == 1 && strings.EqualFold(matched[0], oldRelSlash)
+	if !strings.ContainsRune(original, '/') && path.Dir(r.oldRel) == path.Dir(r.newRel) {
+		if candidate, ok := check(path.Base(r.newRel)); ok {
+			return candidate, true
+		}
+	}
+	if candidate, ok := check(r.newRel); ok {
+		return candidate, true
+	}
+	relative, err := filepath.Rel(filepath.FromSlash(path.Dir(from)), filepath.FromSlash(r.newRel))
+	if err != nil {
+		return "", false
+	}
+	return check(filepath.ToSlash(relative))
 }
 
 func EscapeMarkdownRelPath(relSlash string) string {

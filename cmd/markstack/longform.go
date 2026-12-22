@@ -351,8 +351,8 @@ func captureLongDocument(s *model, d *session.Document) {
 	pos.Offset = longDocumentCaret(s, d)
 	panel := &s.outlinePanel
 	if panel.documentID != d.ID || panel.Source != view.source {
-		if s.preview.layoutKey.source == view.source && len(s.parsed.Blocks) > 0 {
-			panel.indexParsed(d.ID, view.source, &s.parsed)
+		if parsed := s.preview.outlineDocument(d.ID, view.source, s.mode, &s.parsed); parsed != nil {
+			panel.indexParsed(d.ID, view.source, parsed)
 		} else if len(view.source) < editorcore.LargeDocumentStatsThreshold {
 			panel.index(d.ID, view.source)
 		}

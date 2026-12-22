@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/editorcore"
@@ -183,10 +182,7 @@ func syncDocumentOutlines(state *model) ([]markdownview.Entry, int) {
 				return entries, active
 			}
 		}
-		var parsed *markdown.Document
-		if state.mode != editMode && state.preview.layoutKey.source == committed && len(state.parsed.Blocks) > 0 {
-			parsed = &state.parsed
-		}
+		parsed := state.preview.outlineDocument(current.ID, committed, state.mode, &state.parsed)
 		state.outlinePanel.indexParsed(current.ID, committed, parsed)
 		if !state.panes.Outline {
 			state.outlines = state.outlinePanel.Entries

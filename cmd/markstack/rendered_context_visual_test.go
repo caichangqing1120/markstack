@@ -5,6 +5,7 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/keymap"
+
 	"markstack/internal/keybindings"
 )
 
@@ -71,7 +72,7 @@ func TestRenderedContextMenuAlignsActionsWithFileMenu(t *testing.T) {
 		if _, wanted := labels[label.Value]; !wanted || label.Layer != 12 {
 			continue
 		}
-		if label.FontSize != state.uiSize(13) || label.Bounds.X < state.renderedContext.rootRect.X+28 {
+		if label.FontSize != state.preferences.UISize(13) || label.Bounds.X < state.renderedContext.rootRect.X+28 {
 			t.Fatalf("context action %q is unlike the file menu: size=%v x=%v menu=%+v", label.Value, label.FontSize, label.Bounds.X, state.renderedContext.rootRect)
 		}
 		labels[label.Value] = true
@@ -114,7 +115,7 @@ func TestRenderedContextMenuShortcutFollowsCustomBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	openRenderedContextForTest(t, state, driver, richInputID)
-	if label := state.keybindingLabel(keybindings.FormatBold); label == "" || !hasText(driver, label) {
+	if label := state.preferences.Shortcuts.Label(keybindings.FormatBold); label == "" || !hasText(driver, label) {
 		t.Fatalf("context menu did not display the custom Bold binding %q", label)
 	}
 }

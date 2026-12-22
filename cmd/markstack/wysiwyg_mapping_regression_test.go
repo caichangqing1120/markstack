@@ -4,7 +4,9 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/markdown"
+
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 )
 
 func TestRenderedMappingDoesNotConsumeAtTouchingBoundary(t *testing.T) {
@@ -19,7 +21,7 @@ func TestRenderedMappingDoesNotConsumeAtTouchingBoundary(t *testing.T) {
 		{Kind: markdownedit.Raw, Start: 0, End: 5},
 		{Kind: markdownedit.Paragraph, Start: 5, End: 10, Visible: "tail", Editable: true},
 	}
-	got := renderedMapping(&document, blocks)
+	got := markdownview.Mapping(&document, blocks)
 	if got[0] != -1 || got[1] != 1 {
 		t.Fatalf("unmatched block consumed the following boundary: %v", got)
 	}
@@ -37,7 +39,7 @@ func TestRenderedMappingDoesNotConsumeAfterUnmatchedBlock(t *testing.T) {
 			var document markdown.Document
 			document.Parse(source)
 			blocks := markdownedit.Parse([]byte(source))
-			got := renderedMapping(&document, blocks)
+			got := markdownview.Mapping(&document, blocks)
 			last := len(got) - 1
 			if last < 1 || got[last-1] != len(blocks)-2 || got[last] != len(blocks)-1 {
 				t.Fatalf("unmatched/read-only block swallowed following heading/paragraph: %v", got)

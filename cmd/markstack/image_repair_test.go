@@ -8,7 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"markstack/internal/assetledger"
 	"markstack/internal/markdownmedia"
+	"markstack/internal/publication"
 )
 
 func testImageURI(name string) string {
@@ -136,7 +138,7 @@ func TestImageAutoRepairRevalidatesWholeBatch(t *testing.T) {
 				t.Fatal(err)
 			}
 			pumpAIUntil(t, d, func() bool { return a.repairScan.ready == nil })
-			if len(a.changes) != 2 || a.changes[0].thumbnail.Width < 1 {
+			if len(a.changes) != 2 || a.changes[0].Thumbnail.Width < 1 {
 				t.Fatal(a.status)
 			}
 			switch event {
@@ -155,7 +157,7 @@ func TestImageAutoRepairRevalidatesWholeBatch(t *testing.T) {
 				}
 				return
 			case "conflict":
-				put(filepath.Join(dir, a.changes[0].target), []byte("other"))
+				put(filepath.Join(dir, a.changes[0].Target), []byte("other"))
 			case "skip":
 				clickID(t, d, assetControls.At(3))
 				clickID(t, d, assetControls.At(14))
@@ -169,7 +171,7 @@ func TestImageAutoRepairRevalidatesWholeBatch(t *testing.T) {
 			clickID(t, d, assetControls.At(4))
 			pumpAIUntil(t, d, func() bool { return a.repairScan.ready == nil })
 			if event == "skip" {
-				if doc.Text() != strings.Replace(src, "old/a.png", a.changes[0].target, 1) {
+				if doc.Text() != strings.Replace(src, "old/a.png", a.changes[0].Target, 1) {
 					t.Fatal(doc.Text())
 				}
 				return
@@ -181,7 +183,7 @@ func TestImageAutoRepairRevalidatesWholeBatch(t *testing.T) {
 				t.Fatal("missing stale plan warning", a.status)
 			}
 			if event == "conflict" {
-				data, err := os.ReadFile(filepath.Join(dir, localImageAssetPath(picture, ".png")))
+				data, err := os.ReadFile(filepath.Join(dir, markdownmedia.LocalImageAssetPath(picture, ".png")))
 				if err != nil || string(data) != "other" {
 					t.Fatal("overwrote collision")
 				}
@@ -210,12 +212,12 @@ func TestImageAutoRepairSkipsSymlinkAndHiddenMatches(t *testing.T) {
 	openDocumentAssets(s)
 	access := s.media.manager.documentAssets.currentAccess(s)
 	for _, rel := range []string{".ssh/hidden.png", "alias/outside.png"} {
-		if _, _, _, err := access.read(testImageURI(filepath.Join(dir, rel))); err == nil {
+		if _, _, _, err := access.Read(testImageURI(filepath.Join(dir, rel))); err == nil {
 			t.Fatal("read", rel)
 		}
 	}
-	plan, err := access.imageRepairs(t.Context(), []assetChange{{from: "old/hidden.png"}, {from: "old/outside.png"}}, false)
-	if err != nil || len(plan.changes) > 0 {
+	plan, err := assetledger.PlanRepairs(t.Context(), access, []assetledger.Change{{From: "old/hidden.png"}, {From: "old/outside.png"}}, false)
+	if err != nil || len(plan.Changes) > 0 {
 		t.Fatal("untrusted candidate", err)
 	}
 }
@@ -233,19 +235,19 @@ func TestImageFileURIPreflightAndMixedEscapes(t *testing.T) {
 	}
 	uri := strings.Replace(testImageURI(target), "file:///", "FILE://localhost/", 1)
 	s.session.Current().Replace("![图](" + uri + ")\n")
-	r, err := newPublicationRequest(s, defaultPublicationSettings(s.preferences), false)
+	r, err := newPublicationRequest(s, publication.DefaultSettings(s.preferences), false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := r.render(t.Context())
-	if err != nil || len(result.issues) > 0 || len(result.images) == 0 {
-		t.Fatalf("preflight rejected local file: %v %+v", err, result.issues)
+	result, err := r.Render(t.Context())
+	if err != nil || len(result.Issues) > 0 || len(result.Images) == 0 {
+		t.Fatalf("preflight rejected local file: %v %+v", err, result.Issues)
 	}
 	mixed := strings.Replace(uri, "%E8%B5%84%E6%96%99/ok.png", "资料%2Fok.png", 1)
 	if mixed == uri {
 		t.Fatal("unrepresentative test")
 	}
-	if _, _, _, err := r.access.read(mixed); err == nil {
+	if _, _, _, err := r.Access.Read(mixed); err == nil {
 		t.Fatal("encoded separator bypassed path policy with raw Unicode")
 	}
 }
@@ -258,7 +260,7 @@ func TestImageAutoRepairPreflightsAllTargets(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(dir, "assets"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	for name, data := range map[string][]byte{"one.png": picture, "two.png": other, localImageAssetPath(other, ".png"): []byte("occupied")} {
+	for name, data := range map[string][]byte{"one.png": picture, "two.png": other, markdownmedia.LocalImageAssetPath(other, ".png"): []byte("occupied")} {
 		if err := os.WriteFile(filepath.Join(dir, name), data, 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -283,7 +285,7 @@ func TestImageAutoRepairPreflightsAllTargets(t *testing.T) {
 	if doc.Text() != src || !strings.Contains(a.status, "different image") {
 		t.Fatal("missing conflict", a.status)
 	}
-	if _, err := os.Stat(filepath.Join(dir, localImageAssetPath(picture, ".png"))); !os.IsNotExist(err) {
+	if _, err := os.Stat(filepath.Join(dir, markdownmedia.LocalImageAssetPath(picture, ".png"))); !os.IsNotExist(err) {
 		t.Fatal("first target created before checking second target")
 	}
 }
@@ -292,7 +294,7 @@ func TestImageAutoRepairHealthyReferencesDontConsumeBudget(t *testing.T) {
 	s, _, file, picture := imageHostPasteFixture(t)
 	defer s.shutdownBackground()
 	dir := filepath.Dir(file)
-	var links []assetChange
+	var links []assetledger.Change
 	// Independent links to one small fixture, with a combined logical size over
 	// the 128 MiB limit. The normal paths must only be checked for existence.
 	p := filepath.Join(dir, "large.png")
@@ -303,7 +305,7 @@ func TestImageAutoRepairHealthyReferencesDontConsumeBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 0; i < 257; i++ {
-		links = append(links, assetChange{from: strings.Repeat("./", i) + "large.png"})
+		links = append(links, assetledger.Change{From: strings.Repeat("./", i) + "large.png"})
 	}
 	if err := os.WriteFile(filepath.Join(dir, "lost.png"), picture, 0600); err != nil {
 		t.Fatal(err)
@@ -311,9 +313,9 @@ func TestImageAutoRepairHealthyReferencesDontConsumeBudget(t *testing.T) {
 	openDocumentAssets(s)
 	access := s.media.manager.documentAssets.currentAccess(s)
 	for _, count := range []int{9, len(links)} {
-		batch := append(links[:count:count], assetChange{from: "old/lost.png"})
-		plan, err := access.imageRepairs(t.Context(), batch, false)
-		if err != nil || len(plan.changes) != 1 || plan.changes[0].from != "old/lost.png" {
+		batch := append(links[:count:count], assetledger.Change{From: "old/lost.png"})
+		plan, err := assetledger.PlanRepairs(t.Context(), access, batch, false)
+		if err != nil || len(plan.Changes) != 1 || plan.Changes[0].From != "old/lost.png" {
 			t.Errorf("%d healthy images blocked repair: %v", count, err)
 		}
 	}
@@ -344,18 +346,18 @@ func TestImageAutoRepairCountsSharedContentOnce(t *testing.T) {
 	if err := os.Truncate(p, 15<<20); err != nil {
 		t.Fatal(err)
 	}
-	links := []assetChange{{from: testImageURI(p)}, {from: strings.Replace(testImageURI(p), "file:///", "file://localhost/", 1)}}
+	links := []assetledger.Change{{From: testImageURI(p)}, {From: strings.Replace(testImageURI(p), "file:///", "file://localhost/", 1)}}
 	for i := 1; i <= 7; i++ {
-		links = append(links, assetChange{from: strings.Repeat("old/", i) + "shared.png"})
+		links = append(links, assetledger.Change{From: strings.Repeat("old/", i) + "shared.png"})
 	}
 	openDocumentAssets(s)
 	access := s.media.manager.documentAssets.currentAccess(s)
-	plan, err := access.imageRepairs(t.Context(), links, false)
-	if err != nil || len(plan.changes) != 9 {
+	plan, err := assetledger.PlanRepairs(t.Context(), access, links, false)
+	if err != nil || len(plan.Changes) != 9 {
 		t.Fatal("nine aliases should fit", err)
 	}
-	checked, err := access.imageRepairs(t.Context(), plan.changes, true)
-	if err != nil || len(checked.verified) != 1 || len(checked.changes) != 9 {
+	checked, err := assetledger.PlanRepairs(t.Context(), access, plan.Changes, true)
+	if err != nil || len(checked.Verified) != 1 || len(checked.Changes) != 9 {
 		t.Fatal("duplicate content charged twice on confirmation", err)
 	}
 }
@@ -419,7 +421,7 @@ func TestImageFileURINestedDestinationsKeepSourceOrder(t *testing.T) {
 		t.Fatal("nested export", err)
 	}
 	checkAllMediaFormats(t, projected, load, picture)
-	edits, err := a.patches(map[string]string{uri[0]: "outer", uri[1]: "inner"})
+	edits, err := assetledger.Patches(a.refs, len(a.source), map[string]string{uri[0]: "outer", uri[1]: "inner"})
 	if err != nil || len(edits) != 2 || edits[0].End > edits[1].Start {
 		t.Fatal("unordered nested patches", edits, err)
 	}
@@ -458,7 +460,7 @@ func TestImageAutoRepairCancellationAndRescan(t *testing.T) {
 			t.Fatal(err)
 		}
 		pumpAIUntil(t, d, func() bool { return a.repairScan.ready == nil })
-		if len(a.changes) != 2 || a.previewIndex != 0 || a.changes[1].excluded {
+		if len(a.changes) != 2 || a.previewIndex != 0 || a.changes[1].Excluded {
 			t.Fatal("stale review leaked into new scan")
 		}
 		clickID(t, d, assetControls.At(3))
@@ -477,26 +479,26 @@ func TestImageAutoRepairPrioritizesMissingBeforeURIBatchLimit(t *testing.T) {
 	s, _, file, picture := imageHostPasteFixture(t)
 	defer s.shutdownBackground()
 	dir := filepath.Dir(file)
-	var links []assetChange
+	var links []assetledger.Change
 	for i := 0; i < 256; i++ {
 		p := filepath.Join(dir, string(rune(0x4e00+i))+".png")
 		if err := os.WriteFile(p, picture, 0600); err != nil {
 			t.Fatal(err)
 		}
-		links = append(links, assetChange{from: testImageURI(p)})
+		links = append(links, assetledger.Change{From: testImageURI(p)})
 	}
 	if err := os.WriteFile(filepath.Join(dir, "missing.png"), picture, 0600); err != nil {
 		t.Fatal(err)
 	}
-	links = append(links, assetChange{from: "old/missing.png"})
+	links = append(links, assetledger.Change{From: "old/missing.png"})
 	openDocumentAssets(s)
 	access := s.media.manager.documentAssets.currentAccess(s)
-	plan, err := access.imageRepairs(t.Context(), links, false)
-	if err != nil || !plan.limited || len(plan.changes) != 256 || plan.changes[0].from != "old/missing.png" {
+	plan, err := assetledger.PlanRepairs(t.Context(), access, links, false)
+	if err != nil || !plan.Limited || len(plan.Changes) != 256 || plan.Changes[0].From != "old/missing.png" {
 		t.Fatal("file links crowded out missing images", err)
 	}
-	checked, err := access.imageRepairs(t.Context(), plan.changes, true)
-	if err != nil || len(checked.changes) != 256 {
+	checked, err := assetledger.PlanRepairs(t.Context(), access, plan.Changes, true)
+	if err != nil || len(checked.Changes) != 256 {
 		t.Fatal(err)
 	}
 }

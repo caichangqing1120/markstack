@@ -6,8 +6,10 @@ import (
 	"strings"
 
 	"github.com/vivaui/viva/markdown"
+
 	"markstack/internal/docfind"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 )
 
 // Rendered and hidden matches share the same source positions. A visible
@@ -91,7 +93,7 @@ func syncMarkdownSourceFind(state *model, source string, findRanges func(string)
 			}
 			continue
 		}
-		value := renderedPlain(&state.parsed, i)
+		value := markdownview.Plain(&state.parsed, i)
 		ranges, ok := findRanges(value)
 		if !ok {
 			return

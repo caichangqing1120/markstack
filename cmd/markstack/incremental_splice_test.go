@@ -6,62 +6,66 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
+
+	"markstack/internal/editorcore"
+	"markstack/internal/markdownview"
+	"markstack/internal/workspace"
 )
 
 func TestH78LocalLinkSplicePreservesSuffixOffsets(t *testing.T) {
-	var links localMarkdownLinks
+	var links workspace.LinkIndex
 	before := "[one](a.md)\nplain\n[two](b.md)\n"
-	links.update(before)
+	links.Update(before)
 	after := strings.Replace(before, "plain", "changed", 1)
-	if !links.spliceBlockLinks(before, after, 12, 17, 2) {
+	if !links.SpliceBlockLinks(before, after, 12, 17, 2) {
 		t.Fatal("expected block splice")
 	}
-	if got := links.at(strings.Index(after, "[two]")); got == "" {
+	if got := links.At(strings.Index(after, "[two]")); got == "" {
 		t.Fatal("suffix link lost")
 	}
-	if links.spliceBlockLinks(before, after, 12, 17, 2) {
+	if links.SpliceBlockLinks(before, after, 12, 17, 2) {
 		t.Fatal("stale source reused")
 	}
 }
 
 func TestH79OutlineShiftAfterNonHeadingEdit(t *testing.T) {
 	var panel outlinePanel
-	panel.source = "text\n# One\nbody\n# Two\n"
-	panel.entries = []outlineEntry{{Title: "One", start: 5, Rune: 5}, {Title: "Two", start: 17, Rune: 17}}
-	panel.headingEnds = []int{11, 23}
-	if !panel.applyTypingShift("text\n# One\nbody\n# Two\n", "long text\n# One\nbody\n# Two\n", 0, 0, false) {
+	panel.Source = "text\n# One\nbody\n# Two\n"
+	panel.Entries = []markdownview.Entry{{Title: "One", Start: 5, End: 11, Rune: 5}, {Title: "Two", Start: 17, End: 23, Rune: 17}}
+
+	if !panel.ApplyTypingShift("text\n# One\nbody\n# Two\n", "long text\n# One\nbody\n# Two\n", 0, 0, false) {
 		t.Fatal("expected shift")
 	}
-	if panel.entries[0].start != 10 || panel.entries[1].start != 22 {
-		t.Fatalf("unexpected shifted entries: %+v", panel.entries)
+	if panel.Entries[0].Start != 10 || panel.Entries[1].Start != 22 {
+		t.Fatalf("unexpected shifted entries: %+v", panel.Entries)
 	}
-	if !panel.applyTypingShift("long text\n# One\nbody\n# Two\n", "long text\n# One\nbodyyy\n# Two\n", 18, 18, false) {
+	if !panel.ApplyTypingShift("long text\n# One\nbody\n# Two\n", "long text\n# One\nbodyyy\n# Two\n", 18, 18, false) {
 		t.Fatal("expected in-body shift")
 	}
-	if panel.entries[1].start != 24 || panel.headingEnds[1] != 30 {
-		t.Fatalf("suffix shift wrong: %+v %v", panel.entries, panel.headingEnds)
+	if panel.Entries[1].Start != 24 || panel.Entries[1].End != 30 {
+		t.Fatalf("suffix shift wrong: %+v %v", panel.Entries, panel.Entries[1].End)
 	}
 	// Heading edits and structure-changing edits must fall back to a full reindex.
-	if panel.applyTypingShift(panel.source, panel.source+"x", 5, 5, true) {
+	if panel.ApplyTypingShift(panel.Source, panel.Source+"x", 5, 5, true) {
 		t.Fatal("heading edit used the shift fast path")
 	}
-	end := len(panel.source)
-	if panel.applyTypingShift(panel.source, panel.source+"\n\n", end, end, false) {
+	end := len(panel.Source)
+	if panel.ApplyTypingShift(panel.Source, panel.Source+"\n\n", end, end, false) {
 		t.Fatal("line-structure edit used the shift fast path")
 	}
-	panel.source = "text\n# One\n"
-	panel.entries = []outlineEntry{{Title: "One", start: 5, Rune: 5}}
-	panel.headingEnds = []int{11}
+	panel.Source = "text\n# One\n"
+	panel.Entries = []markdownview.Entry{{Title: "One", Start: 5, End: 11, Rune: 5}}
+
 	for _, marker := range []string{"#", "1.", ">", "-", "|"} {
-		if panel.applyTypingShift(panel.source, marker+panel.source, 0, 0, false) {
+		if panel.ApplyTypingShift(panel.Source, marker+panel.Source, 0, 0, false) {
 			t.Fatalf("block marker %q used the shift fast path", marker)
 		}
 	}
 }
 
 func TestH78ThresholdIs32KiB(t *testing.T) {
-	if localIncrementalThreshold != 32<<10 {
-		t.Fatalf("threshold=%d", localIncrementalThreshold)
+	if editorcore.LocalIncrementalThreshold != 32<<10 {
+		t.Fatalf("threshold=%d", editorcore.LocalIncrementalThreshold)
 	}
 }
 
@@ -114,16 +118,16 @@ func TestH78RenderedStyledParagraphIncrementalSplice(t *testing.T) {
 			t.Fatalf("untouched heading block moved or rebuilt after %q", part)
 		}
 		// The outline is shifted during typing, before the next paint reindexes.
-		if s.outlinePanel.source != final {
+		if s.outlinePanel.Source != final {
 			t.Fatalf("outline not shifted in place after %q", part)
 		}
-		if s.localLinks.at(strings.Index(final, "[后文]")) != "after.md" {
+		if s.localLinks.At(strings.Index(final, "[后文]")) != "after.md" {
 			t.Fatalf("suffix link offset lost after %q", part)
 		}
 		if last != nil && &s.parsed.Blocks[1] != last {
 			t.Fatalf("edited block pointer changed after %q", part)
 		}
-		if plain := renderedPlain(&s.parsed, 1); strings.Contains(plain, "**") ||
+		if plain := markdownview.Plain(&s.parsed, 1); strings.Contains(plain, "**") ||
 			strings.Count(plain, "开头") != 1 || strings.Count(plain, "结尾") != 1 ||
 			!strings.HasSuffix(plain, "结尾"+typed) {
 			t.Fatalf("styled spans corrupted after %q: %q", part, plain)
@@ -150,13 +154,13 @@ func TestH78RenderedStyledParagraphIncrementalSplice(t *testing.T) {
 		t.Fatalf("edit destroyed inline source: %q", final)
 	}
 	// Stats must match a fresh whole-document computation.
-	var fresh documentStats
-	fresh.update(final)
-	if fresh.characters != s.stats.characters || fresh.lines != s.stats.lines || fresh.cjk != s.stats.cjk || fresh.wordCount != s.stats.wordCount {
+	var fresh editorcore.DocumentStats
+	fresh.Update(final)
+	if fresh.Characters != s.stats.Characters || fresh.Lines != s.stats.Lines || fresh.Cjk != s.stats.Cjk || fresh.WordCount != s.stats.WordCount {
 		t.Fatalf("stats drift: incremental=%+v fresh=%+v", s.stats, fresh)
 	}
-	if s.outlinePanel.entries[1].start != strings.Index(final, "## 标题乙") {
-		t.Fatalf("outline anchor drift: %+v", s.outlinePanel.entries)
+	if s.outlinePanel.Entries[1].Start != strings.Index(final, "## 标题乙") {
+		t.Fatalf("outline anchor drift: %+v", s.outlinePanel.Entries)
 	}
 }
 
@@ -266,7 +270,7 @@ func TestH78StyledSpanCountChangeRebuildsBlockAndRebindsFormulas(t *testing.T) {
 	if s.parsed.Blocks[3].Start != strings.Index(final, "## 标题乙") {
 		t.Fatalf("suffix block offset drift: %d", s.parsed.Blocks[3].Start)
 	}
-	if s.localLinks.at(strings.Index(final, "[后文]")) != "after.md" {
+	if s.localLinks.At(strings.Index(final, "[后文]")) != "after.md" {
 		t.Fatal("suffix link offset lost")
 	}
 	dh := s.preview.blocks[1].height - beforeHeight

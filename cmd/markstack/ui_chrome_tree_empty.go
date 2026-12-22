@@ -3,7 +3,9 @@ package main
 import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/icons"
+	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
 
@@ -48,7 +50,7 @@ func (t *fileTreeController) paintEmpty(state *model, canvas *gfx.Canvas, palett
 		curY += 14
 		canvas.Label(local("最近工作区", "Recent Workspaces"), ui.Rect{X: bounds.X + 12, Y: curY, Width: bounds.Width - 24, Height: 18}, gfx.TextStyle{Size: palette.textSize(11), Weight: gfx.WeightSemibold, Color: palette.muted})
 		curY += 20
-		labels := sidebarRecentLabels(recents)
+		labels := session.RecentLabels(recents)
 		for i, wsPath := range recents {
 			row := ui.Rect{X: bounds.X + 6, Y: curY, Width: bounds.Width - 12, Height: 26}
 			removeSize := float32(22)

@@ -9,7 +9,9 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/editoradapter"
+	"markstack/internal/markdownedit"
 	"markstack/internal/session"
 )
 
@@ -108,13 +110,13 @@ func TestM12ToolbarLayoutAndVisibility(t *testing.T) {
 		t.Fatal("read mode paints a formatting toolbar")
 	}
 	clickID(t, driver, editModeID)
-	state.sidebar, state.outline = true, false
+	state.panes.Sidebar, state.panes.Outline = true, false
 	clickID(t, driver, formatZenID)
-	if state.sidebar || state.outline || !state.zen.active {
+	if state.panes.Sidebar || state.panes.Outline || !state.zen.active {
 		t.Fatal("zen did not collapse both panels")
 	}
 	clickID(t, driver, formatZenID)
-	if !state.sidebar || state.outline || state.zen.active {
+	if !state.panes.Sidebar || state.panes.Outline || state.zen.active {
 		t.Fatal("zen did not restore the original panels")
 	}
 }
@@ -452,7 +454,7 @@ func TestM12ClearFormattingKeepsInlineCodeContentLiteral(t *testing.T) {
 		{"<u>**[文字](https://example.invalid)**</u> ==词== ~~完成~~ <sub>2</sub> <sup>3</sup>", "文字 词 完成 2 3"},
 		{"\\*escaped\\* ![image](local.png)", "\\*escaped\\* ![image](local.png)"},
 	} {
-		if got := clearFormatText(sample.source); got != sample.want {
+		if got := markdownedit.ClearFormatText(sample.source); got != sample.want {
 			t.Errorf("clear %q: %q, want %q", sample.source, got, sample.want)
 		}
 	}

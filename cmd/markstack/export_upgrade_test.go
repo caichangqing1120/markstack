@@ -11,6 +11,8 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
+	"markstack/internal/publication"
 )
 
 func TestExportReadingThemeCapturesValuesAndExcludesUIFont(t *testing.T) {
@@ -36,12 +38,12 @@ func TestExportReadingThemeCapturesValuesAndExcludesUIFont(t *testing.T) {
 	if snapshot.BodySize != 20 {
 		t.Fatal("later UI changes mutated an in-flight export snapshot")
 	}
-	opts := htmlOutputOptions(state)
+	opts := publication.HTMLOptions(&state.preferences, exportThemeSnapshot(state))
 	if opts.BodyFontFamily != "Body Family" || opts.CodeFontFamily != "Code Family" {
 		t.Fatal("explicit HTML font choice was not captured")
 	}
 	state.preferences.HTMLExportFollowFonts = false
-	if options := htmlOutputOptions(state); options.BodyFontFamily != "" || options.CodeFontFamily != "" {
+	if options := publication.HTMLOptions(&state.preferences, exportThemeSnapshot(state)); options.BodyFontFamily != "" || options.CodeFontFamily != "" {
 		t.Fatal("default output disclosed or forced selected interface fonts")
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/editoradapter"
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
@@ -93,7 +94,7 @@ func selectionColorSourceSelection(state *model) (editing.Selection, gfx.ID, boo
 		}
 		covered = true
 	}
-	for _, in := range state.parseMarkdownInlines(current.Text()) {
+	for _, in := range state.preview.parseInlines(current.Text()) {
 		if in.Span.Start < b && in.Span.End > a && (in.Kind == "code" || in.Kind == "math" || in.Kind == "image") {
 			return sel, focus, false
 		}
@@ -114,7 +115,7 @@ func openSelectionColor(state *model, property command.ColorProperty) {
 	}
 	current := state.session.Current()
 	if probe := command.SetInlineColor([]byte(current.Text()), sel, property, "#2563eb", current.Newline()); probe.Err != nil {
-		state.message = state.commandErrorText(probe.Err)
+		state.message = command.ErrorText(state.effectiveLocale(), probe.Err)
 		return
 	}
 	state.ai.selectionMenu = false
@@ -202,7 +203,7 @@ func applySelectionColor(state *model, value string, clearBoth bool) {
 		result = command.SetInlineColor([]byte(popup.source), popup.selection, popup.property, value, current.Newline())
 	}
 	if result.Err != nil {
-		state.message = state.commandErrorText(result.Err)
+		state.message = command.ErrorText(state.effectiveLocale(), result.Err)
 		state.focusRequest = selectionColorInputID
 		return
 	}
@@ -229,7 +230,7 @@ func commitInlineSelectionResult(state *model, sel editing.Selection, focus gfx.
 	}
 	current := state.session.Current()
 	if result.Err != nil {
-		state.message = state.commandErrorText(result.Err)
+		state.message = command.ErrorText(state.effectiveLocale(), result.Err)
 		return
 	}
 	if len(result.Patches) > 0 {

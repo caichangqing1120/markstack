@@ -6,51 +6,15 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
-	"strings"
 
 	"markstack/internal/session"
+	"markstack/internal/syncbackup"
 	"markstack/internal/workspace"
 )
 
 type syncOpenDocument struct {
 	state *model
 	doc   *session.Document
-}
-
-func verifySyncInputs(rootPath string, before map[string][]byte, writes map[string][]byte, deletes []string) error {
-	names := make(map[string]bool, len(writes)+len(deletes))
-	for name := range writes {
-		if strings.HasPrefix(name, "workspace/") {
-			names[name] = true
-		}
-	}
-	for _, rel := range deletes {
-		names["workspace/"+filepath.ToSlash(rel)] = true
-	}
-	if len(names) == 0 {
-		return nil
-	}
-	root, err := os.OpenRoot(rootPath)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	for name := range names {
-		rel := filepath.FromSlash(strings.TrimPrefix(name, "workspace/"))
-		if !filepath.IsLocal(rel) {
-			return workspace.ErrOutsideWorkspace
-		}
-		expected, existed := before[name]
-		current, err := root.ReadFile(rel)
-		if !existed && errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil || !existed || !bytes.Equal(expected, current) {
-			return fmt.Errorf("%w during synchronization: %s", workspace.ErrConflict, rel)
-		}
-	}
-	return nil
 }
 
 func syncDocumentsAt(state *model, path string) []syncOpenDocument {
@@ -95,10 +59,7 @@ type workspaceJournal struct {
 }
 
 type workspaceChange struct {
-	rel      string
-	existed  bool
-	old      []byte
-	perm     os.FileMode
+	syncbackup.FileChange
 	reloaded []reloadedDocument
 }
 
@@ -124,16 +85,16 @@ func (journal *workspaceJournal) rollback(state *model) error {
 	var failure error
 	for i := len(journal.changes) - 1; i >= 0; i-- {
 		change := journal.changes[i]
-		if err := change.undo(root); err != nil {
-			failure = errors.Join(failure, fmt.Errorf("%s: %w", change.rel, err))
+		if err := change.Undo(root); err != nil {
+			failure = errors.Join(failure, fmt.Errorf("%s: %w", change.Rel, err))
 			continue
 		}
-		path := filepath.Join(state.session.Root, change.rel)
+		path := filepath.Join(state.session.Root, change.Rel)
 		for j := len(change.reloaded) - 1; j >= 0; j-- {
 			opened := change.reloaded[j]
 			*opened.doc = opened.before
 			if err := opened.owner.session.Reload(opened.doc, workspace.ReadDiskRevision(path), false); err != nil {
-				failure = errors.Join(failure, fmt.Errorf("%s: %w", change.rel, err))
+				failure = errors.Join(failure, fmt.Errorf("%s: %w", change.Rel, err))
 			}
 			delete(opened.owner.persistence.autoSave.pending, opened.doc.ID)
 			if opened.owner.session.Current() == opened.doc {
@@ -148,43 +109,21 @@ func (journal *workspaceJournal) rollback(state *model) error {
 	return failure
 }
 
-func (change workspaceChange) undo(root *os.Root) error {
-	if !change.existed {
-		if err := root.Remove(change.rel); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		return nil
-	}
-	if err := writeAtomicSyncConflictFile(root, change.rel, change.old); err != nil {
-		return err
-	}
-	return root.Chmod(change.rel, change.perm)
-}
-
 // applyWorkspaceRestore writes the restored workspace files and records each
 // replaced file in journal.
 func (c syncCoordinator) applyWorkspaceRestore(files map[string][]byte, journal *workspaceJournal) error {
 	state := c.state
-	var names []string
-	for name := range files {
-		if strings.HasPrefix(name, "workspace/") {
-			names = append(names, name)
-		}
-	}
-	if len(names) == 0 {
-		return nil
+	paths, err := c.workspaceRestorePaths(files)
+	if err != nil || len(paths) == 0 {
+		return err
 	}
 	root, err := os.OpenRoot(state.session.Root)
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	sort.Strings(names)
-	if err := c.checkWorkspaceRestore(files); err != nil {
-		return err
-	}
-	for _, name := range names {
-		rel := filepath.FromSlash(strings.TrimPrefix(name, "workspace/"))
+	for _, rel := range paths {
+		name := "workspace/" + filepath.ToSlash(rel)
 		path := filepath.Join(state.session.Root, rel)
 		if dir := filepath.Dir(rel); dir != "." {
 			if err := root.MkdirAll(dir, 0750); err != nil {
@@ -195,7 +134,7 @@ func (c syncCoordinator) applyWorkspaceRestore(files map[string][]byte, journal 
 			return err
 		}
 		data := files[name]
-		change := workspaceChange{rel: rel}
+		change := workspaceChange{FileChange: syncbackup.FileChange{Rel: rel}}
 		if old, err := root.ReadFile(rel); err == nil {
 			if bytes.Equal(old, data) {
 				continue
@@ -204,7 +143,7 @@ func (c syncCoordinator) applyWorkspaceRestore(files map[string][]byte, journal 
 			if err != nil {
 				return err
 			}
-			change.existed, change.old, change.perm = true, old, info.Mode().Perm()
+			change.Existed, change.Old, change.Perm = true, old, info.Mode().Perm()
 			if state.persistence.snapshots.Dir != "" && len(old) > 0 && len(old) <= 512<<10 && (workspace.IsMarkdown(rel) || workspace.KindOf(rel) == workspace.RichHTMLKind) {
 				if _, err := state.persistence.snapshots.RecordWithReason(path, old, session.SnapshotReasonBeforeRestore); err != nil {
 					return err
@@ -213,7 +152,7 @@ func (c syncCoordinator) applyWorkspaceRestore(files map[string][]byte, journal 
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		if err := writeAtomicSyncConflictFile(root, rel, data); err != nil {
+		if err := syncbackup.WriteAtomic(root, rel, data); err != nil {
 			return err
 		}
 		journal.changes = append(journal.changes, change)
@@ -233,48 +172,6 @@ func (c syncCoordinator) applyWorkspaceRestore(files map[string][]byte, journal 
 		}
 	}
 	state.refresh()
-	return nil
-}
-
-func (c syncCoordinator) checkWorkspaceRestore(files map[string][]byte) error {
-	state := c.state
-	var names []string
-	for name := range files {
-		if strings.HasPrefix(name, "workspace/") {
-			names = append(names, name)
-		}
-	}
-	if len(names) == 0 {
-		return nil
-	}
-	root, err := os.OpenRoot(state.session.Root)
-	if err != nil {
-		return err
-	}
-	defer root.Close()
-	// Check the complete set before replacing anything, including drafts in other windows.
-	for _, name := range names {
-		rel := filepath.FromSlash(strings.TrimPrefix(name, "workspace/"))
-		if !filepath.IsLocal(rel) || rel == "." {
-			return workspace.ErrOutsideWorkspace
-		}
-		if workspace.IsMarkdown(rel) || workspace.KindOf(rel) == workspace.RichHTMLKind {
-			data := files[name]
-			if _, err := workspace.DecodeText(data); err != nil {
-				return err
-			}
-		}
-		if info, err := root.Lstat(rel); err == nil {
-			if !info.Mode().IsRegular() {
-				return workspace.ErrConflict
-			}
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-		if err := checkSyncOpenDocuments(state, filepath.Join(state.session.Root, rel)); err != nil {
-			return err
-		}
-	}
 	return nil
 }
 
@@ -321,8 +218,22 @@ func (c syncCoordinator) applySyncDeletions(relPaths []string, journal *workspac
 		if err := root.Remove(clean); err != nil {
 			return err
 		}
-		journal.changes = append(journal.changes, workspaceChange{rel: clean, existed: true, old: previous, perm: info.Mode().Perm()})
+		journal.changes = append(journal.changes, workspaceChange{FileChange: syncbackup.FileChange{Rel: clean, Existed: true, Old: previous, Perm: info.Mode().Perm()}})
 	}
 	state.refresh()
 	return nil
+}
+
+func (c syncCoordinator) workspaceRestorePaths(files map[string][]byte) ([]string, error) {
+	root := c.state.session.Root
+	paths, err := syncbackup.RestorePaths(root, files)
+	if err != nil {
+		return nil, err
+	}
+	for _, rel := range paths {
+		if err := checkSyncOpenDocuments(c.state, filepath.Join(root, rel)); err != nil {
+			return nil, err
+		}
+	}
+	return paths, nil
 }

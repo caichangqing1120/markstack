@@ -1,9 +1,6 @@
 package main
 
 import (
-	"crypto/sha256"
-	"encoding/binary"
-
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 
@@ -91,15 +88,6 @@ func decodeRichImage(data []byte) (gfx.Bitmap, error) {
 	return imageBitmap(data, pixels), nil
 }
 
-func imageBitmap(data []byte, pixels imagecodec.Pixels) gfx.Bitmap {
-	digest := sha256.Sum256(data)
-	id := binary.LittleEndian.Uint64(digest[:8])
-	if id == 0 {
-		id = 1
-	}
-	return gfx.Bitmap{Pix: pixels.Pix, Width: pixels.Width, Height: pixels.Height, Stride: pixels.Stride, ID: id}
-}
-
 func (state *model) richHTMLBitmap(relative string) (gfx.Bitmap, bool) {
 	current := state.session.Current()
 	if current == nil || current.Path == "" {
@@ -118,4 +106,12 @@ func (state *model) richHTMLBitmap(relative string) (gfx.Bitmap, bool) {
 	}
 	state.html.images[key] = bitmap
 	return bitmap, true
+}
+
+func imageBitmap(data []byte, pixels imagecodec.Pixels) gfx.Bitmap {
+	return previewBitmap(imagecodec.NewPreview(data, pixels))
+}
+
+func previewBitmap(img imagecodec.Preview) gfx.Bitmap {
+	return gfx.Bitmap{Pix: img.Pix, Width: img.Width, Height: img.Height, Stride: img.Stride, ID: img.ID}
 }

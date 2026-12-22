@@ -299,7 +299,7 @@ func TestRenderedFormatHistoryMatchesSourceHistoryCapacity(test *testing.T) {
 	bold := strings.Replace(before, body, "a**\u4e2d\u6587**Z", 1)
 	state.rich.input.SetSelection(text.Range{Start: 1, End: 3})
 	for operation := 0; operation < 260; operation++ {
-		state.applyBoldBlock()
+		state.runFormat(cmdBold)
 	}
 	if err := driver.Resize(1200, 780); err != nil {
 		test.Fatal(err)

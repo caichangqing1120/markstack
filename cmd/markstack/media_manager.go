@@ -6,6 +6,7 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/icons"
 	"markstack/internal/markdownmedia"
 	"markstack/internal/workspace"
@@ -179,8 +180,8 @@ func (state *model) paintMediaManager(canvas *gfx.Canvas, palette colors, viewpo
 	}
 
 	if panel.confirming {
-		canvas.Label(state.local("移入系统回收站？", "Move to System Trash?"), ui.Rect{X: box.X + 24, Y: box.Y + 20, Width: width - 48, Height: 28}, gfx.TextStyle{Size: state.uiSize(16), Weight: gfx.WeightSemibold, Color: palette.ink})
-		label(fmt.Sprintf(state.local("已选择 %d 张未引用图片，确认后将再次核对引用关系。", "%d unreferenced image(s) selected. References will be re-verified."), len(panel.selected)), box.X+24, box.Y+54, width-48, 26, state.uiSize(12.5), palette.muted)
+		canvas.Label(state.local("移入系统回收站？", "Move to System Trash?"), ui.Rect{X: box.X + 24, Y: box.Y + 20, Width: width - 48, Height: 28}, gfx.TextStyle{Size: state.preferences.UISize(16), Weight: gfx.WeightSemibold, Color: palette.ink})
+		label(fmt.Sprintf(state.local("已选择 %d 张未引用图片，确认后将再次核对引用关系。", "%d unreferenced image(s) selected. References will be re-verified."), len(panel.selected)), box.X+24, box.Y+54, width-48, 26, state.preferences.UISize(12.5), palette.muted)
 		paintStyledButton(canvas, mediaCancelID, state.local("取消", "Cancel"), "", gfx.Icon{}, ui.Rect{X: box.X + width - 228, Y: box.Y + height - 52, Width: 78, Height: 32}, btnSecondary, false, false, palette, func() { panel.confirming = false })
 		paintStyledButton(canvas, mediaConfirmID, state.local("确认移入回收站", "Move to Trash"), "", gfx.Icon{}, ui.Rect{X: box.X + width - 142, Y: box.Y + height - 52, Width: 118, Height: 32}, btnDanger, false, false, palette, func() { state.scanMedia(true) })
 		canvas.SetInitialFocus(mediaCancelID)
@@ -188,14 +189,14 @@ func (state *model) paintMediaManager(canvas *gfx.Canvas, palette colors, viewpo
 		return
 	}
 	paintStyledButton(canvas, assetControls.At(0), state.local("文内图片", "Article images"), "", icons.Image, ui.Rect{X: box.X + width - 274, Y: box.Y + 14, Width: 122, Height: 28}, btnSecondary, false, false, palette, func() { openDocumentAssets(state) })
-	canvas.Label(state.local("图片资源管理", "Workspace Media Manager"), ui.Rect{X: box.X + 22, Y: box.Y + 14, Width: width - 180, Height: 28}, gfx.TextStyle{Size: state.uiSize(16), Weight: gfx.WeightSemibold, Color: palette.ink})
+	canvas.Label(state.local("图片资源管理", "Workspace Media Manager"), ui.Rect{X: box.X + 22, Y: box.Y + 14, Width: width - 180, Height: 28}, gfx.TextStyle{Size: state.preferences.UISize(16), Weight: gfx.WeightSemibold, Color: palette.ink})
 	iconButton(canvas, mediaCloseID, icons.X, "", state.local("关闭", "Close"), ui.Rect{X: box.X + width - 44, Y: box.Y + 14, Width: 28, Height: 28}, false, false, palette, state.media.closeMediaManager)
 	canvas.SetInitialFocus(mediaCloseID)
 	canvas.SetEscapeTarget(mediaCloseID)
 	if panel.scan.ready == nil && panel.root != "" {
 		paintStyledButton(canvas, mediaRefreshID, state.local("重新扫描", "Rescan"), "", icons.RefreshCw, ui.Rect{X: box.X + width - 144, Y: box.Y + 14, Width: 92, Height: 28}, btnSecondary, false, false, palette, func() { state.scanMedia(false) })
 	}
-	label(fmt.Sprintf(state.local("工作区图片总占用：%s（%d 张已引用，%d 张未引用）", "Workspace total: %s (%d referenced, %d unreferenced)"), formatByteSize(panel.result.TotalBytes), len(panel.result.Referenced), len(panel.result.Orphans)), box.X+22, box.Y+42, width-44, 22, state.uiSize(12), palette.muted)
+	label(fmt.Sprintf(state.local("工作区图片总占用：%s（%d 张已引用，%d 张未引用）", "Workspace total: %s (%d referenced, %d unreferenced)"), formatByteSize(panel.result.TotalBytes), len(panel.result.Referenced), len(panel.result.Orphans)), box.X+22, box.Y+42, width-44, 22, state.preferences.UISize(12), palette.muted)
 	bodyOffset := float32(0)
 	if detail := panel.detail; detail == nil {
 		selectCaption := state.local("全选未引用", "Select all")
@@ -223,7 +224,7 @@ func (state *model) paintMediaManager(canvas *gfx.Canvas, palette colors, viewpo
 		}
 	} else {
 		paintStyledButton(canvas, mediaBackID, state.local("返回", "Back"), "", icons.ArrowLeft, ui.Rect{X: box.X + 22, Y: box.Y + 70, Width: 72, Height: 30}, btnSecondary, false, false, palette, func() { panel.detail, panel.scroll = nil, 0 })
-		canvas.Label(ellipsizeWeight(canvas, detail.Relative, width-124, state.uiSize(13), gfx.WeightMedium), ui.Rect{X: box.X + 104, Y: box.Y + 70, Width: width - 124, Height: 30}, gfx.TextStyle{Size: state.uiSize(13), Weight: gfx.WeightMedium, Color: palette.ink})
+		canvas.Label(ellipsizeWeight(canvas, detail.Relative, width-124, state.preferences.UISize(13), gfx.WeightMedium), ui.Rect{X: box.X + 104, Y: box.Y + 70, Width: width - 124, Height: 30}, gfx.TextStyle{Size: state.preferences.UISize(13), Weight: gfx.WeightMedium, Color: palette.ink})
 	}
 	canvas.Fill(ui.Rect{X: box.X + 1, Y: box.Y + 108 + bodyOffset, Width: width - 2, Height: 1}, palette.border)
 	bodyRect := ui.Rect{X: box.X + 18, Y: box.Y + 114 + bodyOffset, Width: width - 36, Height: height - 170 - bodyOffset}
@@ -286,7 +287,7 @@ func (state *model) paintMediaManager(canvas *gfx.Canvas, palette colors, viewpo
 			}
 		})
 	}
-	label(status, box.X+22, box.Y+height-40, max(0, actionX-box.X-34), 26, state.uiSize(12), palette.muted)
+	label(status, box.X+22, box.Y+height-40, max(0, actionX-box.X-34), 26, state.preferences.UISize(12), palette.muted)
 	if showTrash {
 		paintStyledButton(canvas, mediaTrashID, trashCaption, "", icons.Trash2, ui.Rect{X: box.X + width - trashWidth - 22, Y: box.Y + height - 42, Width: trashWidth, Height: 32}, btnDanger, false, false, palette, func() { panel.confirming = true })
 	}
@@ -348,8 +349,8 @@ func (state *model) paintMediaRows(canvas *gfx.Canvas, palette colors) {
 		paintMediaThumbBox(canvas, state.media.mediaThumb(panel.root, image.Relative), image.Relative, thumbBox, palette)
 		textX := curX + 38
 		textW := max(40, row.X+row.Width-10-textX)
-		canvas.Label(ellipsizeWeight(canvas, image.Relative, textW, state.uiSize(12), gfx.WeightMedium), ui.Rect{X: textX, Y: row.Y + 4, Width: textW, Height: 18}, gfx.TextStyle{Size: state.uiSize(12), Weight: gfx.WeightMedium, Color: palette.ink})
-		canvas.Label(ellipsize(canvas, suffix, textW, state.uiSize(11)), ui.Rect{X: textX, Y: row.Y + 22, Width: textW, Height: 16}, gfx.TextStyle{Size: state.uiSize(11), Color: palette.muted})
+		canvas.Label(ellipsizeWeight(canvas, image.Relative, textW, state.preferences.UISize(12), gfx.WeightMedium), ui.Rect{X: textX, Y: row.Y + 4, Width: textW, Height: 18}, gfx.TextStyle{Size: state.preferences.UISize(12), Weight: gfx.WeightMedium, Color: palette.ink})
+		canvas.Label(ellipsize(canvas, suffix, textW, state.preferences.UISize(11)), ui.Rect{X: textX, Y: row.Y + 22, Width: textW, Height: 16}, gfx.TextStyle{Size: state.preferences.UISize(11), Color: palette.muted})
 		canvas.HitWithOptions(id, row, image.Relative, options)
 		if !options.Disabled && canvas.Clicked(id) {
 			panel.previewRel = image.Relative

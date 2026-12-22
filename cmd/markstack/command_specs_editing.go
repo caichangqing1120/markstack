@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/vivaui/viva/gfx"
+
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/session"
@@ -32,8 +33,8 @@ func commandSpecsViewWriting() []commandSpec {
 			paletteZh: "切换侧栏",
 			paletteEn: "Toggle Sidebar",
 			action:    keybindings.ViewSidebar,
-			checked:   func(r commandRegistry) bool { return r.state.sidebar },
-			run:       func(r commandRegistry) { r.state.sidebar = !r.state.sidebar },
+			checked:   func(r commandRegistry) bool { return r.state.panes.Sidebar },
+			run:       func(r commandRegistry) { r.state.panes.Sidebar = !r.state.panes.Sidebar },
 		},
 		{
 			id:        cmdIDViewFormatBar,
@@ -55,7 +56,7 @@ func commandSpecsViewWriting() []commandSpec {
 			paletteZh: "切换大纲",
 			paletteEn: "Toggle Outline",
 			action:    keybindings.ViewOutline,
-			checked:   func(r commandRegistry) bool { return r.state.outline && !r.state.aiChat.selected },
+			checked:   func(r commandRegistry) bool { return r.state.panes.Outline && !r.state.aiChat.selected },
 			run:       func(r commandRegistry) { r.state.aiCtrl().toggleOutlinePane() },
 		},
 		{
@@ -76,7 +77,7 @@ func commandSpecsViewWriting() []commandSpec {
 			zh:      "AI 助手面板",
 			en:      "AI Assistant Panel",
 			action:  keybindings.ViewAIChat,
-			checked: func(r commandRegistry) bool { return r.state.outline && r.state.aiChat.selected },
+			checked: func(r commandRegistry) bool { return r.state.panes.Outline && r.state.aiChat.selected },
 			run:     func(r commandRegistry) { r.state.aiCtrl().toggleAIChatPanel() },
 		},
 		{
@@ -181,10 +182,10 @@ func commandSpecsViewWriting() []commandSpec {
 			id:      cmdIDThemeLight,
 			zh:      "浅色外观",
 			en:      "Light Appearance",
-			checked: func(r commandRegistry) bool { return currentAppearanceMode(r.state) == "light" },
+			checked: func(r commandRegistry) bool { return r.state.preferences.AppearanceChoice(r.state.dark) == "light" },
 			run: func(r commandRegistry) {
 				r.changeFormatPreference(func(next *session.Preferences) {
-					applyAppearanceMode(r.state, next, "light")
+					applyAppearanceMode(next, "light", r.state.dark)
 				})
 			},
 		},
@@ -192,10 +193,10 @@ func commandSpecsViewWriting() []commandSpec {
 			id:      cmdIDThemeDark,
 			zh:      "深色外观",
 			en:      "Dark Appearance",
-			checked: func(r commandRegistry) bool { return currentAppearanceMode(r.state) == "dark" },
+			checked: func(r commandRegistry) bool { return r.state.preferences.AppearanceChoice(r.state.dark) == "dark" },
 			run: func(r commandRegistry) {
 				r.changeFormatPreference(func(next *session.Preferences) {
-					applyAppearanceMode(r.state, next, "dark")
+					applyAppearanceMode(next, "dark", r.state.dark)
 				})
 			},
 		},
@@ -203,10 +204,10 @@ func commandSpecsViewWriting() []commandSpec {
 			id:      cmdIDThemeSystem,
 			zh:      "跟随系统外观",
 			en:      "System Appearance",
-			checked: func(r commandRegistry) bool { return currentAppearanceMode(r.state) == "system" },
+			checked: func(r commandRegistry) bool { return r.state.preferences.AppearanceChoice(r.state.dark) == "system" },
 			run: func(r commandRegistry) {
 				r.changeFormatPreference(func(next *session.Preferences) {
-					applyAppearanceMode(r.state, next, "system")
+					applyAppearanceMode(next, "system", r.state.dark)
 				})
 			},
 		},
@@ -238,7 +239,7 @@ func commandSpecsViewWriting() []commandSpec {
 			paletteZh: "工作区全文搜索",
 			paletteEn: "Search Across Workspace",
 			action:    keybindings.SearchWorkspace,
-			run:       func(r commandRegistry) { r.state.sidebar = true; r.state.workspaceSearch.open = true },
+			run:       func(r commandRegistry) { r.state.panes.Sidebar = true; r.state.workspaceSearch.open = true },
 			runMenu:   func(r commandRegistry) { r.state.openWorkspaceSearch() },
 		},
 		{

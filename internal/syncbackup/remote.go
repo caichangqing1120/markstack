@@ -144,7 +144,7 @@ func PushS3(ctx context.Context, cfg Config, secrets Secrets, blob []byte) error
 		return err
 	}
 	req.Header.Set("Content-Type", "application/octet-stream")
-	signS3(req, cfg, secrets.S3SecretKey, sha256Hex(blob), time.Now().UTC())
+	signS3(req, cfg, secrets.S3SecretKey, ContentHash(blob), time.Now().UTC())
 	client := &http.Client{Timeout: remoteTimeout}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -170,7 +170,7 @@ func PullS3(ctx context.Context, cfg Config, secrets Secrets) ([]byte, error) {
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/octet-stream")
-	signS3(req, cfg, secrets.S3SecretKey, sha256Hex(nil), time.Now().UTC())
+	signS3(req, cfg, secrets.S3SecretKey, ContentHash(nil), time.Now().UTC())
 	client := &http.Client{Timeout: remoteTimeout}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -202,7 +202,7 @@ func signS3(req *http.Request, cfg Config, secretKey, payloadHash string, when t
 		"content-type:" + contentType + "\nhost:" + req.Host + "\nx-amz-content-sha256:" + payloadHash + "\nx-amz-date:" + stamp + "\n\n" +
 		signedHeaders + "\n" + payloadHash
 	scope := day + "/" + region + "/s3/aws4_request"
-	toSign := algorithm + "\n" + stamp + "\n" + scope + "\n" + sha256Hex([]byte(canonical))
+	toSign := algorithm + "\n" + stamp + "\n" + scope + "\n" + ContentHash([]byte(canonical))
 	key := []byte("AWS4" + secretKey)
 	for segment := range strings.SplitSeq(scope, "/") {
 		key = hmacSHA256(key, segment)
@@ -228,7 +228,8 @@ func s3EscapePath(value string) string {
 	return escaped.String()
 }
 
-func sha256Hex(data []byte) string {
+// ContentHash returns the digest recorded in the synchronization baseline.
+func ContentHash(data []byte) string {
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }
@@ -447,7 +448,7 @@ func PutS3Object(ctx context.Context, cfg Config, secrets Secrets, relKey string
 		return err
 	}
 	req.Header.Set("Content-Type", "application/octet-stream")
-	signS3(req, cfg, secrets.S3SecretKey, sha256Hex(blob), time.Now().UTC())
+	signS3(req, cfg, secrets.S3SecretKey, ContentHash(blob), time.Now().UTC())
 	client := &http.Client{Timeout: remoteTimeout}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -473,7 +474,7 @@ func GetS3Object(ctx context.Context, cfg Config, secrets Secrets, relKey string
 		return nil, err
 	}
 	req.Header.Set("Content-Type", "application/octet-stream")
-	signS3(req, cfg, secrets.S3SecretKey, sha256Hex(nil), time.Now().UTC())
+	signS3(req, cfg, secrets.S3SecretKey, ContentHash(nil), time.Now().UTC())
 	client := &http.Client{Timeout: remoteTimeout}
 	resp, err := client.Do(req)
 	if err != nil {

@@ -47,7 +47,7 @@ func TestRenderedMixedHistorySharesSourceCapacity(test *testing.T) {
 		}
 		record(heading+"abcd", 1, 2)
 		level := 1 + cycle%2
-		state.applyHeadingLevel(level)
+		state.runFormat(cmdParagraph + formatCommand(level))
 		if err := driver.Pump(); err != nil {
 			test.Fatal(err)
 		}

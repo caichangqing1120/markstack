@@ -8,8 +8,11 @@ import (
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/exporthtml"
 	"markstack/internal/publication"
+	"markstack/internal/session"
+	"markstack/internal/themepack"
 )
 
 // The desktop reading surface interprets only these presentation properties.
@@ -22,7 +25,7 @@ type articleStyle struct {
 }
 
 func (p *publicationPanel) articleStyle(s *model, available float32) articleStyle {
-	spec, _ := lookupThemeFamily("paper")
+	spec, _ := themepack.LookupFamily("paper")
 	pal := workbenchPaletteForSpec(spec, false)
 	a := markdownAppearanceFor(false, pal)
 	a.curated = true
@@ -36,7 +39,7 @@ func (p *publicationPanel) articleStyle(s *model, available float32) articleStyl
 	if p.options.Channel() {
 		st.width = float32(p.options.Width)
 		st.channel(p.options)
-	} else if t := p.request.html.Theme; t != nil {
+	} else if t := p.request.HTML.Theme; t != nil {
 		a := &st.appearance
 		a.palette.ink, a.palette.background, a.palette.muted = hexRGB(t.Text), hexRGB(t.Paper), hexRGB(t.Muted)
 		a.link, a.codeFill, a.inlineCodeBackground = hexRGB(t.Accent), hexRGB(t.Code), hexRGB(t.Code)
@@ -54,19 +57,19 @@ func (p *publicationPanel) articleStyle(s *model, available float32) articleStyl
 		}
 	}
 	if p.options.Target == publication.HTML {
-		st.family = resolveBodyFontFamily(p.options.BodyFont, s.aux.fontFamilies)
-		if f := p.request.html.BodyFontFamily; f != "" && p.options.BodyFont == p.request.prefs.BodyFont && s.fontAvailable(f) {
+		st.family = session.ResolveBodyFontFamily(p.options.BodyFont, s.aux.fontFamilies)
+		if f := p.request.HTML.BodyFontFamily; f != "" && p.options.BodyFont == p.request.Prefs.BodyFont && session.FontAvailable(s.aux.fontFamilies, f) {
 			st.family = f
 		}
-		st.applyCSS(p.result.htmlCSS)
+		st.applyCSS(p.result.HTMLCSS)
 	}
-	if word := p.result.word; p.options.Target == publication.DOCX && word.PageWidth > 0 {
+	if word := p.result.Word; p.options.Target == publication.DOCX && word.PageWidth > 0 {
 		st.width = float32(word.PageWidth) / 15
 		st.size = float32(word.BodySize) * 2 / 3
 		st.leading = float32(word.LineSpacing) / 240
 		st.left, st.right = float32(word.Left)/15, float32(word.Right)/15
 		st.top, st.bottom = float32(word.Top)/15, float32(word.Bottom)/15
-		if word.Font != "" && s.fontAvailable(word.Font) {
+		if word.Font != "" && session.FontAvailable(s.aux.fontFamilies, word.Font) {
 			st.family = word.Font
 		}
 		st.appearance.palette.ink = parseHexUIColor(word.Ink, st.appearance.palette.ink)
@@ -91,7 +94,7 @@ func (p *publicationPanel) articleStyle(s *model, available float32) articleStyl
 	return st
 }
 
-func (st *articleStyle) channel(opts publicationSettings) {
+func (st *articleStyle) channel(opts publication.Settings) {
 	a := &st.appearance
 	a.palette.ink, a.link = hexRGB(0x1f2329), hexRGB(0x0969da)
 	a.codeFill, a.tableHeader = hexRGB(0xf6f8fa), hexRGB(0xf6f8fa)
@@ -161,7 +164,7 @@ func (st articleStyle) textStyle(s *model) components.MarkdownStyle {
 	style := s.markdownStyle(st.size, float32(math.Round(float64(st.size*st.leading))))
 	family := st.family
 	if family == "serif" || family == "" {
-		family = resolveBodyFontFamily(family, s.aux.fontFamilies)
+		family = session.ResolveBodyFontFamily(family, s.aux.fontFamilies)
 	}
 	if family != "" {
 		style.Face = gfx.FontFamily(family)

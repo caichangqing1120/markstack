@@ -284,7 +284,7 @@ func currentWindowDocumentIdentity(state *model) WindowDocumentIdentity {
 	if document := state.session.Current(); document != nil {
 		identity.Path = document.Path
 		identity.Edited = document.Dirty() || state.hasCardDraft() || state.documentComposing(document)
-		identity.Title = state.navigationDocumentTitle(document.Title)
+		identity.Title = state.preferences.NavigationDocumentTitle(document.Title)
 		if identity.Edited {
 			identity.Title = "*" + identity.Title
 		}

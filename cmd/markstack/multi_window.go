@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/vivaui/viva/gfx"
+
 	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/session"
@@ -293,8 +294,8 @@ func newDetachedWindowModel(state *model) *model {
 	child.chrome.nativeApp = state.chrome.nativeApp
 	child.chrome.nativeMenuActive = state.chrome.nativeMenuActive
 	child.mode = renderedMode
-	child.sidebar = false
-	child.outline = false
+	child.panes.Sidebar = false
+	child.panes.Outline = false
 	linkDetachedWindowGroup(state, child)
 	return child
 }

@@ -9,8 +9,10 @@ import (
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 )
 
 var (
@@ -195,7 +197,7 @@ func (state *model) focusMarkdownSource(start, end int, activate bool) bool {
 	if index >= 0 && owner >= 0 {
 		block := locator.Blocks[owner]
 		a, b := locator.SourceToVisible(owner, start), locator.SourceToVisible(owner, end)
-		value := renderedPlain(&state.parsed, index)
+		value := markdownview.Plain(&state.parsed, index)
 		projected := a >= 0 && b >= a && b <= len(value) && value == block.Visible
 		// Source markers, link destinations and entity spellings need a source
 		// reveal even when there is a nearby visible caret.

@@ -7,6 +7,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/icons"
@@ -61,19 +62,19 @@ func (state *model) toggleZen() {
 		return
 	}
 	if state.zen.active {
-		state.sidebar, state.outline = state.zen.sidebar, state.zen.outline
+		state.panes.Sidebar, state.panes.Outline = state.zen.sidebar, state.zen.outline
 		state.zen = zenView{}
-		if state.outline && state.aiChat.selected {
+		if state.panes.Outline && state.aiChat.selected {
 			state.focusRequest = aiChatInputID
 		}
 		state.syncBacklinks()
 		return
 	}
-	if state.outline && state.aiChat.selected {
+	if state.panes.Outline && state.aiChat.selected {
 		state.aiCtrl().restoreAIChatFocus()
 	}
-	state.zen = zenView{active: true, sidebar: state.sidebar, outline: state.outline}
-	state.sidebar, state.outline = false, false
+	state.zen = zenView{active: true, sidebar: state.panes.Sidebar, outline: state.panes.Outline}
+	state.panes.Sidebar, state.panes.Outline = false, false
 	state.syncBacklinks()
 }
 
@@ -214,7 +215,7 @@ func (state *model) cachedToolbarFormatState() (int, activeFormatState) {
 					caretByte = (sel.Anchor + sel.Head) / 2
 				}
 			} else if virtual := state.rich.virtualState(); virtual != nil {
-				caretByte = virtual.start
+				caretByte = virtual.Start
 			} else if block.Start >= 0 && block.Start <= len(source) {
 				caretByte = block.Start
 			}
@@ -228,16 +229,16 @@ func (state *model) cachedToolbarFormatState() (int, activeFormatState) {
 			}
 		}
 	} else {
-		state.stats.updateSummary(source)
+		state.stats.Update(source)
 		probeRune := current.Editor.Caret()
 		if edSel.Start != edSel.End {
 			probeRune = (edSel.Start + edSel.End) / 2
 		}
-		caretByte = state.stats.byteAt(probeRune)
-		start, end := formatLineStart(source, caretByte), formatLineEnd(source, caretByte)
+		caretByte = state.stats.ByteAt(probeRune)
+		start, end := markdownedit.FormatLineStart(source, caretByte), markdownedit.FormatLineEnd(source, caretByte)
 		if start <= end && end <= len(source) {
-			_, prefix, _ := splitFormatPrefix(source[start:end])
-			heading = formatHeadingLevel(prefix)
+			_, prefix, _ := markdownedit.SplitFormatPrefix(source[start:end])
+			heading = markdownedit.FormatHeadingLevel(prefix)
 			if heading == 0 && prefix != "" {
 				switch {
 				case strings.HasPrefix(prefix, ">"):
@@ -286,11 +287,6 @@ func (state *model) cachedToolbarFormatState() (int, activeFormatState) {
 		active:       out,
 	}
 	return heading, out
-}
-
-func (state *model) detectActiveFormats() activeFormatState {
-	_, active := state.cachedToolbarFormatState()
-	return active
 }
 
 func (state *model) paintFormattingToolbar(canvas *gfx.Canvas, palette colors, bounds ui.Rect) {
@@ -451,9 +447,9 @@ func (state *model) paintFormattingToolbar(canvas *gfx.Canvas, palette colors, b
 func (state *model) paintFormatTool(canvas *gfx.Canvas, palette colors, tool formatTool, bounds ui.Rect, active bool) {
 	label := state.local(tool.zh, tool.en)
 	if tool.id == formatAIID {
-		label = state.keybindingHint(label, keybindings.AIQuickPrompt)
+		label = state.preferences.Shortcuts.Hint(label, keybindings.AIQuickPrompt)
 	} else if action := formatCommandAction(tool.command); action != 0 && tool.command != cmdParagraph {
-		label = state.keybindingHint(label, action)
+		label = state.preferences.Shortcuts.Hint(label, action)
 	} else if tool.key != "" {
 		label += " · " + shortcutLabel(tool.key)
 	}

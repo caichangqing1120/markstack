@@ -152,3 +152,76 @@ func (view *richHTMLView) moveKey(event gfx.KeyEvent) bool {
 	view.input.MoveTo(utf8.RuneCountInString(value[:target]), event.Modifiers&gfx.ModifierShift != 0)
 	return true
 }
+
+func paintRichHTMLRun(canvas *gfx.Canvas, value string, style gfx.TextStyle, left, right float32, x, y *float32, lineHeight float32, underline, strike bool, visit func(start, end int, bounds ui.Rect)) {
+	position := 0
+	for len(value) > 0 {
+		available := max(8, right-*x-4)
+		row, next := canvas.WrapRow(value, 0, style.Size, style.Weight, available)
+		segment := value[row.Start:row.End]
+		measured := htmlTextAdvance(canvas, segment, style)
+		if measured > right-*x && *x > left {
+			*x, *y = left, *y+lineHeight
+			continue
+		}
+		if segment != "" {
+			bounds := ui.Rect{X: *x, Y: *y, Width: min(measured+2, right-*x), Height: lineHeight}
+			if visit != nil {
+				visit(position+row.Start, position+row.End, bounds)
+			}
+			canvas.Label(segment, bounds, style)
+			if underline || strike {
+				lineY := *y + lineHeight - 5
+				if strike {
+					lineY = *y + lineHeight/2
+				}
+				canvas.Fill(ui.Rect{X: *x, Y: lineY, Width: min(measured, right-*x), Height: 1}, style.Color)
+			}
+			*x += measured
+		}
+		if next < 0 {
+			break
+		}
+		position += next
+		value = value[next:]
+		*x, *y = left, *y+lineHeight
+	}
+}
+
+func paintRichHTMLText(canvas *gfx.Canvas, value string, style gfx.TextStyle, left, top, width, lineHeight float32) float32 {
+	x, y := left, top
+	paintRichHTMLRun(canvas, value, style, left, left+width, &x, &y, lineHeight, false, false, nil)
+	return max(lineHeight, y-top+lineHeight)
+}
+
+func (state *model) paintRichHTMLTable(canvas *gfx.Canvas, palette colors, first, end, leafBase int, left, top, width float32) float32 {
+	columns := 1
+	for _, cell := range state.html.parsed.Blocks[first:end] {
+		columns = max(columns, cell.Column+1)
+	}
+	cellWidth := width / float32(columns)
+	y := top
+	for rowStart := first; rowStart < end; {
+		rowEnd := rowStart + 1
+		for rowEnd < end && state.html.parsed.Blocks[rowEnd].Row == state.html.parsed.Blocks[rowStart].Row {
+			rowEnd++
+		}
+		rowHeight := float32(34)
+		for index := rowStart; index < rowEnd; index++ {
+			cell := &state.html.parsed.Blocks[index]
+			state.html.blockY[index] = y - (state.html.rect.Y - state.html.scroll)
+			x := left + float32(cell.Column)*cellWidth
+			contentHeight := state.paintRichHTMLBlock(canvas, palette, cell, index, leafBase, x+9, y+4, cellWidth-18)
+			rowHeight = max(rowHeight, contentHeight+8)
+			leafBase += len(cell.Leaves)
+		}
+		canvas.Fill(ui.Rect{X: left, Y: y, Width: width, Height: 1}, palette.border)
+		for column := 0; column <= columns; column++ {
+			canvas.Fill(ui.Rect{X: left + float32(column)*cellWidth, Y: y, Width: 1, Height: rowHeight}, palette.border)
+		}
+		y += rowHeight
+		rowStart = rowEnd
+	}
+	canvas.Fill(ui.Rect{X: left, Y: y - 1, Width: width, Height: 1}, palette.border)
+	return y - top
+}

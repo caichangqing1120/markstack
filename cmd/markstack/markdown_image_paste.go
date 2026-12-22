@@ -10,10 +10,12 @@ import (
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/text"
+
 	"markstack/cmd/markstack/editoradapter"
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editorcore"
 	"markstack/internal/imagehost"
+	"markstack/internal/markdownmedia"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -47,12 +49,15 @@ func (state *model) onMarkdownSourceTextEvent(event vivaapp.TextEvent) (vivaapp.
 	if current == nil {
 		return vivaapp.TextState{}, nil
 	}
+	if current.Composing() && textSelectionEvent(event) {
+		return vivaapp.TextStateOf(editoradapter.Native(current.Editor)), nil
+	}
 	current.Editor.EnableTentativeComposition()
 	before := current.Editor.CommittedString()
 	historyTraversal := event.Kind == vivaapp.TextCommandEvent && (event.Command == vivaapp.TextUndo || event.Command == vivaapp.TextRedo)
 	defer func() {
 		if err := current.SyncEncoding(); err != nil {
-			state.noteEncodingSaveFailure(current, err)
+			state.chrome.noteEncodingSaveFailure(current, err)
 			state.message = err.Error()
 		}
 		if !historyTraversal && current.Editor.CommittedString() != before {
@@ -93,7 +98,7 @@ func (state *model) onMarkdownSourceTextEvent(event vivaapp.TextEvent) (vivaapp.
 				lineStart--
 			}
 			if !editorcore.SmartPunctBlockedInSource(before, lineStart, caretByte) {
-				res := editorcore.TransformSmartPunct(before[lineStart:caretByte], event.Text, state.chineseUI())
+				res := editorcore.TransformSmartPunct(before[lineStart:caretByte], event.Text, state.effectiveLocale().Chinese())
 				if res.Matched {
 					delRunes := utf8.RuneCountInString(before[caretByte-res.DeleteBeforeBytes : caretByte])
 					if delRunes > 0 {
@@ -171,13 +176,13 @@ func (state *model) insertDroppedMarkdownImages(paths []string, x, y float32) er
 		start, end = state.droppedRenderedImageOffset(source, y)
 	}
 	_ = x
-	if err := state.verifyMarkdownImagePaste(current, start, end); err != nil {
+	if err := state.session.VerifyMarkdownImagePaste(state.effectiveLocale(), current, start, end); err != nil {
 		return err
 	}
 
 	prefix, suffix := "", ""
 	if !renderedInline {
-		prefix, suffix = droppedImageBlockPadding(source, start, end, newline)
+		prefix, suffix = markdownmedia.DropPadding(source, start, end, newline)
 	}
 	return startImageImport(state, current, start, end, decoded, prefix, suffix, renderedInline)
 }
@@ -201,36 +206,11 @@ func (state *model) droppedRenderedImageOffset(source string, y float32) (int, i
 	return len(source), len(source)
 }
 
-func droppedImageBlockPadding(source string, start, end int, newline string) (string, string) {
-	prefix, suffix := "", ""
-	if start > 0 {
-		before := source[:start]
-		switch {
-		case strings.HasSuffix(before, "\n\n"), strings.HasSuffix(before, "\r\n\r\n"):
-		case strings.HasSuffix(before, "\n"), strings.HasSuffix(before, "\r"):
-			prefix = newline
-		default:
-			prefix = newline + newline
-		}
-	}
-	if end < len(source) {
-		after := source[end:]
-		switch {
-		case strings.HasPrefix(after, "\r\n\r\n"), strings.HasPrefix(after, "\n\n"):
-		case strings.HasPrefix(after, "\r\n"), strings.HasPrefix(after, "\n"):
-			suffix = newline
-		default:
-			suffix = newline + newline
-		}
-	}
-	return prefix, suffix
-}
-
 func (state *model) pasteMarkdownClipboardImage(document *session.Document, start, end int, rendered ...bool) error {
 	if state.imageHost.paste != nil || state.imageHost.batch != nil {
 		return errors.New(state.local("请先处理上一次粘贴的图片", "Resolve the previous image paste first"))
 	}
-	if err := state.verifyMarkdownImagePaste(document, start, end); err != nil {
+	if err := state.session.VerifyMarkdownImagePaste(state.effectiveLocale(), document, start, end); err != nil {
 		return err
 	}
 	image, err := vivaapp.ClipboardImagePNG()
@@ -241,53 +221,13 @@ func (state *model) pasteMarkdownClipboardImage(document *session.Document, star
 		return err
 	}
 	if cfg := state.imageHost.cfg; cfg.Mode == imagehost.ModeHTTP || cfg.Mode == imagehost.ModeS3 {
-		state.startImagePaste(cfg, document, start, end, image, rendered...)
+		_ = state.startImagePasteWithName(cfg, document, start, end, "image.png", image, state.local("正在上传剪贴板图片…", "Uploading clipboard image…"), "", "", rendered...)
 		return nil
 	}
 	if !defaultLocalImageConfig(state.imageHost.cfg.Local) {
 		return pasteConfiguredMarkdownImage(state, document, start, end, image, ".png", len(rendered) > 0 && rendered[0], state.imageHost.cfg.Local)
 	}
-	return pasteLocalMarkdownImage(document, start, end, image, rendered...)
-}
-
-func (state *model) verifyMarkdownImagePaste(document *session.Document, start, end int) error {
-	if document == nil || document != state.session.Current() || document.Kind != workspace.MarkdownKind {
-		return errors.New(state.local("当前文档不是 Markdown", "The current document is not Markdown"))
-	}
-	if document.Path == "" {
-		return errors.New(state.local("请先保存 Markdown 文件，再粘贴图片", "Save the Markdown file before pasting an image"))
-	}
-	source := document.Text()
-	if start < 0 || end < start || end > len(source) || !utf8.ValidString(source[:start]) || !utf8.ValidString(source[:end]) {
-		return errors.New(state.local("图片插入位置无效", "Invalid image insertion position"))
-	}
-	if _, composing := document.Editor.Composition(); composing {
-		return errors.New(state.local("请先完成输入法组合，再粘贴图片", "Finish IME composition before pasting an image"))
-	}
-	return document.VerifyDisk()
-}
-
-func pasteLocalMarkdownImage(document *session.Document, start, end int, image []byte, rendered ...bool) error {
-	source := document.Text()
-	markup := "![图片](" + workspace.PNGAssetPath(image) + ")"
-	candidate := markdownImageCommand(document, start, end, markup, len(rendered) > 0 && rendered[0])
-	if candidate.Err != nil {
-		return candidate.Err
-	}
-	if !document.FitsSavedSize(len(source) - (end - start) + len(markup)) {
-		return fmt.Errorf("插入图片后文档超过 %d MiB", workspace.MaxDocumentSize>>20)
-	}
-	if err := writeClipboardPNGAsset(document, image); err != nil {
-		return err
-	}
-	if err := document.VerifyDisk(); err != nil {
-		return err
-	}
-	return applyMarkdownImageCommand(document, start, end, candidate)
-}
-
-func (state *model) startImagePaste(cfg imagehost.Config, document *session.Document, start, end int, image []byte, rendered ...bool) {
-	_ = state.startImagePasteWithName(cfg, document, start, end, "image.png", image, state.local("正在上传剪贴板图片…", "Uploading clipboard image…"), "", "", rendered...)
+	return document.PasteLocalImage(start, end, image, ".png", len(rendered) > 0 && rendered[0])
 }
 
 func (state *model) startImagePasteWithName(cfg imagehost.Config, document *session.Document, start, end int, filename string, image []byte, feedback, prefix, suffix string, rendered ...bool) error {
@@ -298,7 +238,7 @@ func (state *model) startImagePasteWithName(cfg imagehost.Config, document *sess
 	if ext == "" {
 		ext = ".png"
 	}
-	contentType := imageMimeForExt(ext)
+	contentType := markdownmedia.ImageMimeForExt(ext)
 	bitmap := bytes.Clone(image)
 	pending := &pendingImagePaste{
 		localCfg: cfg.Local, autoLocalFallback: cfg.AutoLocalFallback,
@@ -332,7 +272,7 @@ func (state *model) drainImagePaste() {
 		result.err = imagehost.ValidateURL(result.data)
 	}
 	if result.err != nil {
-		pending.feedback = state.imageHostErrorText(result.err)
+		pending.feedback = imagehost.ErrorText(state.local, result.err)
 		if pending.autoLocalFallback && pending.originalPosition(state.session.Current()) && state.mode != readMode && state.pendingCompositionFocus().IsZero() {
 			state.applyImagePaste()
 		}
@@ -364,7 +304,7 @@ func (state *model) applyImagePaste() {
 		start = byteOffsetOfRune(document.Text(), document.Editor.Caret())
 		end = start
 	}
-	if err := state.verifyMarkdownImagePaste(document, start, end); err != nil {
+	if err := state.session.VerifyMarkdownImagePaste(state.effectiveLocale(), document, start, end); err != nil {
 		pending.feedback = err.Error()
 		return
 	}
@@ -379,8 +319,8 @@ func (state *model) applyImagePaste() {
 			pending.feedback = fmt.Sprintf(state.local("插入图片后文档超过 %d MiB", "Inserting the image would exceed the %d MiB document limit"), workspace.MaxDocumentSize>>20)
 			return
 		}
-		candidate := markdownImageCommand(document, start, end, markup, pending.rendered && pending.originalPosition(document))
-		err := applyMarkdownImageCommand(document, start, end, candidate)
+		candidate := document.ImageCommand(start, end, markup, pending.rendered && pending.originalPosition(document))
+		err := document.ApplyImageCommand(candidate)
 		if err != nil {
 			pending.feedback = state.local("无法在此处插入图片", "Couldn't insert the image here")
 			return

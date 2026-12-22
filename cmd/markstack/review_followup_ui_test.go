@@ -11,6 +11,8 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
+	"markstack/internal/desktopintegration"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownmedia"
 	"markstack/internal/portablemode"
@@ -67,13 +69,13 @@ func TestCLIFileURILocalHostsAndSeparators(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, host := range []string{"LOCALHOST", strings.ToUpper(hostname)} {
-		paths, _ := windowCLIArgs([]string{"FILE://" + host + "/tmp/a%20b.md"})
+		paths, _ := desktopintegration.WindowCLIArgs([]string{"FILE://" + host + "/tmp/a%20b.md"})
 		if paths[0] != filepath.FromSlash("/tmp/a b.md") {
 			t.Errorf("local URI not decoded: %q", paths)
 		}
 	}
 	for _, uri := range []string{"file:///tmp/a%2Fb.md", "file:///tmp/a%5Cb.md", "file://elsewhere.invalid/a.md"} {
-		paths, _ := windowCLIArgs([]string{uri})
+		paths, _ := desktopintegration.WindowCLIArgs([]string{uri})
 		if paths[0] != uri {
 			t.Errorf("ambiguous/nonlocal URI decoded: %q", paths)
 		}

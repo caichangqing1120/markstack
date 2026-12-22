@@ -6,8 +6,10 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+
 	"markstack/cmd/markstack/editoradapter"
 	"markstack/cmd/markstack/vivaapp"
+	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
@@ -106,7 +108,7 @@ func pastePlainText(state *model, value string) (result gfx.EventResult) {
 		if selection.source != current.Text() || selection.documentID != current.ID || !selection.editable && !deletable {
 			return result
 		}
-		return applyMarkdownCommandWithSelection(state, sel, command.InsertText([]byte(current.Text()), sel, literalMarkdown(value), current.Newline()), false)
+		return applyMarkdownCommandWithSelection(state, sel, command.InsertText([]byte(current.Text()), sel, markdownedit.LiteralMarkdown(value), current.Newline()), false)
 	}
 	if state.table.active {
 		_, err := state.onTableCellTextEvent(vivaapp.TextEvent{Kind: vivaapp.TextPaste, Text: value})
@@ -122,7 +124,7 @@ func pastePlainText(state *model, value string) (result gfx.EventResult) {
 		if err != nil {
 			state.message = err.Error()
 		}
-		state.syncCodeBlock(current)
+		state.syncCodeBlockEdit(current, nil)
 		result.Focus = codeInputID
 		return result
 	}
@@ -130,7 +132,7 @@ func pastePlainText(state *model, value string) (result gfx.EventResult) {
 		if sel, ok := state.markdownCommandSelection(vivaapp.TextEvent{}); ok {
 			inserted := value
 			if state.rich.revealState.active == nil {
-				inserted = literalMarkdown(value)
+				inserted = markdownedit.LiteralMarkdown(value)
 			}
 			return applyMarkdownCommandWithSelection(state, sel, command.InsertText([]byte(current.Text()), sel, inserted, current.Newline()), false)
 		}

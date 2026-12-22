@@ -175,6 +175,11 @@ func Check(ctx context.Context, src []byte, opts Options) ([]Issue, error) {
 		}
 		switch in.Kind {
 		case "link":
+			// Goldmark can resolve a footnote as a shortcut reference link.
+			// Leave it in the prose for the footnote checker below.
+			if markdownsyntax.IsFootnoteReference(src[in.Span.Start:in.Span.End]) {
+				continue
+			}
 			u, err := url.Parse(in.Destination)
 			if err != nil || in.Destination == "" || (u.IsAbs() && !allowedScheme(u.Scheme)) || (!u.IsAbs() && u.Host == "" && c.Link != nil && !c.Link(in.Destination)) {
 				c.add("link", Warning, in.Span.Start, in.Span.End, "链接目标不可用", "Link target unavailable")

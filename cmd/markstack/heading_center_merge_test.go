@@ -7,6 +7,7 @@ import (
 
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownsyntax"
+	"markstack/internal/markdownview"
 )
 
 func TestCenterMergeRevealNeverExpandsAlignment(t *testing.T) {
@@ -17,12 +18,12 @@ func TestCenterMergeRevealNeverExpandsAlignment(t *testing.T) {
 		if !utf8.ValidString(source[:at]) {
 			continue
 		}
-		p := buildInlineReveal(source, block, inlines, at, true)
-		if p == nil || strings.Contains(p.value, "markstack:") || strings.Contains(p.value, "<!--") {
+		p := markdownedit.BuildInlineReveal(source, block, inlines, at, true)
+		if p == nil || strings.Contains(p.Value, "markstack:") || strings.Contains(p.Value, "<!--") {
 			t.Fatalf("revealed hidden alignment at %d: %+v", at, p)
 		}
-		for _, piece := range p.pieces {
-			if piece.source.End > block.End {
+		for _, piece := range p.Pieces {
+			if piece.Source.End > block.End {
 				t.Fatalf("alignment included in editable piece: %+v", piece)
 			}
 		}
@@ -39,7 +40,7 @@ func TestCenterMergeCrossBlockSelectionUndoRedo(t *testing.T) {
 	state.selectRendered(1)
 	state.selection.lastOffset = 1
 	blocks := markdownedit.Parse([]byte(source))
-	state.selection.refresh(&state.parsed, blocks, renderedMapping(&state.parsed, blocks))
+	state.selection.refresh(&state.parsed, blocks, markdownview.Mapping(&state.parsed, blocks))
 	state.applyRenderedSelectionCommand("", false)
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)

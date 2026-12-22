@@ -31,9 +31,9 @@ func TestShortcutLabelsFollowOverridesAcrossSurfaces(t *testing.T) {
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
-	fileLabel := state.keybindingLabel(keybindings.FileSave)
-	boldLabel := state.keybindingLabel(keybindings.FormatBold)
-	fontLabel := state.keybindingLabel(keybindings.FontIncrease)
+	fileLabel := state.preferences.Shortcuts.Label(keybindings.FileSave)
+	boldLabel := state.preferences.Shortcuts.Label(keybindings.FormatBold)
+	fontLabel := state.preferences.Shortcuts.Label(keybindings.FontIncrease)
 	if fileLabel == "" || boldLabel == "" || fontLabel == "" {
 		t.Fatal("custom labels missing")
 	}
@@ -48,7 +48,7 @@ func TestShortcutLabelsFollowOverridesAcrossSurfaces(t *testing.T) {
 	commands := state.paletteCtrl().commands()
 	for _, sample := range []struct {
 		name, want string
-	}{{"Save", fileLabel}, {"Toggle Focus Mode", state.keybindingLabel(keybindings.WritingFocus)}, {"View: Source", state.keybindingLabel(keybindings.ViewSource)}} {
+	}{{"Save", fileLabel}, {"Toggle Focus Mode", state.preferences.Shortcuts.Label(keybindings.WritingFocus)}, {"View: Source", state.preferences.Shortcuts.Label(keybindings.ViewSource)}} {
 		found := false
 		for _, entry := range commands {
 			if entry.en == sample.name {
@@ -65,7 +65,7 @@ func TestShortcutLabelsFollowOverridesAcrossSurfaces(t *testing.T) {
 	if got := state.menuCtrl().inlineFormatMenuItems()[0].option.Shortcut; got != boldLabel {
 		t.Errorf("format menu bold = %q, want %q", got, boldLabel)
 	}
-	if got := state.menuCtrl().viewMenuOptions()[2].option.Shortcut; got != state.keybindingLabel(keybindings.ViewSource) {
+	if got := state.menuCtrl().viewMenuOptions()[2].option.Shortcut; got != state.preferences.Shortcuts.Label(keybindings.ViewSource) {
 		t.Errorf("view menu source = %q", got)
 	}
 	focusShortcut := ""
@@ -75,8 +75,8 @@ func TestShortcutLabelsFollowOverridesAcrossSurfaces(t *testing.T) {
 			break
 		}
 	}
-	if focusShortcut != state.keybindingLabel(keybindings.WritingFocus) {
-		t.Errorf("view menu focus = %q, want %q", focusShortcut, state.keybindingLabel(keybindings.WritingFocus))
+	if focusShortcut != state.preferences.Shortcuts.Label(keybindings.WritingFocus) {
+		t.Errorf("view menu focus = %q, want %q", focusShortcut, state.preferences.Shortcuts.Label(keybindings.WritingFocus))
 	}
 	clickID(t, driver, fileMenuID)
 	if !hasText(driver, fileLabel) {
@@ -93,7 +93,7 @@ func TestDisabledShortcutsDisappearWithoutHidingActions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := state.keybindingLabel(action); got != "" {
+		if got := state.preferences.Shortcuts.Label(action); got != "" {
 			t.Fatalf("disabled action %s retains label %q", action.ID(), got)
 		}
 	}
@@ -155,7 +155,7 @@ func TestSelectionClearHintFollowsBindingAndNativeHistoryStaysFixed(t *testing.T
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
-	if got, want := m12Hit(t, driver, selectionFormatButtons.At(7)).Hint, state.keybindingLabel(keybindings.FormatClear); !strings.Contains(got, want) {
+	if got, want := m12Hit(t, driver, selectionFormatButtons.At(7)).Hint, state.preferences.Shortcuts.Label(keybindings.FormatClear); !strings.Contains(got, want) {
 		t.Fatalf("clear selection tooltip %q lacks %q", got, want)
 	}
 	if got := m12Hit(t, driver, formatUndoID).Hint; !strings.Contains(got, shortcutLabel("Z")) {

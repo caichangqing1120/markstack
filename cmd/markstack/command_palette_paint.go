@@ -6,6 +6,8 @@ import (
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
+	"markstack/internal/chromestate"
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 )
@@ -227,7 +229,7 @@ func (p paletteController) paint(canvas *gfx.Canvas, theme ui.Theme, palette col
 		}
 		label := local(entry.zh, entry.en)
 		if entry.category == paletteCatFile {
-			label = state.navigationDocumentTitle(label)
+			label = state.preferences.NavigationDocumentTitle(label)
 		}
 		availW := max(24, rightX-curX)
 		titleFont := palette.textSize(13)
@@ -253,10 +255,10 @@ func (p paletteController) paint(canvas *gfx.Canvas, theme ui.Theme, palette col
 		})
 
 		detail := entry.detail
-		if query := []rune(panel.lastQuery); len(query) > 0 && paletteScore(query, label) == 0 && paletteScore(query, detail) == 0 {
-			if paletteScore(query, entry.en) > 0 {
+		if query := []rune(panel.lastQuery); len(query) > 0 && chromestate.PaletteScore(query, label) == 0 && chromestate.PaletteScore(query, detail) == 0 {
+			if chromestate.PaletteScore(query, entry.en) > 0 {
 				detail = entry.en
-			} else if paletteScore(query, entry.zh) > 0 {
+			} else if chromestate.PaletteScore(query, entry.zh) > 0 {
 				detail = entry.zh
 			}
 		}

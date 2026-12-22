@@ -10,6 +10,7 @@ import (
 	"github.com/vivaui/viva/text"
 
 	"markstack/internal/markdownedit"
+	mdcommand "markstack/internal/markdownedit/command"
 )
 
 func TestM2AutoTriggerDriver(test *testing.T) {
@@ -75,7 +76,7 @@ func TestM2InlineDriver(test *testing.T) {
 					test.Fatal(err)
 				}
 			}
-			if !state.rich.active || state.rich.input.String() != entry.visible || state.rich.input.Caret() != len([]rune(entry.visible)) || state.session.Current().Text() != entry.typed || !state.activeMixedSpan() {
+			if !state.rich.active || state.rich.input.String() != entry.visible || state.rich.input.Caret() != len([]rune(entry.visible)) || state.session.Current().Text() != entry.typed || !state.rich.activeMixedSpan(&state.parsed, &state.preview) {
 				test.Fatalf("misprojected inline input: source=%q mode=%v block=%+v", state.session.Current().Text(), state.mode, state.rich.block)
 			}
 			m1Shortcut(test, driver, primaryModifier(), 'z')
@@ -132,7 +133,7 @@ func TestM2SlashDriver(test *testing.T) {
 			if err := driver.Type("/"); err != nil {
 				test.Fatal(err)
 			}
-			if len(state.slashMatches()) != len(slashCommands) {
+			if len(state.slashMatches()) != mdcommand.SlashCount {
 				test.Fatal("slash menu failed to open")
 			}
 			if err := driver.Type(entry.query); err != nil {

@@ -11,7 +11,9 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
+
 	"markstack/internal/diagramrender"
+	mdcommand "markstack/internal/markdownedit/command"
 	"markstack/internal/mathrender"
 	"markstack/internal/vectorrender"
 )
@@ -280,7 +282,7 @@ func TestTechnicalSlashPresetsReachAllThirteenNativeCharts(t *testing.T) {
 			}
 			selected := -1
 			for i, command := range state.slashMatches() {
-				if command >= 0 && slashCommands[command].id == "mermaid-"+id {
+				if command >= 0 && mdcommand.SlashAt(command).ID == "mermaid-"+id {
 					selected = i
 					break
 				}

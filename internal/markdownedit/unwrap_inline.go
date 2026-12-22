@@ -23,52 +23,55 @@ const (
 type InlineUnwrapResult struct {
 	Span    InlineSpan
 	Patches []SourcePatch
+	// The validated post-edit projection and byte offsets are in document space.
+	Next                    []byte
+	Block                   Block
+	BeforeCaret, AfterCaret int
+	ClosingMarker           bool
+}
+
+// MayUnwrapInline rejects keystrokes that cannot meet any supported
+// delimiter, before building a locator or validating the whole document.
+func (block Block) MayUnwrapInline(source string, caretByte int, boundary InlineUnwrapBoundary) bool {
+	if !block.Editable || block.IsCard() || block.Start < 0 || block.Start >= block.End || block.End > len(source) || caretByte < 0 || caretByte > len(block.Visible) {
+		return false
+	}
+	if boundary == UnwrapOpenInnerLineStartBackspace && !unwrapLineStart(block.Visible, caretByte) {
+		return false
+	}
+	return strings.ContainsAny(source[block.Start:block.End], "*_`~=")
+}
+
+func unwrapLineStart(visible string, caretByte int) bool {
+	return caretByte == 0 || visible[caretByte-1] == '\n'
 }
 
 // PlanInlineUnwrap resolves the innermost supported symmetric inline span hit
 // by boundary and returns the two marker deletion patches. It refuses edits
 // that would change block structure, visible text, or adjacent delimiter runs.
 func PlanInlineUnwrap(source string, block Block, inlines []InlineSpan, locator *Locator, blockIndex int, boundary InlineUnwrapBoundary, inlineExit, caretByte int) (InlineUnwrapResult, bool) {
-	if !utf8.ValidString(source) || !block.Editable || block.IsCard() || block.Start < 0 || block.End > len(source) || block.Start > block.End {
+	if !block.MayUnwrapInline(source, caretByte, boundary) {
 		return InlineUnwrapResult{}, false
 	}
-	if locator == nil || blockIndex < 0 || blockIndex >= len(locator.Blocks) {
-		return InlineUnwrapResult{}, false
-	}
-	oldBlock := locator.Blocks[blockIndex]
-	if oldBlock.Start != block.Start || oldBlock.End != block.End || oldBlock.Kind != block.Kind || oldBlock.Visible != block.Visible {
-		return InlineUnwrapResult{}, false
-	}
-	if caretByte < 0 || caretByte > len(block.Visible) {
-		return InlineUnwrapResult{}, false
-	}
-	best := InlineSpan{}
-	bestLen := 0
-	bestChar := byte(0)
-	found := false
-	for _, in := range inlines {
-		if in.Span.Start < block.Start || in.Span.End > block.End {
-			continue
-		}
-		markerChar, ok := supportedUnwrapSpan(source, block, in)
-		if !ok {
-			continue
-		}
-		if !unwrapBoundaryMatches(in, block, locator, blockIndex, boundary, inlineExit, caretByte) {
-			continue
-		}
-		length := in.Span.End - in.Span.Start
-		if !found || length < bestLen {
-			best, bestLen, bestChar, found = in, length, markerChar, true
-		}
-	}
+	best, bestChar, found := unwrapTarget(source, block, inlines, locator, blockIndex, boundary, inlineExit, caretByte)
 	if !found {
 		return InlineUnwrapResult{}, false
 	}
-	openLen, closeLen := best.MarkerOpen.End-best.MarkerOpen.Start, best.MarkerClose.End-best.MarkerClose.Start
-	if openLen <= 0 || closeLen <= 0 || best.Content.End <= best.Content.Start {
+	// Marker discovery can use a shifted fragment, but structural validation
+	// compares whole documents. Recheck the same boundary against the full
+	// grammar before deleting anything, including reference-dependent spans.
+	if locator.origin != 0 || len(locator.source) != len(source) {
+		locator, inlines = LocateInlines(source)
+		blockIndex = locator.BlockAt(block.Start)
+		target, _, ok := unwrapTarget(source, block, inlines, locator, blockIndex, boundary, inlineExit, caretByte)
+		if !ok || target != best {
+			return InlineUnwrapResult{}, false
+		}
+	}
+	if string(locator.source) != source || !utf8.ValidString(source) {
 		return InlineUnwrapResult{}, false
 	}
+	openLen, closeLen := best.MarkerOpen.End-best.MarkerOpen.Start, best.MarkerClose.End-best.MarkerClose.Start
 	// Adjacent same-character delimiters outside the span would merge or
 	// re-associate after deletion (for example *left***beta***right*).
 	if best.MarkerOpen.Start > 0 && source[best.MarkerOpen.Start-1] == bestChar {
@@ -81,11 +84,61 @@ func PlanInlineUnwrap(source string, block Block, inlines []InlineSpan, locator 
 	next = append(next, source[:best.MarkerOpen.Start]...)
 	next = append(next, source[best.MarkerOpen.End:best.MarkerClose.Start]...)
 	next = append(next, source[best.MarkerClose.End:]...)
-	if !unwrapPreservesStructure(source, next, block, oldBlock, blockIndex, locator, inlines, best, openLen, closeLen) {
+	root, projection := parseInlineBlocks(next)
+	if !unwrapPreservesStructure(projection, block, blockIndex, locator, inlines, best, openLen, closeLen) {
 		return InlineUnwrapResult{}, false
 	}
 	patches := []SourcePatch{{Start: best.MarkerOpen.Start, End: best.MarkerOpen.End, Text: ""}, {Start: best.MarkerClose.Start, End: best.MarkerClose.End, Text: ""}}
-	return InlineUnwrapResult{Span: best, Patches: patches}, true
+	updated := projection.Blocks[blockIndex]
+	nextLocator := buildLocator(next, root, projection.Blocks)
+	if blockIndex >= len(nextLocator.Blocks) || nextLocator.Blocks[blockIndex].Visible != updated.Visible {
+		return InlineUnwrapResult{}, false
+	}
+	result := InlineUnwrapResult{
+		Span: best, Patches: patches, Next: next, Block: updated,
+		BeforeCaret: locator.VisibleToSource(blockIndex, caretByte),
+		AfterCaret:  nextLocator.VisibleToSource(blockIndex, caretByte),
+	}
+	if boundary == UnwrapCloseOuterBackspace && caretByte == len(updated.Visible) {
+		for _, in := range projection.Inlines {
+			if in.MarkerClose.End != updated.End {
+				continue
+			}
+			if _, ok := supportedUnwrapSpan(string(next), updated, in); ok {
+				result.ClosingMarker = true
+				break
+			}
+		}
+	}
+	return result, true
+}
+
+func unwrapTarget(source string, block Block, inlines []InlineSpan, locator *Locator, blockIndex int, boundary InlineUnwrapBoundary, inlineExit, caretByte int) (InlineSpan, byte, bool) {
+	if locator == nil || blockIndex < 0 || blockIndex >= len(locator.Blocks) {
+		return InlineSpan{}, 0, false
+	}
+	oldBlock := locator.Blocks[blockIndex]
+	if oldBlock.Start != block.Start || oldBlock.End != block.End || oldBlock.Kind != block.Kind || oldBlock.Visible != block.Visible {
+		return InlineSpan{}, 0, false
+	}
+	best := InlineSpan{}
+	bestLen := 0
+	bestChar := byte(0)
+	found := false
+	for _, in := range inlines {
+		markerChar, ok := supportedUnwrapSpan(source, block, in)
+		if !ok {
+			continue
+		}
+		if !unwrapBoundaryMatches(in, block, locator, blockIndex, boundary, inlineExit, caretByte) {
+			continue
+		}
+		length := in.Span.End - in.Span.Start
+		if !found || length < bestLen {
+			best, bestLen, bestChar, found = in, length, markerChar, true
+		}
+	}
+	return best, bestChar, found
 }
 
 func supportedUnwrapSpan(source string, block Block, in InlineSpan) (byte, bool) {
@@ -155,14 +208,14 @@ func unwrapBoundaryMatches(in InlineSpan, block Block, locator *Locator, blockIn
 		upstream := locator.VisibleToSourceUpstream(blockIndex, caretByte)
 		return upstream == in.MarkerOpen.Start || caretByte == 0 && upstream == in.MarkerOpen.End
 	case UnwrapOpenInnerLineStartBackspace:
-		return (caretByte == 0 || block.Visible[caretByte-1] == '\n') &&
+		return unwrapLineStart(block.Visible, caretByte) &&
 			locator.VisibleToSource(blockIndex, caretByte) == in.MarkerOpen.End
 	}
 	return false
 }
 
-func unwrapPreservesStructure(source string, next []byte, block, oldBlock Block, blockIndex int, locator *Locator, inlines []InlineSpan, target InlineSpan, openLen, closeLen int) bool {
-	newBlocks := Parse(next)
+func unwrapPreservesStructure(projection Projection, block Block, blockIndex int, locator *Locator, inlines []InlineSpan, target InlineSpan, openLen, closeLen int) bool {
+	newBlocks := projection.Blocks
 	if len(newBlocks) != len(locator.Blocks) {
 		return false
 	}
@@ -172,20 +225,23 @@ func unwrapPreservesStructure(source string, next []byte, block, oldBlock Block,
 		}
 	}
 	candidate := newBlocks[blockIndex]
-	if candidate.Start != oldBlock.Start || candidate.End != oldBlock.End-openLen-closeLen ||
+	if candidate.Start != block.Start || candidate.End != block.End-openLen-closeLen ||
 		!candidate.Editable || candidate.IsCard() || candidate.Visible != block.Visible || candidate.Kind != block.Kind {
 		return false
 	}
+	// Both ranges refer to the original source. A position just after the
+	// closing marker must move by both widths, even for adjacent spans.
 	adjust := func(pos int) int {
-		if pos >= target.MarkerOpen.End {
-			pos -= openLen
+		switch {
+		case pos >= target.MarkerClose.End:
+			return pos - openLen - closeLen
+		case pos >= target.MarkerOpen.End:
+			return pos - openLen
+		default:
+			return pos
 		}
-		if pos >= target.MarkerClose.End {
-			pos -= closeLen
-		}
-		return pos
 	}
-	newInlines := ParseInlines(next)
+	newInlines := projection.Inlines
 	for _, in := range inlines {
 		if in.Span.Start < block.Start || in.Span.End > block.End || in == target {
 			continue

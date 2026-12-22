@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/markdownsyntax"
 )
 
@@ -119,7 +120,7 @@ func TestReadingSelectionShortcutsLeaveFindInputAlone(t *testing.T) {
 	if _, err := driver.ShortcutChord(primaryModifier(), 'a'); err != nil {
 		t.Fatal(err)
 	}
-	if driver.Snapshot().Focused != findInputID || state.find.editor.Selection().Start == state.find.editor.Selection().End {
+	if driver.Snapshot().Focused != findInputID || state.find.input.Editor.Selection().Start == state.find.input.Editor.Selection().End {
 		t.Fatal("reading Select All stole focus from the find field")
 	}
 	if _, err := driver.ShortcutChord(primaryModifier(), 'c'); err != nil {
@@ -131,8 +132,8 @@ func TestReadingSelectionShortcutsLeaveFindInputAlone(t *testing.T) {
 	if err := driver.Type("Second"); err != nil {
 		t.Fatal(err)
 	}
-	if state.find.editor.String() != "Second" || state.mode != readMode {
-		t.Fatalf("find query after selection = %q mode=%v", state.find.editor.String(), state.mode)
+	if state.find.input.Editor.String() != "Second" || state.mode != readMode {
+		t.Fatalf("find query after selection = %q mode=%v", state.find.input.Editor.String(), state.mode)
 	}
 }
 

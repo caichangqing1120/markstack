@@ -18,6 +18,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
 	"github.com/vivaui/viva/text"
+
 	"markstack/internal/aiclient"
 	"markstack/internal/editproposal"
 )
@@ -164,7 +165,7 @@ func TestAIAssistantChatFlow(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	t.Cleanup(state.shutdownBackground)
-	state.outline = true
+	state.panes.Outline = true
 	state.invalidator.Invalidate()
 	pumpProposal(t, driver)
 	clickID(t, driver, backlinksTabID)
@@ -191,14 +192,14 @@ func TestAIAssistantChatFlow(t *testing.T) {
 	if driver.Snapshot().Focused != aiChatInputID || !state.aiChat.includeDoc {
 		t.Fatal("chat did not focus the composer or attach the document by default")
 	}
-	if _, width := state.paneWidths(1050); width != 320 {
+	if _, width := state.panes.Widths(1050, state.aiChat.selected); width != 320 {
 		t.Fatalf("default chat width = %v", width)
 	}
 	state.onPaneKey(gfx.KeyEvent{Target: outlineResizeID, Key: gfx.KeyLeft})
-	if state.ai.chatWidth != 336 || state.chrome.outlineWidth != 0 {
+	if state.panes.ChatWidth != 336 || state.panes.OutlineWidth != 0 {
 		t.Fatal("resizing AI changed the outline width")
 	}
-	if _, err := driver.ShortcutChord(primaryModifier(), 'l'); err != nil || state.outline {
+	if _, err := driver.ShortcutChord(primaryModifier(), 'l'); err != nil || state.panes.Outline {
 		t.Fatalf("AI shortcut did not close the pane: %v", err)
 	}
 	clickID(t, driver, aiChatToggleID)
@@ -409,8 +410,8 @@ func TestAIAssistantNarrowToolbarNoOverlap(t *testing.T) {
 	t.Cleanup(state.shutdownBackground)
 	state.preferences.HideFormatBar = false
 	state.mode = renderedMode
-	state.sidebar = true
-	state.chrome.sidebarWidth = 210
+	state.panes.Sidebar = true
+	state.panes.SidebarWidth = 210
 	var canvas gfx.Canvas
 	session, err := headless.Open(newConfig(state), &canvas, headless.Options{Scale: 2})
 	if err != nil {

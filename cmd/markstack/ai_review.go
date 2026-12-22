@@ -13,6 +13,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/aiclient"
 	"markstack/internal/aicontext"
 	"markstack/internal/editproposal"
@@ -92,8 +93,8 @@ func (ctrl aiController) runAIEditorialReview() {
 		ctrl.state.showToast(msg, msg)
 		return
 	}
-	if !ctrl.state.outline || !ctrl.state.aiChat.selected {
-		ctrl.state.outline = true
+	if !ctrl.state.panes.Outline || !ctrl.state.aiChat.selected {
+		ctrl.state.panes.Outline = true
 		ctrl.selectRightPane("ai")
 	}
 	panel := &ctrl.state.aiChat

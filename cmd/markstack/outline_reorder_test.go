@@ -13,6 +13,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/workspace"
 )
 
@@ -21,7 +22,7 @@ func TestOutlineReorderSectionsWithSingleUndo(t *testing.T) {
 	const initial = "# Doc\n\n## Alpha\nBody A\n\n## Beta\nBody B\n"
 	state.session.Current().Replace(initial)
 	state.outlinePanel.index(state.session.Current().ID, initial)
-	state.outlines = state.outlinePanel.entries
+	state.outlines = state.outlinePanel.Entries
 
 	// Move section 2 ("## Beta") up above "## Alpha".
 	if !state.moveOutlineSection(2, -1) {
@@ -64,7 +65,7 @@ func TestOutlineH41DragDropBeforeAfterIntoWithSingleUndoAndBOMCRLF(t *testing.T)
 	state, driver := testDriver(t)
 	defer state.shutdownBackground()
 	state.openFile(path)
-	state.outline = true
+	state.panes.Outline = true
 	state.mode = editMode
 	if err := driver.Resize(1200, 760); err != nil {
 		t.Fatal(err)
@@ -153,8 +154,8 @@ func TestOutlineH41DragDropBeforeAfterIntoWithSingleUndoAndBOMCRLF(t *testing.T)
 	}
 
 	// 4. Preserve and migrate both outline tree fold and document body fold across drag move.
-	state.outlinePanel.folded[state.outlinePanel.entries[1].anchor] = true
-	state.outlinePanel.indexDirty = true
+	state.outlinePanel.Folded[state.outlinePanel.Entries[1].Anchor] = true
+	state.outlinePanel.IndexDirty = true
 	if !toggleSectionFold(state, 1) {
 		t.Fatal("failed to fold Sec1A body")
 	}
@@ -173,15 +174,15 @@ func TestOutlineH41DragDropBeforeAfterIntoWithSingleUndoAndBOMCRLF(t *testing.T)
 		t.Fatal(err)
 	}
 	// After moving Sec1A into Ch2: entries are [0:Ch1, 1:Ch2, 2:Sec1A, 3:Sub1A].
-	if len(state.outlinePanel.entries) != 4 || state.outlinePanel.entries[2].Title != "Sec1A" {
-		t.Fatalf("unexpected entries after folded move: %+v", state.outlinePanel.entries)
+	if len(state.outlinePanel.Entries) != 4 || state.outlinePanel.Entries[2].Title != "Sec1A" {
+		t.Fatalf("unexpected entries after folded move: %+v", state.outlinePanel.Entries)
 	}
-	if !state.outlinePanel.folded[state.outlinePanel.entries[2].anchor] {
-		t.Fatalf("outline tree fold was not migrated to moved Sec1A: %+v", state.outlinePanel.folded)
+	if !state.outlinePanel.Folded[state.outlinePanel.Entries[2].Anchor] {
+		t.Fatalf("outline tree fold was not migrated to moved Sec1A: %+v", state.outlinePanel.Folded)
 	}
 	v := syncLongDocument(state)
-	if v == nil || !slices.Contains(v.position.Folded, state.outlinePanel.entries[2].start) {
-		t.Fatalf("document body fold was not migrated to moved Sec1A (start=%d): folded=%v", state.outlinePanel.entries[2].start, v.position.Folded)
+	if v == nil || !slices.Contains(v.position.Folded, state.outlinePanel.Entries[2].Start) {
+		t.Fatalf("document body fold was not migrated to moved Sec1A (start=%d): folded=%v", state.outlinePanel.Entries[2].Start, v.position.Folded)
 	}
 }
 
@@ -191,7 +192,7 @@ func TestOutlineH42SubtreePromoteDemoteAndGestureArbitration(t *testing.T) {
 		defer state.shutdownBackground()
 		initial := "## A\nBody A\n### A1\nBody A1\n#### A1a\nBody A1a\n## B\nBody B\n"
 		state.session.Current().Replace(initial)
-		state.outline = true
+		state.panes.Outline = true
 		state.mode = editMode
 		if err := driver.Resize(1200, 760); err != nil {
 			t.Fatal(err)
@@ -255,7 +256,7 @@ func TestOutlineH42SubtreePromoteDemoteAndGestureArbitration(t *testing.T) {
 		defer state.shutdownBackground()
 		src := "# Alpha\n" + strings.Repeat("正文内容。\n", 10) + "# Beta\nBody B\n# Gamma\nBody C\n"
 		state.session.Current().Replace(src)
-		state.outline = true
+		state.panes.Outline = true
 		state.mode = editMode
 		if err := driver.Resize(1200, 760); err != nil {
 			t.Fatal(err)
@@ -346,7 +347,7 @@ func TestOutlineH42SubtreePromoteDemoteAndGestureArbitration(t *testing.T) {
 		defer state.shutdownBackground()
 		src := "## Alpha\nBody A\n## Beta\nBody B\n"
 		state.session.Current().Replace(src)
-		state.outline = true
+		state.panes.Outline = true
 		state.mode = editMode
 		if err := driver.Resize(1200, 760); err != nil {
 			t.Fatal(err)

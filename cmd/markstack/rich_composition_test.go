@@ -14,6 +14,8 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
 	"github.com/vivaui/viva/ui"
+
+	"markstack/internal/markdownview"
 )
 
 func TestRenderedStyledPreeditPreservesReaderRunAndSource(t *testing.T) {
@@ -164,8 +166,8 @@ func TestRenderedCrossStylePreeditMatchesSafeCommitWithoutFlatteningNeighbors(t 
 				if err := driver.Compose(pending); err != nil {
 					t.Fatal(err)
 				}
-				if !state.rich.wrapCache.mixed || renderedPlain(&state.parsed, 1) != state.rich.input.String() {
-					t.Errorf("cross-style preedit flattened the reader or lost text: mixed=%v parsed=%q editor=%q", state.rich.wrapCache.mixed, renderedPlain(&state.parsed, 1), state.rich.input.String())
+				if !state.rich.wrapCache.mixed || markdownview.Plain(&state.parsed, 1) != state.rich.input.String() {
+					t.Errorf("cross-style preedit flattened the reader or lost text: mixed=%v parsed=%q editor=%q", state.rich.wrapCache.mixed, markdownview.Plain(&state.parsed, 1), state.rich.input.String())
 				}
 				if state.session.Current().Text() != source || state.session.Current().Dirty() {
 					t.Fatal("cross-style preedit reached committed source")
@@ -258,7 +260,7 @@ func TestRenderedCrossStyleProjectionPreservesOtherBlockSourceAnchors(t *testing
 				t.Errorf("preedit changed original block %d source anchor: %d/%d, want %d/%d", index, block.Start, block.End, starts[index], ends[index])
 			}
 		}
-		if renderedPlain(&state.parsed, 2) != "Task" || renderedPlain(&state.parsed, 3) != "A\tB\none\ttwo" || renderedPlain(&state.parsed, 4) != "keep()" || renderedPlain(&state.parsed, 5) != "<!--unknown-->" {
+		if markdownview.Plain(&state.parsed, 2) != "Task" || markdownview.Plain(&state.parsed, 3) != "A\tB\none\ttwo" || markdownview.Plain(&state.parsed, 4) != "keep()" || markdownview.Plain(&state.parsed, 5) != "<!--unknown-->" {
 			t.Fatal("preedit changed neighboring task/table/code/unknown presentation")
 		}
 		if state.session.Current().Text() != source {
@@ -290,7 +292,7 @@ func TestRenderedCrossStylePreeditUndoAndUnmarkPreserveSourceHistory(t *testing.
 				if _, err := driver.ShortcutChord(primaryModifier(), 'z'); err != nil {
 					t.Fatal(err)
 				}
-				if state.session.Current().Text() != source || state.session.Current().Dirty() || renderedPlain(&state.parsed, 0) != "前 bold 中 italicword keep" {
+				if state.session.Current().Text() != source || state.session.Current().Dirty() || markdownview.Plain(&state.parsed, 0) != "前 bold 中 italicword keep" {
 					t.Fatal("Undo left the preedit in the source or reader")
 				}
 				if _, composing := state.rich.input.Composition(); composing {
@@ -682,7 +684,7 @@ func TestRenderedCrossStylePreeditArtifacts(t *testing.T) {
 	if err := driver.Compose(strings.Repeat("候选", 24)); err != nil {
 		t.Fatal(err)
 	}
-	if !state.rich.wrapCache.mixed || renderedPlain(&state.parsed, 0) != state.rich.input.String() || state.preview.LinkCount() != 1 || state.session.Current().Text() != source || state.session.Current().Dirty() {
+	if !state.rich.wrapCache.mixed || markdownview.Plain(&state.parsed, 0) != state.rich.input.String() || state.preview.LinkCount() != 1 || state.session.Current().Text() != source || state.session.Current().Dirty() {
 		t.Fatal("preedit artifact lost the reader projection, link, or original source")
 	}
 	if err := session.Screenshot(filepath.Join(artifacts, "rendered-cross-style-preedit-740.png")); err != nil {
@@ -1065,8 +1067,8 @@ func TestRenderedCrossStylePreeditPreservesStrikeDecoration(t *testing.T) {
 	if err := driver.Compose("p"); err != nil {
 		t.Fatal(err)
 	}
-	if !state.rich.wrapCache.mixed || renderedPlain(&state.parsed, 1) != state.rich.input.String() {
-		t.Fatalf("short cross-style preedit flattened the reader: mixed=%v parsed=%q editor=%q", state.rich.wrapCache.mixed, renderedPlain(&state.parsed, 1), state.rich.input.String())
+	if !state.rich.wrapCache.mixed || markdownview.Plain(&state.parsed, 1) != state.rich.input.String() {
+		t.Fatalf("short cross-style preedit flattened the reader: mixed=%v parsed=%q editor=%q", state.rich.wrapCache.mixed, markdownview.Plain(&state.parsed, 1), state.rich.input.String())
 	}
 	assertStrike("short preedit", "word")
 	assertPreeditOutOfDocument("short preedit")
@@ -1074,8 +1076,8 @@ func TestRenderedCrossStylePreeditPreservesStrikeDecoration(t *testing.T) {
 	if err := driver.Compose(long); err != nil {
 		t.Fatal(err)
 	}
-	if !state.rich.wrapCache.mixed || renderedPlain(&state.parsed, 1) != state.rich.input.String() {
-		t.Fatalf("long cross-style preedit flattened the reader: mixed=%v parsed=%q editor=%q", state.rich.wrapCache.mixed, renderedPlain(&state.parsed, 1), state.rich.input.String())
+	if !state.rich.wrapCache.mixed || markdownview.Plain(&state.parsed, 1) != state.rich.input.String() {
+		t.Fatalf("long cross-style preedit flattened the reader: mixed=%v parsed=%q editor=%q", state.rich.wrapCache.mixed, markdownview.Plain(&state.parsed, 1), state.rich.input.String())
 	}
 	assertStrike("long preedit", "word")
 	assertPreeditOutOfDocument("long preedit")

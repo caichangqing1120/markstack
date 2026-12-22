@@ -5,6 +5,8 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
+	"markstack/internal/editorcore"
 	"markstack/internal/icons"
 	"markstack/internal/markdownsyntax"
 	"markstack/internal/session"
@@ -28,7 +30,7 @@ var (
 type propertySummary struct {
 	title  string
 	tags   []string
-	toggle frontmatterRowProp
+	toggle editorcore.FrontMatterRow
 	line   int
 }
 
@@ -36,13 +38,13 @@ func summarizeProperties(body string) propertySummary {
 	var summary propertySummary
 	line := 0
 	for raw := range strings.SplitSeq(body, "\n") {
-		prop, ok := parseFrontmatterRow(raw)
+		prop, ok := editorcore.ParseFrontMatterRow(raw)
 		switch {
-		case ok && strings.EqualFold(prop.key, "title"):
-			summary.title = prop.scalar
-		case ok && (strings.EqualFold(prop.key, "tags") || strings.EqualFold(prop.key, "tag")):
-			summary.tags = prop.pills
-		case ok && prop.isBool && !summary.toggle.isBool:
+		case ok && strings.EqualFold(prop.Key, "title"):
+			summary.title = prop.Scalar
+		case ok && (strings.EqualFold(prop.Key, "tags") || strings.EqualFold(prop.Key, "tag")):
+			summary.tags = prop.Pills
+		case ok && prop.IsBool && !summary.toggle.IsBool:
 			summary.toggle, summary.line = prop, line
 		}
 		line++
@@ -125,29 +127,29 @@ func (card *markdownCardLayout) paintPropertyHeader(c *gfx.Canvas, view *preview
 	}
 	start += nameWidth + 10
 	summary := card.propertySummary
-	if prop := summary.toggle; prop.isBool && right-start > 76 {
+	if prop := summary.toggle; prop.IsBool && right-start > 76 {
 		val := "false"
-		if prop.boolVal {
+		if prop.BoolVal {
 			val = "true"
 		}
-		key := ellipsize(c, prop.key, min(92, right-start-62), size)
+		key := ellipsize(c, prop.Key, min(92, right-start-62), size)
 		content := key + " · " + val
 		width := min(right-start-3, c.TextWidth(content, size)+15)
 		r := ui.Rect{X: right - width - 3, Y: box.Y + 6, Width: width, Height: 22}
 		id := frontmatterBoolIDs.At(summary.line)
 		ink, fill := pal.muted, pal.well
-		if prop.boolVal || c.Hovered() == id {
+		if prop.BoolVal || c.Hovered() == id {
 			ink, fill = pal.accent, pal.selected
 		}
 		c.Rounded(r, 10, fill)
 		c.LabelCenter(content, r, gfx.TextStyle{Size: size, Color: ink})
 		if view.hooks.onToggleFrontBool != nil {
-			c.HitWithOptions(id, r, view.localText("切换属性 ", "Toggle property ")+prop.key, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: prop.boolVal})
+			c.HitWithOptions(id, r, view.localText("切换属性 ", "Toggle property ")+prop.Key, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: prop.BoolVal})
 			if c.FocusVisible() == id {
 				c.RoundedBorder(r, 10, 1.5, pal.accent, ui.Color{})
 			}
 			if c.Clicked(id) {
-				c.AfterPaint(func() { view.hooks.onToggleFrontBool(summary.line, prop.key, !prop.boolVal) })
+				c.AfterPaint(func() { view.hooks.onToggleFrontBool(summary.line, prop.Key, !prop.BoolVal) })
 			}
 		}
 		right = r.X - 6

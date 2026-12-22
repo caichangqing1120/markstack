@@ -4,44 +4,17 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 
 	"markstack/cmd/markstack/vivaapp"
-
-	"markstack/internal/exporthtml"
 	"markstack/internal/exporttemplate"
-	"markstack/internal/i18n"
+	"markstack/internal/publication"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
-
-type directExportRequest struct {
-	jobID                 uint64
-	docID                 int
-	docGen                uint64
-	docKind               workspace.DocumentKind
-	docTitle              string
-	baseTitle             string
-	docPath               string
-	savedLocation         string
-	workspaceRoot         string
-	source                []byte
-	media                 exportMediaSnapshot
-	targetPath            string
-	locale                i18n.Locale
-	pdfPreset             string
-	templateFiles         []string
-	templateProtectPrefix string
-	payload               any
-}
-
-func (req directExportRequest) local(zh, en string) string {
-	return i18n.Legacy(req.locale, zh, en)
-}
 
 type documentExportSpec struct {
 	allowRichHTML  bool
@@ -56,17 +29,9 @@ type documentExportSpec struct {
 	successPrefix  string
 	toastZH        string
 	toastEN        string
-	snapshot       func(state *model, current *session.Document) any
-	render         func(ctx context.Context, req directExportRequest, source []byte, loadImage func(string) ([]byte, error)) (data []byte, messageSuffix string, err error)
+	snapshot       func(state *model, current *session.Document) publication.Renderer
 	write          func(ctx context.Context, path string, data []byte) workspace.ExportWriteResult
 	onSuccess      func()
-}
-
-type directExportOutcome struct {
-	msgSuffix            string
-	renderErr            error
-	writeRes             workspace.ExportWriteResult
-	canceledBeforeCommit bool
 }
 
 type directExportJob struct {
@@ -243,14 +208,14 @@ func (c directExportCoordinator) deliverSettlement(job *directExportJob, apply f
 	}
 }
 
-func (c directExportCoordinator) applyOutcome(spec documentExportSpec, req directExportRequest, outcome directExportOutcome) {
+func (c directExportCoordinator) applyOutcome(spec documentExportSpec, req publication.DirectExport, outcome publication.ExportOutcome) {
 	state := c.state
-	switch outcome.writeRes.State {
+	switch outcome.WriteRes.State {
 	case workspace.ExportCommitted:
 		if spec.onSuccess != nil {
 			spec.onSuccess()
 		}
-		state.message = spec.successPrefix + filepath.Base(req.targetPath) + outcome.msgSuffix
+		state.message = spec.successPrefix + filepath.Base(req.TargetPath) + outcome.MsgSuffix
 		showFeedback(state, feedbackSuccess, spec.toastZH, spec.toastEN)
 	case workspace.ExportCommittedDirSyncFailed:
 		if spec.onSuccess != nil {
@@ -258,76 +223,33 @@ func (c directExportCoordinator) applyOutcome(spec documentExportSpec, req direc
 		}
 		warn := fmt.Sprintf(
 			state.local("已写入 %s，但父目录同步失败：%v", "Exported %s, but parent directory sync failed: %v"),
-			filepath.Base(req.targetPath),
-			outcome.writeRes.Err,
+			filepath.Base(req.TargetPath),
+			outcome.WriteRes.Err,
 		)
 		state.message = warn
 		showFeedback(state, feedbackWarning, "导出文件已写入，但目录同步失败", "Export written, but directory sync failed")
 	default:
-		if outcome.canceledBeforeCommit {
+		if outcome.CanceledBeforeCommit {
 			state.message = state.local("已取消导出", "Export canceled")
 			return
 		}
-		if outcome.renderErr != nil {
-			msg := outcome.renderErr.Error()
+		if outcome.RenderErr != nil {
+			msg := outcome.RenderErr.Error()
 			state.message = msg
 			if spec.toastRenderErr {
 				showFeedback(state, feedbackError, msg, msg)
 			}
 			return
 		}
-		if outcome.writeRes.Err != nil {
-			errText := outcome.writeRes.Err.Error()
-			if errors.Is(outcome.writeRes.Err, workspace.ErrConflict) {
+		if outcome.WriteRes.Err != nil {
+			errText := outcome.WriteRes.Err.Error()
+			if errors.Is(outcome.WriteRes.Err, workspace.ErrConflict) {
 				errText = state.local("无法覆盖该导出目标（目标不是普通文件或为符号链接）", "Cannot overwrite export target (not a regular file or is a symlink)")
 			}
 			state.message = errText
 			showFeedback(state, feedbackError, errText, errText)
 		}
 	}
-}
-
-func cloneThemeSnapshot(src *exporthtml.ThemeSnapshot) *exporthtml.ThemeSnapshot {
-	if src == nil {
-		return nil
-	}
-	cp := *src
-	return &cp
-}
-
-func collectExportTemplateFiles(library *session.ExportLibrary) []string {
-	if library == nil {
-		return nil
-	}
-	var files []string
-	for _, format := range []string{"docx", "html", "pdf"} {
-		for _, profile := range library.Set(format).Items {
-			if profile.File != "" {
-				files = append(files, profile.File)
-			}
-			if profile.CSSFile != "" {
-				files = append(files, profile.CSSFile)
-			}
-		}
-	}
-	return files
-}
-
-func checkTemplateOutputFiles(output string, files []string, protectPrefix string) error {
-	if len(files) == 0 {
-		return nil
-	}
-	info, _ := os.Stat(output)
-	cleanOutput := filepath.Clean(output)
-	for _, file := range files {
-		if file == "" {
-			continue
-		}
-		if cleanOutput == filepath.Clean(file) || info != nil && exporttemplate.SameTemplateFile(info, file) {
-			return fmt.Errorf("%s: %s", protectPrefix, filepath.Base(file))
-		}
-	}
-	return nil
 }
 
 // runDocumentExport enforces the fixed 6-step asynchronous export contract across
@@ -403,7 +325,8 @@ func runDocumentExport(state *model, pick func(vivaapp.SaveFileOptions) (string,
 			return
 		}
 	}
-	if err := checkTemplateOutput(state, path); err != nil {
+	templates := publication.ProtectTemplates(state.preferences.ExportTemplates, state.effectiveLocale())
+	if err := templates.Check(path); err != nil {
 		state.message = err.Error()
 		showFeedback(state, feedbackError, state.message, state.message)
 		return
@@ -411,9 +334,9 @@ func runDocumentExport(state *model, pick func(vivaapp.SaveFileOptions) (string,
 
 	// Step 3: Deep-copy immutable request snapshot on UI thread.
 	jobID := directExportNextID.Add(1)
-	var payload any
-	if spec.snapshot != nil {
-		payload = spec.snapshot(state, current)
+	worker := publication.ExportWorker{
+		ExpandBibTeX: spec.expandBibTeX, UseVaultAssets: spec.useVaultAssets,
+		Render: spec.snapshot(state, current), Write: spec.write,
 	}
 	var remoteOwner *remoteImageState
 	if state.preferences.ExportCachedRemoteImages {
@@ -428,31 +351,22 @@ func runDocumentExport(state *model, pick func(vivaapp.SaveFileOptions) (string,
 		remoteOwner,
 		state.local("远程图片未缓存或缓存已损坏，请先加载图片再导出", "A remote image is not cached or its cache is damaged; load it before exporting"),
 	)
-	req := directExportRequest{
-		jobID:                 jobID,
-		docID:                 current.ID,
-		docGen:                state.documentGeneration(current),
-		docKind:               current.Kind,
-		docTitle:              current.Title,
-		baseTitle:             baseTitle,
-		docPath:               current.Path,
-		savedLocation:         current.SavedLocation(),
-		workspaceRoot:         state.session.Root,
-		source:                []byte(current.Editor.CommittedString()),
-		media:                 mediaSnap,
-		targetPath:            path,
-		locale:                state.effectiveLocale(),
-		pdfPreset:             state.preferences.PDFPreset,
-		templateFiles:         collectExportTemplateFiles(state.preferences.ExportTemplates),
-		templateProtectPrefix: templateText(state, "protect"),
-		payload:               payload,
+	req := publication.DirectExport{
+		DocKind:    current.Kind,
+		DocTitle:   current.Title,
+		Source:     []byte(current.Editor.CommittedString()),
+		Media:      mediaSnap,
+		TargetPath: path,
+		Locale:     state.effectiveLocale(),
+		PDFPreset:  state.preferences.PDFPreset,
+		Templates:  templates,
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	job := &directExportJob{
 		id:         jobID,
-		docID:      req.docID,
-		docGen:     req.docGen,
+		docID:      current.ID,
+		docGen:     state.documentGeneration(current),
 		cancel:     cancel,
 		workerDone: make(chan struct{}),
 		settledUI:  make(chan struct{}),
@@ -469,75 +383,10 @@ func runDocumentExport(state *model, pick func(vivaapp.SaveFileOptions) (string,
 	go func() {
 		defer close(job.workerDone)
 		defer cancel()
-		outcome := executeDirectExportWorker(ctx, req, spec)
+		outcome := req.Execute(ctx, worker)
 		// Step 6: Safe post-D UI completion notification.
 		coord.deliverSettlement(job, func() {
 			coord.applyOutcome(spec, req, outcome)
 		})
 	}()
-}
-
-func executeDirectExportWorker(ctx context.Context, req directExportRequest, spec documentExportSpec) directExportOutcome {
-	if ctx.Err() != nil {
-		return directExportOutcome{
-			writeRes:             workspace.ExportWriteResult{State: workspace.ExportUncommitted, Err: ctx.Err()},
-			canceledBeforeCommit: true,
-		}
-	}
-	source := workspace.ExpandDocumentBytesSnapshot(req.workspaceRoot, req.docPath, req.docKind, req.source)
-	if spec.expandBibTeX {
-		source = workspace.ExpandBibTeXSnapshot(req.workspaceRoot, req.docPath, req.docKind, source, req.pdfPreset, req.local)
-	}
-	projected, mediaLoad, err := prepareExportMediaSnapshot(req.media, source)
-	if err != nil {
-		return directExportOutcome{
-			renderErr: err,
-			writeRes:  workspace.ExportWriteResult{State: workspace.ExportUncommitted, Err: err},
-		}
-	}
-	source = projected
-	loadImage := mediaLoad
-	if !spec.useVaultAssets {
-		loadImage = func(relative string) ([]byte, error) {
-			if strings.HasPrefix(relative, "__markstack_media__/") {
-				return mediaLoad(relative)
-			}
-			if req.docPath == "" {
-				return nil, os.ErrNotExist
-			}
-			return workspace.ReadAsset(req.workspaceRoot, req.docPath, req.savedLocation, relative)
-		}
-	}
-	if ctx.Err() != nil {
-		return directExportOutcome{
-			writeRes:             workspace.ExportWriteResult{State: workspace.ExportUncommitted, Err: ctx.Err()},
-			canceledBeforeCommit: true,
-		}
-	}
-	data, msgSuffix, renderErr := spec.render(ctx, req, source, loadImage)
-	if ctx.Err() != nil {
-		return directExportOutcome{
-			writeRes:             workspace.ExportWriteResult{State: workspace.ExportUncommitted, Err: ctx.Err()},
-			canceledBeforeCommit: true,
-		}
-	}
-	if renderErr != nil {
-		return directExportOutcome{
-			renderErr: renderErr,
-			writeRes:  workspace.ExportWriteResult{State: workspace.ExportUncommitted, Err: renderErr},
-		}
-	}
-	// Step 5: Re-check template target protection and execute three-state atomic write.
-	if err := checkTemplateOutputFiles(req.targetPath, req.templateFiles, req.templateProtectPrefix); err != nil {
-		return directExportOutcome{
-			writeRes: workspace.ExportWriteResult{State: workspace.ExportUncommitted, Err: err},
-		}
-	}
-	writeRes := spec.write(ctx, req.targetPath, data)
-	canceledBeforeCommit := writeRes.State == workspace.ExportUncommitted && errors.Is(writeRes.Err, context.Canceled)
-	return directExportOutcome{
-		msgSuffix:            msgSuffix,
-		writeRes:             writeRes,
-		canceledBeforeCommit: canceledBeforeCommit,
-	}
 }

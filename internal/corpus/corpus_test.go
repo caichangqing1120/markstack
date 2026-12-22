@@ -143,6 +143,8 @@ func TestGoldenCorpusExportsHTMLDOCXPDF(t *testing.T) {
 }
 
 func FuzzApplyPatches(f *testing.F) {
+	f.Add("尾", len("尾"), len("尾"), "追加")
+	f.Add("0", 56, 0, "")
 	for _, d := range Load300()[:12] {
 		f.Add(string(d.Raw), 0, 0, "hello 世界\n")
 	}
@@ -159,7 +161,7 @@ func FuzzApplyPatches(f *testing.F) {
 		if start > len(src) {
 			start = len(src)
 		}
-		for start > 0 && !utf8.RuneStart(src[start]) {
+		for start > 0 && start < len(src) && !utf8.RuneStart(src[start]) {
 			start--
 		}
 		if end < start {

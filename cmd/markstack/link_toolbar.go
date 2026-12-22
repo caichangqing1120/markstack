@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 	"github.com/yuin/goldmark/util"
+
 	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/editing"
@@ -51,18 +52,18 @@ func activeInlineLink(state *model) (inlineLink, bool) {
 		return inlineLink{}, false
 	}
 	if draft := rich.revealState.live; draft != nil {
-		if draft.span.Kind != "link" || draft.span.Destination == "" {
+		if draft.Span.Kind != "link" || draft.Span.Destination == "" {
 			return inlineLink{}, false
 		}
-		from, to := draft.labelFrom, draft.labelTo
+		from, to := draft.LabelFrom, draft.LabelTo
 		if from < 0 || to <= from || to > len(rich.block.Visible) {
 			return inlineLink{}, false
 		}
-		address := draft.linkAddress
+		address := draft.LinkAddress
 		if address == "" {
-			address = resolvedInlineLinkAddress(draft.span)
+			address = resolvedInlineLinkAddress(draft.Span)
 		}
-		return inlineLink{span: draft.span, address: address, label: rich.block.Visible[from:to], from: from, to: to}, true
+		return inlineLink{span: draft.Span, address: address, label: rich.block.Visible[from:to], from: from, to: to}, true
 	}
 	if rich.input.String() != rich.block.Visible {
 		return inlineLink{}, false
@@ -77,7 +78,7 @@ func activeInlineLink(state *model) (inlineLink, bool) {
 	if m := rich.markers; m != nil && m.base == rich.block.Visible {
 		locator, i, spans = m.locator, m.owner, m.inlines
 	} else {
-		locator, i, spans = inlineMarkerData(state)
+		locator, i, spans = state.rich.inlineMarkerData()
 		if i < 0 || locator.Blocks[i].Visible != rich.block.Visible {
 			return inlineLink{}, false
 		}
@@ -146,9 +147,9 @@ func paintInlineLinkBar(state *model, canvas *gfx.Canvas, palette colors, bounds
 		btn.X = btn.Right() + 2
 		btn.Width = 30
 	}
-	_, local := markdownLinkURL(link.address)
+	_, local := workspace.MarkdownLinkURL(link.address)
 	readOnly := state.session.Current().ReadOnly()
-	add(linkFollowID, icons.ExternalLink, link.address, state.local("打开链接", "Open link"), !local && !markdownedit.SafeLinkURL(link.address) && pastedWebAddress(link.address) == "")
+	add(linkFollowID, icons.ExternalLink, link.address, state.local("打开链接", "Open link"), !local && !markdownedit.SafeLinkURL(link.address) && markdownedit.PastedWebAddress(link.address) == "")
 	paintCopyIcon(canvas, palette, linkCopyID, state.local("复制链接地址", "Copy link address"), btn, wasCopied(state, canvas, linkCopyID, link.span.Span.Start))
 	btn.X = btn.Right() + 2
 	add(linkChangeID, icons.Pencil, "", state.local("编辑链接", "Edit link"), readOnly)
@@ -169,7 +170,7 @@ func runInlineLinkAction(state *model, id gfx.ID) {
 	switch id {
 	case linkFollowID:
 		address := target.address
-		if escaped := pastedWebAddress(address); escaped != "" {
+		if escaped := markdownedit.PastedWebAddress(address); escaped != "" {
 			address = escaped
 		}
 		state.followMarkdownLink(address)
@@ -183,8 +184,8 @@ func runInlineLinkAction(state *model, id gfx.ID) {
 		edit := &linkEdit{link: target}
 		edit.input.Editor = text.NewEditor(target.label)
 		state.sourceLink = sourceLinkSelection{document: doc, source: doc.Text(), inline: edit}
-		state.chrome.linkEditor = text.NewEditor(target.address)
-		state.chrome.linkEditor.SetSelection(text.Range{End: state.chrome.linkEditor.RuneCount()})
+		state.chrome.linkInput.Editor = text.NewEditor(target.address)
+		state.chrome.linkInput.Editor.SetSelection(text.Range{End: state.chrome.linkInput.Editor.RuneCount()})
 	case linkUnlinkID:
 		if doc.ReadOnly() {
 			return
@@ -256,10 +257,10 @@ func applyInlineLinkEdit(state *model, edit *linkEdit, destination string) {
 		return
 	}
 	if changed {
-		if url := pastedWebAddress(destination); url != "" {
+		if url := markdownedit.PastedWebAddress(destination); url != "" {
 			destination = url
-		} else if _, local := markdownLinkURL(destination); local {
-			destination = escapeLinkTarget.Replace(destination)
+		} else if _, local := workspace.MarkdownLinkURL(destination); local {
+			destination = markdownedit.EscapeLinkTarget(destination)
 		} else if !markdownedit.SafeLinkURL(destination) {
 			state.message = state.local("仅支持安全的 http(s) 或 mailto 链接", "Only safe http(s) or mailto links are supported")
 			return
@@ -269,7 +270,7 @@ func applyInlineLinkEdit(state *model, edit *linkEdit, destination string) {
 	}
 	raw := current.Text()[in.Content.Start:in.Content.End]
 	if label != target.label {
-		raw = literalMarkdown(label)
+		raw = markdownedit.LiteralMarkdown(label)
 	}
 	close := current.Text()[in.MarkerClose.Start:in.MarkerClose.End]
 	// Retain title, whitespace and angle brackets when changing a destination.
@@ -279,7 +280,7 @@ func applyInlineLinkEdit(state *model, edit *linkEdit, destination string) {
 			at++
 		}
 		if !strings.HasPrefix(close[at:], in.Destination) {
-			state.message = state.commandErrorText(command.ErrInlineBoundary)
+			state.message = command.ErrorText(state.effectiveLocale(), command.ErrInlineBoundary)
 			return
 		}
 		close = close[:at] + destination + close[at+len(in.Destination):]

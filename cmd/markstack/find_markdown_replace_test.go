@@ -129,12 +129,12 @@ func TestMarkdownRenderedFindReplaceRegexCaseScopeAndFormats(t *testing.T) {
 
 	// Replace inside **bold** preserves markers, and table cell refuses pipe/newline.
 	clickID(t, driver, findInputID)
-	state.find.editor.SetSelection(text.Range{Start: 0, End: state.find.editor.RuneCount()})
+	state.find.input.Editor.SetSelection(text.Range{Start: 0, End: state.find.input.Editor.RuneCount()})
 	if err := driver.Type("bold"); err != nil {
 		t.Fatal(err)
 	}
 	clickID(t, driver, replaceInputID)
-	state.find.replaceEditor.SetSelection(text.Range{Start: 0, End: state.find.replaceEditor.RuneCount()})
+	state.find.replaceInput.Editor.SetSelection(text.Range{Start: 0, End: state.find.replaceInput.Editor.RuneCount()})
 	if err := driver.Type("strong"); err != nil {
 		t.Fatal(err)
 	}
@@ -146,12 +146,12 @@ func TestMarkdownRenderedFindReplaceRegexCaseScopeAndFormats(t *testing.T) {
 
 	// Table cell valid replace + pipe rejection.
 	clickID(t, driver, findInputID)
-	state.find.editor.SetSelection(text.Range{Start: 0, End: state.find.editor.RuneCount()})
+	state.find.input.Editor.SetSelection(text.Range{Start: 0, End: state.find.input.Editor.RuneCount()})
 	if err := driver.Type("Cell1"); err != nil {
 		t.Fatal(err)
 	}
 	clickID(t, driver, replaceInputID)
-	state.find.replaceEditor.SetSelection(text.Range{Start: 0, End: state.find.replaceEditor.RuneCount()})
+	state.find.replaceInput.Editor.SetSelection(text.Range{Start: 0, End: state.find.replaceInput.Editor.RuneCount()})
 	if err := driver.Type("Bad|Pipe"); err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestMarkdownRenderedFindReplaceRegexCaseScopeAndFormats(t *testing.T) {
 		t.Fatalf("table pipe replace was not rejected: src=%q msg=%q", state.session.Current().Text(), state.message)
 	}
 	clickID(t, driver, replaceInputID)
-	state.find.replaceEditor.SetSelection(text.Range{Start: 0, End: state.find.replaceEditor.RuneCount()})
+	state.find.replaceInput.Editor.SetSelection(text.Range{Start: 0, End: state.find.replaceInput.Editor.RuneCount()})
 	if err := driver.Type("Cell2"); err != nil {
 		t.Fatal(err)
 	}
@@ -188,8 +188,8 @@ func TestMarkdownRenderedReplaceHandlesMarkerCrossingAndCompositionGuard(t *test
 	}
 	// Replace while IME composition is active must be rejected cleanly.
 	openDocumentFind(state)
-	state.find.editor.Insert("bold")
-	state.find.replaceEditor.Insert("plain")
+	state.find.input.Editor.Insert("bold")
+	state.find.replaceInput.Editor.Insert("plain")
 	syncDocumentFind(state)
 	replaceDocumentMatches(state, false)
 	if state.session.Current().Text() != source {
@@ -217,8 +217,8 @@ func TestMarkdownRenderedReplaceHandlesMarkerCrossingAndCompositionGuard(t *test
 	// Selection-only scope works in renderedMode.
 	state.session.Current().Replace("Alpha one\n\nAlpha two\n")
 	state.find.open = false
-	state.find.editor = text.NewEditor("")
-	state.find.replaceEditor = text.NewEditor("")
+	state.find.input.Editor = text.NewEditor("")
+	state.find.replaceInput.Editor = text.NewEditor("")
 	if err := driver.Resize(1200, 780); err != nil {
 		t.Fatal(err)
 	}

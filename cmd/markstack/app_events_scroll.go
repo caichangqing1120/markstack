@@ -3,6 +3,7 @@ package main
 import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/workspace"
 )
 
@@ -33,7 +34,7 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 	if state.renderedContext.open {
 		return state.renderedContext.scrollRenderedContext(event)
 	}
-	if result := state.onUpdatePromptScroll(event); result.Handled {
+	if result := state.updates.onScroll(state.session.Pending() != nil, event); result.Handled {
 		return result
 	}
 	if result := state.panels.onPresentationScroll(event); result.Handled {
@@ -157,22 +158,11 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 	}
 	switch {
 	case state.showTabBar() && contains(state.chrome.tabBarRect, point):
-		capTabs := max(1, state.chrome.view.TabVisibleCap)
-		maxStart := max(0, len(state.session.Tabs)-capTabs)
-		if maxStart == 0 {
-			return gfx.EventResult{Handled: true}
-		}
 		delta := event.DeltaX
 		if delta == 0 {
 			delta = event.DeltaY
 		}
-		prev := state.tabStart
-		if delta > 0 {
-			state.tabStart = min(maxStart, state.tabStart+1)
-		} else if delta < 0 {
-			state.tabStart = max(0, state.tabStart-1)
-		}
-		return gfx.EventResult{Handled: true, Repaint: state.tabStart != prev}
+		return gfx.EventResult{Handled: true, Repaint: state.chrome.view.PanTabs(len(state.session.Tabs), delta)}
 	case contains(state.panels.backlinks.rows, point):
 		state.panels.backlinks.scroll += event.DeltaY
 	case contains(state.tags.rows, point):
@@ -199,11 +189,10 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 		state.outlinePanel.followPreview = false
 		state.syncSplitScrollFromSource()
 	case contains(state.previewRect, point):
-		if state.previewRichFocused && state.mode == renderedMode && state.rich.active && state.rich.input != nil {
-			state.richScrollFocus = state.rich.input
-			state.richScrollDocument = state.rich.documentID
+		if state.mode == renderedMode && state.rich.active && state.rich.input != nil {
+			state.scrollFocus.Begin(state.rich.input, state.rich.documentID)
 		}
-		minimum, maximum := state.previewLimits(state.previewRect)
+		minimum, maximum := state.preview.scrollLimits(state.mode == renderedMode && state.preferences.TypewriterMode, state.previewRect)
 		if state.viewport.WheelGlides(event.Precise, event.Pages, state.mode) {
 			docID := 0
 			if current := state.session.Current(); current != nil {

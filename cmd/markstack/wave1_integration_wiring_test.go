@@ -15,12 +15,13 @@ import (
 
 	"markstack/internal/aiclient"
 	"markstack/internal/exportpng"
+	"markstack/internal/publication"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
 
 func TestVaultDaemonMultiWindowRefcountAndDetachedExit(t *testing.T) {
-	root := evalPathClean(t.TempDir())
+	root := workspace.CleanResolvedPath(t.TempDir())
 	if err := os.WriteFile(filepath.Join(root, "note.md"), []byte("# Note\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +88,7 @@ func TestRenameMigratesSnapshotBuckets(t *testing.T) {
 	snapDir := t.TempDir()
 	t.Setenv("MARKSTACK_SNAPSHOTS_DIR", snapDir)
 
-	root := evalPathClean(t.TempDir())
+	root := workspace.CleanResolvedPath(t.TempDir())
 	sub := filepath.Join(root, "chapter")
 	if err := os.MkdirAll(sub, 0o755); err != nil {
 		t.Fatal(err)
@@ -137,7 +138,7 @@ func TestRenameMigratesSnapshotBuckets(t *testing.T) {
 	// 2) File tree inline rename of a file migrates snapshot bucket.
 	state.tree.selection = beta
 	state.beginFileAction(fileActionRename)
-	state.tree.name = text.NewEditor("gamma.md")
+	state.tree.nameInput.Editor = text.NewEditor("gamma.md")
 	state.applyFileAction()
 	gamma := filepath.Join(root, "gamma.md")
 	if state.tree.fileAction != fileActionNone || state.session.Current().Path != gamma {
@@ -150,7 +151,7 @@ func TestRenameMigratesSnapshotBuckets(t *testing.T) {
 	// 3) File tree inline rename of a folder migrates nested file snapshot buckets.
 	state.tree.selection = sub
 	state.beginFileAction(fileActionRename)
-	state.tree.name = text.NewEditor("unit")
+	state.tree.nameInput.Editor = text.NewEditor("unit")
 	state.applyFileAction()
 	movedNested := filepath.Join(root, "unit", "part.md")
 	if state.tree.fileAction != fileActionNone {
@@ -167,13 +168,13 @@ func TestRenameMigratesSnapshotBuckets(t *testing.T) {
 func TestPNGTruncationNoticeFormatting(t *testing.T) {
 	zh := func(z, _ string) string { return z }
 	en := func(_, e string) string { return e }
-	if got := pngTruncationNotice(zh, exportpng.RenderResult{Truncated: false}); got != "" {
+	if got := publication.PNGTruncationNotice(zh, exportpng.RenderResult{Truncated: false}); got != "" {
 		t.Fatalf("unexpected notice when not truncated: %q", got)
 	}
-	if got := pngTruncationNotice(zh, exportpng.RenderResult{Truncated: true}); !strings.Contains(got, "截断") || !strings.Contains(got, "8192 px") {
+	if got := publication.PNGTruncationNotice(zh, exportpng.RenderResult{Truncated: true}); !strings.Contains(got, "截断") || !strings.Contains(got, "8192 px") {
 		t.Fatalf("unexpected zh truncation notice: %q", got)
 	}
-	if got := pngTruncationNotice(en, exportpng.RenderResult{Truncated: true}); !strings.Contains(got, "truncated") || !strings.Contains(got, "8192 px") {
+	if got := publication.PNGTruncationNotice(en, exportpng.RenderResult{Truncated: true}); !strings.Contains(got, "truncated") || !strings.Contains(got, "8192 px") {
 		t.Fatalf("unexpected en truncation notice: %q", got)
 	}
 }

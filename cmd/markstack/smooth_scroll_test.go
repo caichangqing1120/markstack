@@ -73,7 +73,7 @@ func TestPreciseScrollStaysImmediate(t *testing.T) {
 
 func TestWheelGlideClampsAtDocumentEnd(t *testing.T) {
 	state, scroll, advance := smoothScrollFixture(t)
-	_, maximum := state.previewLimits(state.previewRect)
+	_, maximum := state.preview.scrollLimits(state.mode == renderedMode && state.preferences.TypewriterMode, state.previewRect)
 	scroll(gfx.ScrollEvent{DeltaY: maximum + 5000})
 	advance(time.Second)
 	if state.previewScroll != maximum {

@@ -65,7 +65,7 @@ func TestIncrementalS3DeduplicatesUnchangedChunksAndDetectsConflicts(t *testing.
 	if err != nil {
 		t.Fatalf("devA initial sync: %v", err)
 	}
-	staticChunkPath := "/vault/sync/" + chunkRelKey(sha256Hex(filesA["workspace/big-static.md"]))
+	staticChunkPath := "/vault/sync/" + chunkRelKey(ContentHash(filesA["workspace/big-static.md"]))
 	mu.Lock()
 	initialStaticPuts := putCalls[staticChunkPath]
 	mu.Unlock()

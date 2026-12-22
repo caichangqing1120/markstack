@@ -53,6 +53,16 @@ test('public acceptance does not depend on private docs or historical screenshot
   assert.doesNotMatch(comparisonTest, /docs\/screenshots\//);
 });
 
+test('acceptance checks every generated protocol for layout and command errors', () => {
+  const source = fs.readFileSync(path.resolve(__dirname, '../../scripts/acceptance.sh'), 'utf8');
+  const protocols = new Set([...source.matchAll(/tee (?:-a )?"\$artifacts\/([a-z-]*protocol\.log)"/g)].map(match => match[1]));
+  const inputs = source.match(/^protocols=\(([\s\S]*?)^\)/m);
+  assert.ok(inputs && protocols.size > 0);
+  assert.deepEqual(new Set([...inputs[1].matchAll(/"\$artifacts\/([a-z-]*protocol\.log)"/g)].map(match => match[1])), protocols);
+  assert.match(source, /\^error.*offscreen\|clipped\|overlap\|spill\|collide/);
+  assert.doesNotMatch(source, /markstack-headless "\$root\/examples"/);
+});
+
 test('claim replies keep planning files and screenshots local', async () => {
   const { handleIssueCommand } = require('./issue-commands.cjs');
   const { fixture } = require('./test-fixture.cjs');
@@ -71,7 +81,7 @@ test('plain text acceptance does not click a disabled reading control', () => {
   assert.ok(start >= 0 && end > start);
   const scenario = source.slice(start, end);
   assert.doesNotMatch(scenario, /click "阅读"/);
-  assert.match(scenario, /key cmd\+3/);
+  assert.match(scenario, /key cmd\+alt\+3\nexpect exists "id:markstack\/source"/);
   assert.match(scenario, /plain-stays-source-740\.png/);
 });
 

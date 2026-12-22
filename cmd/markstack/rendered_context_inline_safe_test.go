@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/text"
+
 	"markstack/internal/markdownedit"
 )
 
@@ -97,7 +98,7 @@ func TestSafeRenderedInlineContextLinkSaveReopen(t *testing.T) {
 	if !state.chrome.linkOpen {
 		t.Fatal("link editor did not open")
 	}
-	state.chrome.linkEditor = text.NewEditor("https://example.com")
+	state.chrome.linkInput.Editor = text.NewEditor("https://example.com")
 	state.applyLinkBlock()
 	const expected = "- Alpha [beta](https://example.com)\r\n\r\nTail\r\n"
 	if got := state.session.Current().Text(); got != expected || state.mode != renderedMode || state.chrome.linkOpen {
@@ -141,7 +142,7 @@ func TestSafeRenderedInlineContextRejectsStaleAndPreedit(t *testing.T) {
 				state.performSafeRenderedContextInline(context, cmdBold)
 			case "stale link source":
 				state.performSafeRenderedContextInline(context, cmdLink)
-				state.chrome.linkEditor = text.NewEditor("https://example.com")
+				state.chrome.linkInput.Editor = text.NewEditor("https://example.com")
 				state.session.Current().Replace(source + "Tail\n")
 				state.applyLinkBlock()
 			}

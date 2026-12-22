@@ -15,6 +15,7 @@ import (
 	"github.com/vivaui/viva/text"
 
 	"markstack/internal/i18n"
+	"markstack/internal/publication"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -94,7 +95,7 @@ func TestH13AsyncExportKeepsUIResponsiveWhileRenderBlocks(t *testing.T) {
 		successPrefix:  "Exported: ",
 		toastZH:        "ok",
 		toastEN:        "ok",
-		render: func(ctx context.Context, req directExportRequest, source []byte, _ func(string) ([]byte, error)) ([]byte, string, error) {
+		snapshot: fixedExportRenderer(func(ctx context.Context, req publication.DirectExport, source []byte, _ func(string) ([]byte, error)) ([]byte, string, error) {
 			close(enteredRender)
 			select {
 			case <-releaseRender:
@@ -102,7 +103,7 @@ func TestH13AsyncExportKeepsUIResponsiveWhileRenderBlocks(t *testing.T) {
 				return nil, "", ctx.Err()
 			}
 			return []byte("<!doctype html><html><body>" + string(source) + "</body></html>"), "", nil
-		},
+		}),
 		write: workspace.WriteExportHTMLContext,
 		onSuccess: func() {
 			successCount.Add(1)
@@ -133,9 +134,9 @@ func TestH13AsyncExportKeepsUIResponsiveWhileRenderBlocks(t *testing.T) {
 		return filepath.Join(t.TempDir(), "second.html"), nil
 	}, documentExportSpec{
 		defaultExt: "html",
-		render: func(context.Context, directExportRequest, []byte, func(string) ([]byte, error)) ([]byte, string, error) {
+		snapshot: fixedExportRenderer(func(context.Context, publication.DirectExport, []byte, func(string) ([]byte, error)) ([]byte, string, error) {
 			return nil, "", nil
-		},
+		}),
 		write: workspace.WriteExportHTMLContext,
 	})
 	if secondPickerCalled {
@@ -173,14 +174,13 @@ func TestH14AsyncExportLifecycleCancelDirSyncCloseAndPostRejection(t *testing.T)
 		runDocumentExport(state, func(app.SaveFileOptions) (string, error) { return target, nil }, documentExportSpec{
 			defaultExt:    "html",
 			successPrefix: "Exported: ",
-			snapshot: func(s *model, _ *session.Document) any {
-				return s.preferences.ReadingTheme
-			},
-			render: func(_ context.Context, req directExportRequest, source []byte, _ func(string) ([]byte, error)) ([]byte, string, error) {
-				close(entered)
-				<-release
-				theme := req.payload.(string)
-				return []byte("<!doctype html><!--" + theme + "-->" + string(source)), "", nil
+			snapshot: func(s *model, _ *session.Document) publication.Renderer {
+				theme := s.preferences.ReadingTheme
+				return func(_ context.Context, _ publication.DirectExport, source []byte, _ func(string) ([]byte, error)) ([]byte, string, error) {
+					close(entered)
+					<-release
+					return []byte("<!doctype html><!--" + theme + "-->" + string(source)), "", nil
+				}
 			},
 			write: workspace.WriteExportHTMLContext,
 		})
@@ -220,11 +220,11 @@ func TestH14AsyncExportLifecycleCancelDirSyncCloseAndPostRejection(t *testing.T)
 
 		runDocumentExport(state, func(app.SaveFileOptions) (string, error) { return target, nil }, documentExportSpec{
 			defaultExt: "html",
-			render: func(_ context.Context, _ directExportRequest, _ []byte, _ func(string) ([]byte, error)) ([]byte, string, error) {
+			snapshot: fixedExportRenderer(func(_ context.Context, _ publication.DirectExport, _ []byte, _ func(string) ([]byte, error)) ([]byte, string, error) {
 				close(entered)
 				<-release
 				return []byte("<!doctype html>NEW"), "", nil
-			},
+			}),
 			write:     workspace.WriteExportHTMLContext,
 			onSuccess: func() { successCount.Add(1) },
 		})
@@ -256,9 +256,9 @@ func TestH14AsyncExportLifecycleCancelDirSyncCloseAndPostRejection(t *testing.T)
 
 		runDocumentExport(state, func(app.SaveFileOptions) (string, error) { return target, nil }, documentExportSpec{
 			defaultExt: "html",
-			render: func(_ context.Context, _ directExportRequest, _ []byte, _ func(string) ([]byte, error)) ([]byte, string, error) {
+			snapshot: fixedExportRenderer(func(_ context.Context, _ publication.DirectExport, _ []byte, _ func(string) ([]byte, error)) ([]byte, string, error) {
 				return []byte("<!doctype html><h1>Committed</h1>"), "", nil
-			},
+			}),
 			write: func(ctx context.Context, path string, data []byte) workspace.ExportWriteResult {
 				return workspace.WriteExportRegularAtomicContext(ctx, path, data, func(string) error {
 					return errors.New("dir fsync EIO")
@@ -290,11 +290,11 @@ func TestH14AsyncExportLifecycleCancelDirSyncCloseAndPostRejection(t *testing.T)
 
 		runDocumentExport(state, func(app.SaveFileOptions) (string, error) { return target, nil }, documentExportSpec{
 			defaultExt: "html",
-			render: func(_ context.Context, _ directExportRequest, _ []byte, _ func(string) ([]byte, error)) ([]byte, string, error) {
+			snapshot: fixedExportRenderer(func(_ context.Context, _ publication.DirectExport, _ []byte, _ func(string) ([]byte, error)) ([]byte, string, error) {
 				close(entered)
 				<-release
 				return []byte("<!doctype html>"), "", nil
-			},
+			}),
 			write:     workspace.WriteExportHTMLContext,
 			onSuccess: func() { successCount.Add(1) },
 		})
@@ -326,9 +326,9 @@ func TestH14AsyncExportLifecycleCancelDirSyncCloseAndPostRejection(t *testing.T)
 
 		runDocumentExport(state, func(app.SaveFileOptions) (string, error) { return target, nil }, documentExportSpec{
 			defaultExt: "html",
-			render: func(_ context.Context, _ directExportRequest, _ []byte, _ func(string) ([]byte, error)) ([]byte, string, error) {
+			snapshot: fixedExportRenderer(func(_ context.Context, _ publication.DirectExport, _ []byte, _ func(string) ([]byte, error)) ([]byte, string, error) {
 				return []byte("<!doctype html>ok"), "", nil
-			},
+			}),
 			write:     workspace.WriteExportHTMLContext,
 			onSuccess: func() { successCount.Add(1) },
 		})
@@ -400,9 +400,9 @@ func TestH15AsyncExportPreflightEmptyPathAndTemplateSameFileProtection(t *testin
 		runDocumentExport(state, func(app.SaveFileOptions) (string, error) { return target, nil }, documentExportSpec{
 			defaultExt:     "html",
 			toastRenderErr: true,
-			render: func(context.Context, directExportRequest, []byte, func(string) ([]byte, error)) ([]byte, string, error) {
+			snapshot: fixedExportRenderer(func(context.Context, publication.DirectExport, []byte, func(string) ([]byte, error)) ([]byte, string, error) {
 				return nil, "", errors.New("boom render failed")
-			},
+			}),
 			write: workspace.WriteExportHTMLContext,
 		})
 		waitForDirectExport(t, state, driver)
@@ -491,11 +491,15 @@ func TestH16AllDirectExportFormatsUseAsyncLifecycle(t *testing.T) {
 
 	// Verify five-locale snapshot preservation (zh-TW / ja / ko do not degrade to zh-CN/en).
 	for _, loc := range []i18n.Locale{"zh-TW", "ja", "ko"} {
-		req := directExportRequest{locale: loc}
-		got := req.local("已取消导出", "Export canceled")
+		req := publication.DirectExport{Locale: loc}
+		got := req.Local("已取消导出", "Export canceled")
 		want := i18n.Legacy(loc, "已取消导出", "Export canceled")
 		if got != want || got == "已取消导出" || got == "Export canceled" {
 			t.Fatalf("locale %s degraded: got %q, want %q", loc, got, want)
 		}
 	}
+}
+
+func fixedExportRenderer(render publication.Renderer) func(*model, *session.Document) publication.Renderer {
+	return func(*model, *session.Document) publication.Renderer { return render }
 }

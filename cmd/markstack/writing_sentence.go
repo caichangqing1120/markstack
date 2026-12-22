@@ -64,15 +64,15 @@ func paintSentenceMask(state *model, canvas *gfx.Canvas, bounds ui.Rect, color u
 	fill(bounds.X, right.Y+right.Height, bounds.Width, bounds.Y+bounds.Height-right.Y-right.Height)
 }
 
-func sentenceSourceRuns(state *model, line string, palette colors, runs []components.CodeEditorRun, start, end int) []components.CodeEditorRun {
+func (writing *writingMotion) sentenceSourceRuns(line string, palette colors, runs []components.CodeEditorRun, start, end int) []components.CodeEditorRun {
 	if end <= 0 || start >= len(line) {
-		return state.sourceFocusRuns(line, palette, runs, true)
+		return writing.sourceFocusRuns(line, palette, runs, true)
 	}
 	if start <= 0 && end >= len(line) {
 		return markdownSourceRuns(line, palette, runs)
 	}
-	base := markdownSourceRuns(line, palette, state.focusRuns[:0])
-	state.focusRuns = base
+	base := markdownSourceRuns(line, palette, writing.focusRuns[:0])
+	writing.focusRuns = base
 	runs = runs[:0]
 	emit := func(a, b int, c ui.Color) {
 		for a < b {

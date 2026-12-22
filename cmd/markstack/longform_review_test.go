@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/vivaui/viva/text"
+
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -210,7 +212,7 @@ func TestExperienceOutlineFoldAllowsLocalParagraphUpdate(t *testing.T) {
 	d.ResetCleanContent("示例.md", src)
 	s.resetDocumentView()
 	s.mode = renderedMode
-	s.outline = true
+	s.panes.Outline = true
 	if err := driver.Resize(1100, 690); err != nil {
 		t.Fatal(err)
 	}
@@ -221,14 +223,14 @@ func TestExperienceOutlineFoldAllowsLocalParagraphUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	clickID(t, driver, renderedRows.At(1))
-	before := &s.outlinePanel.entries[1]
+	before := &s.outlinePanel.Entries[1]
 	if err := driver.Type("字"); err != nil {
 		t.Fatal(err)
 	}
 	if s.rich.commandSnapshot == nil || !s.rich.commandSnapshot.Local {
 		t.Fatal("expected local paragraph patch")
 	}
-	if &s.outlinePanel.entries[1] != before || s.outlinePanel.entries[1].start != strings.Index(d.Text(), "# 隐藏") || !s.preview.blocks[3].folded {
+	if &s.outlinePanel.Entries[1] != before || s.outlinePanel.Entries[1].Start != strings.Index(d.Text(), "# 隐藏") || !s.preview.blocks[3].folded {
 		t.Fatal("visible paragraph edit rebuilt or mispositioned outline")
 	}
 }
@@ -238,7 +240,7 @@ func TestExperienceOutlineFoldCommitAndPreeditInOneFrame(t *testing.T) {
 	d := s.session.Current()
 	src := "# 上一节\n\n隐藏段\n\n# 输入\n\n末段"
 	d.ResetCleanContent("组合输入.md", src)
-	s.mode, s.outline = editMode, true
+	s.mode, s.panes.Outline = editMode, true
 	s.resetDocumentView()
 	d.Editor.MoveTo(d.Editor.RuneCount(), false)
 	if !toggleSectionFold(s, 0) {
@@ -254,8 +256,8 @@ func TestExperienceOutlineFoldCommitAndPreeditInOneFrame(t *testing.T) {
 		t.Fatal(err)
 	}
 	v := syncLongDocument(s)
-	if v.source != src+"한" || s.outlinePanel.source != v.source || len(v.position.Edits) != 1 || v.position.Edits[0] != len(src+"한") {
-		t.Fatalf("committed text=%q, panel=%q edits=%v", v.source, s.outlinePanel.source, v.position.Edits)
+	if v.source != src+"한" || s.outlinePanel.Source != v.source || len(v.position.Edits) != 1 || v.position.Edits[0] != len(src+"한") {
+		t.Fatalf("committed text=%q, panel=%q edits=%v", v.source, s.outlinePanel.Source, v.position.Edits)
 	}
 	d.Editor.CancelComposition()
 	if syncLongDocument(s).source != src+"한" || len(v.position.Edits) != 1 || v.position.Edits[0] != len(src+"한") {
@@ -275,7 +277,7 @@ func TestExperienceOutlineFoldSourceReuse(t *testing.T) {
 		d := s.session.Current()
 		src := "# 第一节\n\n起始段落\n\n# 隐藏节\n\n" + strings.Repeat("隐藏段落\n\n", 450) + "# 下一节\n\n结束"
 		d.ResetCleanContent("示例.md", src)
-		s.mode, s.outline = mode, false
+		s.mode, s.panes.Outline = mode, false
 		s.resetDocumentView()
 		d.Editor.MoveTo(d.Editor.RuneIndex(strings.Index(src, "始段")), false)
 		if !toggleSectionFold(s, 1) {
@@ -284,14 +286,14 @@ func TestExperienceOutlineFoldSourceReuse(t *testing.T) {
 		if err := driver.Resize(1100, 690); err != nil {
 			t.Fatal(err)
 		}
-		before := &s.outlinePanel.entries[1]
+		before := &s.outlinePanel.Entries[1]
 		d.Editor.Insert("字")
 		s.invalidator.Invalidate()
 		if err := driver.Pump(); err != nil {
 			t.Fatal(err)
 		}
 		captureLongDocument(s, d)
-		if &s.outlinePanel.entries[1] != before || s.outlinePanel.entries[1].start != strings.Index(d.Text(), "# 隐藏") || len(s.preview.folds) != 1 || s.preview.folds[0].end != strings.Index(d.Text(), "# 下一") {
+		if &s.outlinePanel.Entries[1] != before || s.outlinePanel.Entries[1].Start != strings.Index(d.Text(), "# 隐藏") || len(s.preview.folds) != 1 || s.preview.folds[0].End != strings.Index(d.Text(), "# 下一") {
 			t.Errorf("mode %s: rebuilt or stale outline", mode)
 		}
 		d.Editor.MoveTo(d.Editor.RuneIndex(strings.Index(d.Text(), "起字")), false)
@@ -300,8 +302,8 @@ func TestExperienceOutlineFoldSourceReuse(t *testing.T) {
 		if err := driver.Pump(); err != nil {
 			t.Fatal(err)
 		}
-		if len(s.outlinePanel.entries) != 4 || s.outlinePanel.entries[1].Title != "起字始段落" {
-			t.Fatalf("mode %s: stale after syntax edit %+v", mode, s.outlinePanel.entries)
+		if len(s.outlinePanel.Entries) != 4 || s.outlinePanel.Entries[1].Title != "起字始段落" {
+			t.Fatalf("mode %s: stale after syntax edit %+v", mode, s.outlinePanel.Entries)
 		}
 	}
 }
@@ -319,11 +321,11 @@ func TestExperienceOutlineFoldTypingInListsAndQuotes(t *testing.T) {
 			if !toggleSectionFold(s, 1) {
 				t.Fatal("initial fold")
 			}
-			before := &s.outlinePanel.entries[1]
+			before := &s.outlinePanel.Entries[1]
 			for _, value := range []string{"词", "，", "短句。", "下一句"} {
 				d.Editor.Insert(value)
 				prepareDocumentFolds(s)
-				if &s.outlinePanel.entries[1] != before || s.outlinePanel.entries[1].start != strings.Index(d.Text(), "# 隐藏") || len(s.preview.folds) != 1 {
+				if &s.outlinePanel.Entries[1] != before || s.outlinePanel.Entries[1].Start != strings.Index(d.Text(), "# 隐藏") || len(s.preview.folds) != 1 {
 					t.Fatalf("rebuilt or stale outline after inserting %q", value)
 				}
 			}
@@ -364,7 +366,7 @@ func TestExperienceSplitModeReusesPlainParagraph(t *testing.T) {
 			t.Error("split typing did not reuse the retired projection")
 		}
 	}
-	if got := renderedPlain(&s.parsed, 1); got != "开篇新增，这里文字" {
+	if got := markdownview.Plain(&s.parsed, 1); got != "开篇新增，这里文字" {
 		t.Errorf("preview text %q", got)
 	}
 	d.Editor.BreakUndoGroup()
@@ -384,14 +386,14 @@ func TestExperienceSplitModeReusesPlainParagraph(t *testing.T) {
 		t.Fatal("undo")
 	}
 	refresh()
-	if got := renderedPlain(&s.parsed, 1); got != "开篇新增，这里文字" {
+	if got := markdownview.Plain(&s.parsed, 1); got != "开篇新增，这里文字" {
 		t.Fatal(got)
 	}
 	if !d.Editor.Redo() {
 		t.Fatal("redo")
 	}
 	refresh()
-	if got := renderedPlain(&s.parsed, 1); got != "开篇新增，这里句文字" {
+	if got := markdownview.Plain(&s.parsed, 1); got != "开篇新增，这里句文字" {
 		t.Fatal(got)
 	}
 	s.mode = readMode
@@ -406,7 +408,7 @@ func TestExperienceSplitModeReusesPlainParagraph(t *testing.T) {
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
-	if renderedPlain(&s.parsed, 2) != "新标题" || !s.preview.blocks[5].folded {
+	if markdownview.Plain(&s.parsed, 2) != "新标题" || !s.preview.blocks[5].folded {
 		t.Error("structure change not reflected")
 	}
 }

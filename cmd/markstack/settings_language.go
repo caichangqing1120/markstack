@@ -35,11 +35,6 @@ func (state *model) effectiveLocale() i18n.Locale {
 	return state.chrome.locale.Resolve(locale)
 }
 
-func (state *model) chineseUI() bool {
-	locale := state.effectiveLocale()
-	return locale == i18n.ZhCN || locale == i18n.ZhTW
-}
-
 func languageSettingOptions(local func(string, string) string) []settingOption {
 	ids := []gfx.ID{languageSystemID, languageChineseID, languageTraditionalID, languageEnglishID, languageJapaneseID, languageKoreanID}
 	choices := i18n.LanguageChoices(local)

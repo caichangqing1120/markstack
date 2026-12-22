@@ -3,30 +3,18 @@ package main
 import (
 	"fmt"
 	"strings"
-	"sync"
 	"time"
-	"unicode/utf8"
 	"weak"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/historydiff"
 	"markstack/internal/icons"
 	"markstack/internal/session"
 )
-
-func (state *model) snapshotReasonLabel(reason string) string {
-	switch reason {
-	case session.SnapshotReasonAutoSave:
-		return state.local("自动保存", "Auto-save")
-	case session.SnapshotReasonBeforeRestore:
-		return state.local("恢复前备份", "Pre-restore")
-	default:
-		return state.local("手动保存", "Saved")
-	}
-}
 
 var (
 	localHistoryDeleteIDs  = controlTree.Sub(page, controlTree.Name("local-history-delete"))
@@ -65,293 +53,6 @@ type localHistoryLayout struct {
 	key    localHistoryLayoutKey
 	rows   []localHistoryWrappedRow
 	totalH float32
-}
-
-var (
-	localHistoryLayoutMu    sync.Mutex
-	localHistoryLayoutCache localHistoryLayout
-
-	localHistorySelectionMu  sync.Mutex
-	localHistorySelectionMap = map[*localHistoryModal]*localHistorySelectionState{}
-)
-
-type localHistoryPoint struct {
-	line   int
-	offset int // byte offset in display string
-}
-
-type localHistorySelectionState struct {
-	filePath   string
-	previewID  string
-	previewDoc string
-	showFull   bool
-	active     bool
-	dragging   bool
-	anchor     localHistoryPoint
-	head       localHistoryPoint
-}
-
-func (a localHistoryPoint) less(b localHistoryPoint) bool {
-	if a.line != b.line {
-		return a.line < b.line
-	}
-	return a.offset < b.offset
-}
-
-func localHistorySelectionFor(h *localHistoryModal) *localHistorySelectionState {
-	localHistorySelectionMu.Lock()
-	defer localHistorySelectionMu.Unlock()
-	sel := localHistorySelectionMap[h]
-	if sel == nil {
-		sel = &localHistorySelectionState{}
-		localHistorySelectionMap[h] = sel
-	}
-	if sel.filePath != h.filePath || sel.previewID != h.previewID || sel.previewDoc != h.previewDoc || sel.showFull != h.showFull {
-		*sel = localHistorySelectionState{
-			filePath:   h.filePath,
-			previewID:  h.previewID,
-			previewDoc: h.previewDoc,
-			showFull:   h.showFull,
-		}
-	}
-	return sel
-}
-
-func clearLocalHistorySelection(h *localHistoryModal) {
-	localHistorySelectionMu.Lock()
-	delete(localHistorySelectionMap, h)
-	localHistorySelectionMu.Unlock()
-}
-
-func (sel *localHistorySelectionState) ordered() (start, end localHistoryPoint, ok bool) {
-	if sel == nil || !sel.active || sel.anchor == sel.head {
-		return localHistoryPoint{}, localHistoryPoint{}, false
-	}
-	if sel.head.less(sel.anchor) {
-		return sel.head, sel.anchor, true
-	}
-	return sel.anchor, sel.head, true
-}
-
-// mapInlineSpansToDisplay maps byte offsets in raw text to byte offsets in display
-// text where tabs are expanded to 4 spaces and invalid UTF-8 bytes become U+FFFD.
-func mapInlineSpansToDisplay(raw string, spans []historydiff.InlineSpan) []historydiff.InlineSpan {
-	if len(spans) == 0 {
-		return nil
-	}
-	rawToDisp := make([]int, len(raw)+1)
-	dispPos := 0
-	for i := 0; i < len(raw); {
-		rawToDisp[i] = dispPos
-		r, sz := utf8.DecodeRuneInString(raw[i:])
-		switch {
-		case r == utf8.RuneError && sz == 1 && raw[i] >= utf8.RuneSelf:
-			dispPos += len("\uFFFD")
-			i++
-		case r == '\t':
-			dispPos += 4
-			i++
-		default:
-			for k := 1; k < sz && i+k < len(raw); k++ {
-				rawToDisp[i+k] = dispPos
-			}
-			dispPos += sz
-			i += sz
-		}
-	}
-	rawToDisp[len(raw)] = dispPos
-
-	out := make([]historydiff.InlineSpan, 0, len(spans))
-	for _, sp := range spans {
-		s := max(0, min(sp.Start, len(raw)))
-		e := max(s, min(sp.End, len(raw)))
-		ds, de := rawToDisp[s], rawToDisp[e]
-		if de > ds {
-			out = append(out, historydiff.InlineSpan{Start: ds, End: de, Changed: sp.Changed})
-		}
-	}
-	return out
-}
-
-// displayOffsetToRawByte maps a byte offset in display text back to the original
-// logical line byte offset so copied text preserves raw tabs and valid UTF-8 boundaries.
-func displayOffsetToRawByte(raw string, dispOffset int) int {
-	if dispOffset <= 0 || raw == "" {
-		return 0
-	}
-	dispPos := 0
-	for i := 0; i < len(raw); {
-		if dispPos >= dispOffset {
-			return i
-		}
-		r, sz := utf8.DecodeRuneInString(raw[i:])
-		step := sz
-		rawStep := sz
-		switch {
-		case r == utf8.RuneError && sz == 1 && raw[i] >= utf8.RuneSelf:
-			step = len("\uFFFD")
-			rawStep = 1
-		case r == '\t':
-			step = 4
-			rawStep = 1
-		}
-		if dispPos+step > dispOffset {
-			if dispOffset-dispPos >= step/2 {
-				return i + rawStep
-			}
-			return i
-		}
-		dispPos += step
-		i += rawStep
-	}
-	return len(raw)
-}
-
-func localHistoryPointAt(canvas *gfx.Canvas, h *localHistoryModal, layoutRows []localHistoryWrappedRow, style gfx.TextStyle, textX float32, pt ui.Point) (localHistoryPoint, bool) {
-	if len(layoutRows) == 0 {
-		return localHistoryPoint{}, false
-	}
-	contentY := pt.Y - h.diffRect.Y + h.diffScroll
-	rowIdx := len(layoutRows) - 1
-	if contentY < layoutRows[0].top {
-		rowIdx = 0
-	} else {
-		for i, lr := range layoutRows {
-			if contentY < lr.top+lr.height {
-				rowIdx = i
-				break
-			}
-		}
-	}
-	lr := layoutRows[rowIdx]
-	if len(lr.rows) == 0 {
-		return localHistoryPoint{line: rowIdx, offset: 0}, true
-	}
-	relY := contentY - (lr.top + localHistoryRowPadY/2)
-	subIdx := int(relY / localHistoryVisualLineH)
-	if subIdx < 0 {
-		subIdx = 0
-	}
-	if subIdx >= len(lr.rows) {
-		subIdx = len(lr.rows) - 1
-	}
-	seg := lr.rows[subIdx]
-	subText := lr.display[seg.Start:seg.End]
-	relX := pt.X - textX
-	subOff := 0
-	if relX > 0 && subText != "" {
-		subOff = canvas.TextOffsetAtStyle(subText, style, relX)
-	}
-	return localHistoryPoint{line: rowIdx, offset: seg.Start + subOff}, true
-}
-
-func (h *localHistoryModal) selectedText() string {
-	sel := localHistorySelectionFor(h)
-	start, end, ok := sel.ordered()
-	if !ok {
-		return ""
-	}
-	lineCount := len(h.diff.Lines)
-	if h.showFull {
-		lineCount = len(h.previewLines)
-	}
-	if lineCount == 0 || start.line < 0 || start.line >= lineCount {
-		return ""
-	}
-	endLine := min(end.line, lineCount-1)
-	var out strings.Builder
-	for lineIdx := start.line; lineIdx <= endLine; lineIdx++ {
-		raw := ""
-		if h.showFull {
-			raw = h.previewLines[lineIdx]
-		} else {
-			raw = h.diff.Lines[lineIdx].Text
-		}
-		from := 0
-		if lineIdx == start.line {
-			from = displayOffsetToRawByte(raw, start.offset)
-		}
-		to := len(raw)
-		if lineIdx == endLine {
-			to = displayOffsetToRawByte(raw, end.offset)
-		}
-		if from > to {
-			from = to
-		}
-		out.WriteString(raw[from:to])
-		if lineIdx < endLine {
-			out.WriteByte('\n')
-		}
-	}
-	return out.String()
-}
-
-func wrapLocalHistoryDisplay(canvas *gfx.Canvas, raw string, style gfx.TextStyle, width float32) (string, []gfx.TextRow) {
-	display := raw
-	if !utf8.ValidString(display) {
-		display = strings.ToValidUTF8(display, "\uFFFD")
-	}
-	if strings.ContainsRune(display, '\t') {
-		display = strings.ReplaceAll(display, "\t", "    ")
-	}
-	if display == "" {
-		return "", []gfx.TextRow{{Start: 0, End: 0}}
-	}
-	rows := canvas.WrapRowsStyle(nil, display, style, max(24, width))
-	if len(rows) == 0 {
-		rows = []gfx.TextRow{{Start: 0, End: len(display)}}
-	}
-	return display, rows
-}
-
-func computeLocalHistoryLayout(canvas *gfx.Canvas, h *localHistoryModal, style gfx.TextStyle, width float32) ([]localHistoryWrappedRow, float32) {
-	lineCount := len(h.diff.Lines)
-	if h.showFull {
-		lineCount = len(h.previewLines)
-	}
-	key := localHistoryLayoutKey{
-		canvas:         weak.Make(canvas),
-		filePath:       h.filePath,
-		previewID:      h.previewID,
-		previewDoc:     h.previewDoc,
-		showFull:       h.showFull,
-		lineCount:      lineCount,
-		width:          width,
-		fontGeneration: canvas.FontGeneration(),
-	}
-	localHistoryLayoutMu.Lock()
-	if localHistoryLayoutCache.key == key && len(localHistoryLayoutCache.rows) == lineCount {
-		rows, totalH := localHistoryLayoutCache.rows, localHistoryLayoutCache.totalH
-		localHistoryLayoutMu.Unlock()
-		return rows, totalH
-	}
-	localHistoryLayoutMu.Unlock()
-
-	rows := make([]localHistoryWrappedRow, lineCount)
-	y := float32(6)
-	for i := 0; i < lineCount; i++ {
-		raw := ""
-		if h.showFull {
-			raw = h.previewLines[i]
-		} else {
-			raw = h.diff.Lines[i].Text
-		}
-		display, wrapped := wrapLocalHistoryDisplay(canvas, raw, style, width)
-		rowH := float32(len(wrapped))*localHistoryVisualLineH + localHistoryRowPadY
-		rows[i] = localHistoryWrappedRow{
-			top:     y,
-			height:  rowH,
-			display: display,
-			rows:    wrapped,
-		}
-		y += rowH
-	}
-	totalH := y + 6
-
-	localHistoryLayoutMu.Lock()
-	localHistoryLayoutCache = localHistoryLayout{key: key, rows: rows, totalH: totalH}
-	localHistoryLayoutMu.Unlock()
-	return rows, totalH
 }
 
 func (h *localHistoryModal) copyParagraph(state *model, raw string) {
@@ -407,14 +108,14 @@ func (state *model) onLocalHistoryKey(event gfx.KeyEvent) (gfx.EventResult, bool
 	}
 	switch event.Key {
 	case gfx.KeyEscape:
-		clearLocalHistorySelection(h)
+		h.selection = historydiff.Selection{}
 		state.closeLocalHistory()
 		return gfx.EventResult{Handled: true, Repaint: true}, true
 	case gfx.KeyUp, gfx.KeyDown:
 		if len(h.entries) == 0 {
 			return gfx.EventResult{Handled: true}, true
 		}
-		clearLocalHistorySelection(h)
+		h.selection = historydiff.Selection{}
 		delta := 1
 		if event.Key == gfx.KeyUp {
 			delta = -1
@@ -439,7 +140,7 @@ func (state *model) onLocalHistoryKey(event gfx.KeyEvent) (gfx.EventResult, bool
 		if _, isCopy := event.Target.In(localHistoryCopyIDs); isCopy {
 			return gfx.EventResult{}, false
 		}
-		clearLocalHistorySelection(h)
+		h.selection = historydiff.Selection{}
 		state.restoreLocalSnapshot(h.selected)
 		return gfx.EventResult{Handled: true, Repaint: true}, true
 	}
@@ -452,7 +153,7 @@ func (state *model) paintLocalHistory(canvas *gfx.Canvas, palette colors, viewpo
 		return
 	}
 	state.syncLocalHistoryPreview()
-	zh := state.chineseUI()
+	zh := state.effectiveLocale().Chinese()
 
 	canvas.PushLayer(layerOverlayPanel)
 	canvas.PushFocusScope(localHistoryScope)
@@ -472,7 +173,7 @@ func (state *model) paintLocalHistory(canvas *gfx.Canvas, palette colors, viewpo
 	}
 
 	// Header
-	canvas.Label(state.local("本地历史版本与差异对比", "Local Version History & Diff"), ui.Rect{X: box.X + 20, Y: box.Y + 14, Width: width - 80, Height: 26}, gfx.TextStyle{Size: state.uiSize(15), Weight: gfx.WeightSemibold, Color: palette.ink})
+	canvas.Label(state.local("本地历史版本与差异对比", "Local Version History & Diff"), ui.Rect{X: box.X + 20, Y: box.Y + 14, Width: width - 80, Height: 26}, gfx.TextStyle{Size: state.preferences.UISize(15), Weight: gfx.WeightSemibold, Color: palette.ink})
 	iconButton(canvas, localHistoryCloseID, icons.X, "", state.local("关闭", "Close"), ui.Rect{X: box.X + width - 42, Y: box.Y + 13, Width: 28, Height: 28}, false, false, palette, state.closeLocalHistory)
 	canvas.Fill(ui.Rect{X: box.X, Y: box.Y + 48, Width: width, Height: 1}, palette.border)
 
@@ -481,7 +182,7 @@ func (state *model) paintLocalHistory(canvas *gfx.Canvas, palette colors, viewpo
 	if len(h.entries) == 0 {
 		h.listRect = ui.Rect{}
 		h.diffRect = ui.Rect{}
-		canvas.LabelCenter(state.local("暂无保存快照（每次保存会自动记录版本）", "No snapshots yet (created automatically on Save)"), ui.Rect{X: box.X + 20, Y: bodyTop, Width: width - 40, Height: bodyH}, gfx.TextStyle{Size: state.uiSize(13), Color: palette.muted})
+		canvas.LabelCenter(state.local("暂无保存快照（每次保存会自动记录版本）", "No snapshots yet (created automatically on Save)"), ui.Rect{X: box.X + 20, Y: bodyTop, Width: width - 40, Height: bodyH}, gfx.TextStyle{Size: state.preferences.UISize(13), Color: palette.muted})
 	} else {
 		leftW := min(float32(256), max(190, width*0.33))
 		h.listRect = ui.Rect{X: box.X + 12, Y: bodyTop, Width: leftW, Height: bodyH}
@@ -506,15 +207,15 @@ func (state *model) paintLocalHistory(canvas *gfx.Canvas, palette colors, viewpo
 			}
 			relTime := historydiff.RelativeTime(entry.Timestamp, now, zh)
 			stamp := entry.Timestamp.Local().Format("01-02 15:04:05")
-			reasonTag := state.snapshotReasonLabel(entry.Reason)
+			reasonTag := session.SnapshotReasonLabel(state.effectiveLocale(), entry.Reason)
 			meta := fmt.Sprintf(state.local("%d 行 · %.1f KiB · %s", "%d lines · %.1f KiB · %s"), entry.Lines, float64(entry.Size)/1024.0, reasonTag)
 			titleColor := palette.ink
 			if i == h.selected {
 				titleColor = palette.accent
 			}
 			textW := row.Width - 38
-			canvas.Label(ellipsizeWeight(canvas, relTime+"  "+stamp, textW, state.uiSize(12.5), gfx.WeightMedium), ui.Rect{X: row.X + 10, Y: row.Y + 4, Width: textW, Height: 18}, gfx.TextStyle{Size: state.uiSize(12.5), Weight: gfx.WeightMedium, Color: titleColor})
-			canvas.Label(ellipsize(canvas, meta, textW, state.uiSize(11)), ui.Rect{X: row.X + 10, Y: row.Y + 23, Width: textW, Height: 16}, gfx.TextStyle{Size: state.uiSize(11), Color: palette.muted})
+			canvas.Label(ellipsizeWeight(canvas, relTime+"  "+stamp, textW, state.preferences.UISize(12.5), gfx.WeightMedium), ui.Rect{X: row.X + 10, Y: row.Y + 4, Width: textW, Height: 18}, gfx.TextStyle{Size: state.preferences.UISize(12.5), Weight: gfx.WeightMedium, Color: titleColor})
+			canvas.Label(ellipsize(canvas, meta, textW, state.preferences.UISize(11)), ui.Rect{X: row.X + 10, Y: row.Y + 23, Width: textW, Height: 16}, gfx.TextStyle{Size: state.preferences.UISize(11), Color: palette.muted})
 			canvas.HitWithOptions(id, ui.Rect{X: row.X, Y: row.Y, Width: row.Width - 28, Height: row.Height}, stamp+" "+meta, gfx.HitOptions{Role: gfx.RoleButton, Selected: i == h.selected})
 			if canvas.Clicked(id) {
 				idx := i
@@ -546,21 +247,24 @@ func (state *model) paintLocalHistory(canvas *gfx.Canvas, palette colors, viewpo
 			{id: localHistoryModeDiffID, value: "diff", caption: state.local("对比当前", "Diff")},
 			{id: localHistoryModeFullID, value: "full", caption: state.local("完整内容", "Full")},
 		}, true, palette, func(value string) {
-			h.showFull = value == "full"
+			if full := value == "full"; h.showFull != full {
+				h.selection = historydiff.Selection{}
+				h.showFull = full
+			}
 			h.diffScroll = 0
 		})
 		if !h.showFull {
 			dirX := paneX + 182
 			addText := fmt.Sprintf("+%d", h.diff.Added)
 			remText := fmt.Sprintf("-%d", h.diff.Removed)
-			addW := canvas.TextWidthStyle(addText, gfx.TextStyle{Size: state.uiSize(11.5), Weight: gfx.WeightSemibold, Mono: true}) + 6
-			remW := canvas.TextWidthStyle(remText, gfx.TextStyle{Size: state.uiSize(11.5), Weight: gfx.WeightSemibold, Mono: true}) + 6
-			canvas.Label(addText, ui.Rect{X: dirX, Y: modeY, Width: addW, Height: 26}, gfx.TextStyle{Size: state.uiSize(11.5), Weight: gfx.WeightSemibold, Color: palette.success, Mono: true})
-			canvas.Label(remText, ui.Rect{X: dirX + addW + 2, Y: modeY, Width: remW, Height: 26}, gfx.TextStyle{Size: state.uiSize(11.5), Weight: gfx.WeightSemibold, Color: palette.danger, Mono: true})
+			addW := canvas.TextWidthStyle(addText, gfx.TextStyle{Size: state.preferences.UISize(11.5), Weight: gfx.WeightSemibold, Mono: true}) + 6
+			remW := canvas.TextWidthStyle(remText, gfx.TextStyle{Size: state.preferences.UISize(11.5), Weight: gfx.WeightSemibold, Mono: true}) + 6
+			canvas.Label(addText, ui.Rect{X: dirX, Y: modeY, Width: addW, Height: 26}, gfx.TextStyle{Size: state.preferences.UISize(11.5), Weight: gfx.WeightSemibold, Color: palette.success, Mono: true})
+			canvas.Label(remText, ui.Rect{X: dirX + addW + 2, Y: modeY, Width: remW, Height: 26}, gfx.TextStyle{Size: state.preferences.UISize(11.5), Weight: gfx.WeightSemibold, Color: palette.danger, Mono: true})
 			hintX := dirX + addW + remW + 10
 			if avail := paneX + paneW - hintX; avail >= 72 {
 				dirLabel := state.local("所选快照 → 当前文档", "Snapshot → Current")
-				canvas.Label(ellipsize(canvas, dirLabel, avail, state.uiSize(11)), ui.Rect{X: hintX, Y: modeY, Width: avail, Height: 26}, gfx.TextStyle{Size: state.uiSize(11), Color: palette.muted})
+				canvas.Label(ellipsize(canvas, dirLabel, avail, state.preferences.UISize(11)), ui.Rect{X: hintX, Y: modeY, Width: avail, Height: 26}, gfx.TextStyle{Size: state.preferences.UISize(11), Color: palette.muted})
 			}
 		}
 
@@ -573,7 +277,7 @@ func (state *model) paintLocalHistory(canvas *gfx.Canvas, palette colors, viewpo
 		canvas.RoundedBorder(h.diffRect, radiusMD, 1, palette.border, palette.bar)
 
 		baseTextStyle := gfx.TextStyle{Size: 11.5, Color: palette.ink, Mono: true}
-		selState := localHistorySelectionFor(h)
+		selState := &h.selection
 		diffDragRect := ui.Rect{
 			X:      h.diffRect.X + 1,
 			Y:      h.diffRect.Y + 1,
@@ -581,17 +285,17 @@ func (state *model) paintLocalHistory(canvas *gfx.Canvas, palette colors, viewpo
 			Height: max(0, h.diffRect.Height-2),
 		}
 		paintSubRowSelection := func(lineIdx int, textX, subY float32, display string, seg gfx.TextRow, style gfx.TextStyle) {
-			selStart, selEnd, hasSel := selState.ordered()
-			if !hasSel || lineIdx < selStart.line || lineIdx > selEnd.line {
+			selStart, selEnd, hasSel := selState.Ordered()
+			if !hasSel || lineIdx < selStart.Line || lineIdx > selEnd.Line {
 				return
 			}
 			lineFrom := 0
-			if lineIdx == selStart.line {
-				lineFrom = selStart.offset
+			if lineIdx == selStart.Line {
+				lineFrom = selStart.Offset
 			}
 			lineTo := len(display)
-			if lineIdx == selEnd.line {
-				lineTo = selEnd.offset
+			if lineIdx == selEnd.Line {
+				lineTo = selEnd.Offset
 			}
 			lo := max(seg.Start, lineFrom)
 			hi := min(seg.End, lineTo)
@@ -614,28 +318,22 @@ func (state *model) paintLocalHistory(canvas *gfx.Canvas, palette colors, viewpo
 					return
 				}
 				if loc, valid := localHistoryPointAt(canvas, h, layoutRows, baseTextStyle, textX, pt); valid {
-					selState.active = true
-					selState.dragging = true
-					selState.anchor = loc
-					selState.head = loc
+					selState.Begin(loc)
 					canvas.Consume()
 				}
 			case gfx.PointerMove:
-				if selState.dragging {
+				if selState.Dragging() {
 					if loc, valid := localHistoryPointAt(canvas, h, layoutRows, baseTextStyle, textX, pt); valid {
-						selState.head = loc
+						selState.Move(loc)
 						canvas.Consume()
 					}
 				}
 			case gfx.PointerUp:
-				if selState.dragging {
+				if selState.Dragging() {
 					if loc, valid := localHistoryPointAt(canvas, h, layoutRows, baseTextStyle, textX, pt); valid {
-						selState.head = loc
+						selState.Move(loc)
 					}
-					selState.dragging = false
-					if selState.anchor == selState.head {
-						selState.active = false
-					}
+					selState.End()
 					canvas.Consume()
 				}
 			}
@@ -730,7 +428,7 @@ func (state *model) paintLocalHistory(canvas *gfx.Canvas, palette colors, viewpo
 				lineStyle := gfx.TextStyle{Size: 11.5, Color: textColor, Mono: true}
 				var dispInline []historydiff.InlineSpan
 				if len(dl.Inline) > 0 && inlineHighlight.Alpha > 0 {
-					dispInline = mapInlineSpansToDisplay(dl.Text, dl.Inline)
+					dispInline = historydiff.DisplaySpans(dl.Text, dl.Inline)
 				}
 				for subIdx, seg := range lr.rows {
 					subY := y + localHistoryRowPadY/2 + float32(subIdx)*localHistoryVisualLineH
@@ -763,14 +461,14 @@ func (state *model) paintLocalHistory(canvas *gfx.Canvas, palette colors, viewpo
 			canvas.Unclip()
 			if h.diff.Added > 0 || h.diff.Removed > 0 {
 				note := state.local("注：绿行为当前较快照新增，点击「恢复此版本」将还原为左侧所选快照（恢复前自动备份当前内容）", "Note: Green lines were added after this snapshot; restoring reverts to the snapshot (current state is auto-backed up)")
-				canvas.Label(ellipsize(canvas, note, paneW, state.uiSize(10.5)), ui.Rect{X: paneX + 2, Y: h.diffRect.Y + h.diffRect.Height + 4, Width: paneW - 4, Height: 16}, gfx.TextStyle{Size: state.uiSize(10.5), Color: palette.muted})
+				canvas.Label(ellipsize(canvas, note, paneW, state.preferences.UISize(10.5)), ui.Rect{X: paneX + 2, Y: h.diffRect.Y + h.diffRect.Height + 4, Width: paneW - 4, Height: 16}, gfx.TextStyle{Size: state.preferences.UISize(10.5), Color: palette.muted})
 			}
 		}
 	}
 
 	footerY := box.Y + height - 44
 	canvas.Fill(ui.Rect{X: box.X, Y: footerY - 8, Width: width, Height: 1}, palette.border)
-	canvas.Label(state.local("↑↓ 切换版本   Enter 恢复   Esc 关闭", "↑↓ Select   Enter Restore   Esc Close"), ui.Rect{X: box.X + 20, Y: footerY, Width: width - 180, Height: 30}, gfx.TextStyle{Size: state.uiSize(11.5), Color: palette.muted})
+	canvas.Label(state.local("↑↓ 切换版本   Enter 恢复   Esc 关闭", "↑↓ Select   Enter Restore   Esc Close"), ui.Rect{X: box.X + 20, Y: footerY, Width: width - 180, Height: 30}, gfx.TextStyle{Size: state.preferences.UISize(11.5), Color: palette.muted})
 	disabled := len(h.entries) == 0 || h.selected < 0 || h.selected >= len(h.entries)
 	paintStyledButton(canvas, localHistoryRestoreID, state.local("恢复此版本", "Restore Snapshot"), "", icons.Check, ui.Rect{X: box.X + width - 148, Y: footerY, Width: 128, Height: 30}, btnPrimary, false, disabled, palette, func() {
 		state.restoreLocalSnapshot(h.selected)

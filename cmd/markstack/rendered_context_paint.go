@@ -2,15 +2,17 @@ package main
 
 import (
 	"fmt"
+	"unicode/utf8"
+
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
 	"markstack/internal/markdownsyntax"
-	"unicode/utf8"
 )
 
 func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme, viewport ui.Rect) {
@@ -21,7 +23,7 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 			menu.selection = menu.owner.Selection()
 		}
 	}
-	state.captureCodeContextSelection(canvas, theme)
+	state.renderedContext.captureCodeSelection(&state.codeBlock, canvas, theme)
 	if menu := &state.renderedContext; menu.open && menu.tablePlaceCaret {
 		menu.tablePlaceCaret = false
 		if offset, ok := state.table.OffsetAt(menu.point); ok && offset >= 0 && offset <= len(menu.value) {
@@ -34,7 +36,7 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 		return
 	}
 	_, palette := state.look()
-	theme.Metrics.FontSizeM = state.uiSize(13)
+	theme.Metrics.FontSizeM = state.preferences.UISize(13)
 	const rowHeight = float32(26)
 	context := state.renderedContext
 	aiCandidate := state.renderedContextCanAI(context)
@@ -62,10 +64,10 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 		)
 	}
 	items = append(items,
-		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextCopyPlain), Label: state.local("复制为纯文本", "Copy as Plain Text"), Icon: icons.Copy, Shortcut: state.keybindingLabel(keybindings.CopyPlain), Disabled: !canCopy && !canCopyPlain(state)},
+		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextCopyPlain), Label: state.local("复制为纯文本", "Copy as Plain Text"), Icon: icons.Copy, Shortcut: state.preferences.Shortcuts.Label(keybindings.CopyPlain), Disabled: !canCopy && !canCopyPlain(state)},
 		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPaste), Label: state.local("粘贴", "Paste"), Icon: icons.ClipboardPaste, Shortcut: shortcutLabel("V"), Disabled: !canPaste},
 		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPasteMarkdown), Label: state.local("粘贴为 Markdown", "Paste as Markdown"), Icon: icons.FileInput, Disabled: !canPaste},
-		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPastePlain), Label: state.local("粘贴纯文本", "Paste as Plain Text"), Icon: icons.ClipboardPaste, Shortcut: state.keybindingLabel(keybindings.PastePlain), Disabled: !canPaste || !canPasteClipboardPlain(state)},
+		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPastePlain), Label: state.local("粘贴纯文本", "Paste as Plain Text"), Icon: icons.ClipboardPaste, Shortcut: state.preferences.Shortcuts.Label(keybindings.PastePlain), Disabled: !canPaste || !canPasteClipboardPlain(state)},
 		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPasteSafe), Label: state.local("粘贴并保留安全格式", "Paste Keeping Safe Formatting"), Icon: icons.ClipboardPaste, Disabled: !canPaste || !canPasteClipboardPlain(state)},
 		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPasteMatch), Label: state.local("粘贴并匹配正文排版", "Paste Matching Document Style"), Icon: icons.ClipboardPaste, Disabled: !canPaste || !canPasteClipboardPlain(state)},
 		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextSelectAll), Label: state.local("全选", "Select All"), Icon: icons.TextSelect, Shortcut: shortcutLabel("A")},
@@ -111,7 +113,7 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 		}
 		formatItems = append(formatItems, components.ContextMenuItem{
 			ID: renderedContextItems.At(renderedContextBold + index), Label: formatLabels[index],
-			Icon: formatIcons[index], Shortcut: state.keybindingLabel(formatCommandAction(command)),
+			Icon: formatIcons[index], Shortcut: state.preferences.Shortcuts.Label(formatCommandAction(command)),
 		})
 	}
 	width, height := float32(172), 2*float32(components.DropdownMenuPadding)+4
@@ -331,7 +333,7 @@ func (state *model) paintRenderedInsertSubmenu(canvas *gfx.Canvas, theme ui.Them
 			ID:       renderedContextInsertItems.At(index),
 			Label:    state.local(entry.zh, entry.en),
 			Icon:     entry.icon,
-			Shortcut: state.keybindingLabel(formatCommandAction(entry.command)),
+			Shortcut: state.preferences.Shortcuts.Label(formatCommandAction(entry.command)),
 		}
 		items[index] = item
 		width = max(width, components.ContextMenuItemWidth(canvas, theme, prepareContextMenuItemKbd(canvas, item, palette)))
@@ -401,8 +403,8 @@ func (state *model) paintRenderedTableSubmenu(canvas *gfx.Canvas, theme ui.Theme
 	items := make([]components.ContextMenuItem, 0, len(tableSubActions))
 	for _, action := range tableSubActions {
 		item := components.ContextMenuItem{
-			ID: renderedContextTableItems.At(int(action)), Label: tableActionLabel(state, action),
-			Hint: tableActionHint(state, action), Shortcut: tableActionShortcut(state, action),
+			ID: renderedContextTableItems.At(int(action)), Label: tableActionLabel(state.effectiveLocale(), action),
+			Hint: tableActionHint(state.effectiveLocale(), &state.preferences.Shortcuts, action), Shortcut: tableActionShortcut(&state.preferences.Shortcuts, action),
 		}
 		switch action {
 		case markdownedit.AlignLeft, markdownedit.AlignCenter, markdownedit.AlignRight:
@@ -457,7 +459,7 @@ func (state *model) paintRenderedParagraphSubmenu(canvas *gfx.Canvas, theme ui.T
 		command := renderedContextParagraphFormats[index]
 		items[index] = components.ContextMenuItem{
 			ID: renderedContextParagraphItems.At(index), Label: label, Kind: components.ContextMenuRadio,
-			Selected: current == command, Shortcut: state.keybindingLabel(formatCommandAction(command)),
+			Selected: current == command, Shortcut: state.preferences.Shortcuts.Label(formatCommandAction(command)),
 		}
 		if command == cmdHeadingCenter {
 			items[index].Kind = components.ContextMenuCheckbox

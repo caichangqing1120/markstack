@@ -10,7 +10,9 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/markdownsyntax"
+	"markstack/internal/markdownview"
 )
 
 func TestCenteredHeadingCanBecomeOtherParagraphKinds(t *testing.T) {
@@ -315,8 +317,8 @@ func TestCenteringHeadingWithClosingHashesPreservesVisibleTitle(t *testing.T) {
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
-	if got := state.session.Current().Text(); !strings.Contains(got, markdownsyntax.CenterHeadingMarker+" #\n") || state.mode != renderedMode || renderedPlain(&state.parsed, 0) != "标题" || !state.rich.active {
-		t.Fatalf("closing hashes changed heading: %q visible=%q", state.session.Current().Text(), renderedPlain(&state.parsed, 0))
+	if got := state.session.Current().Text(); !strings.Contains(got, markdownsyntax.CenterHeadingMarker+" #\n") || state.mode != renderedMode || markdownview.Plain(&state.parsed, 0) != "标题" || !state.rich.active {
+		t.Fatalf("closing hashes changed heading: %q visible=%q", state.session.Current().Text(), markdownview.Plain(&state.parsed, 0))
 	}
 }
 

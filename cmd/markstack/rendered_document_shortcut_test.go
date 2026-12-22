@@ -83,7 +83,7 @@ func TestRenderedDocumentShortcutRestoresOwnedHistory(test *testing.T) {
 						switch kind {
 						case "format":
 							state.rich.input.SetSelection(beforeSelection)
-							state.applyBoldBlock()
+							state.runFormat(cmdBold)
 							state.invalidator.Invalidate()
 							if err := driver.Pump(); err != nil {
 								context.Fatal(err)
@@ -202,10 +202,10 @@ func TestRenderedDocumentShortcutKeepsFocusedFieldHistory(test *testing.T) {
 					context.Fatal(err)
 				}
 				navigateDocumentWithoutInput(context, state, driver, false)
-				focus, editor := searchID, state.search
+				focus, editor := searchID, state.searchInput.Editor
 				if field == "find" {
 					openDocumentFind(state)
-					focus, editor = findInputID, state.find.editor
+					focus, editor = findInputID, state.find.input.Editor
 					state.invalidator.Invalidate()
 					if err := driver.Pump(); err != nil {
 						context.Fatal(err)

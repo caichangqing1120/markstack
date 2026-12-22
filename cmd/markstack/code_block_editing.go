@@ -1,16 +1,20 @@
 package main
 
 import (
+	"strings"
+	"unicode/utf8"
+
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 	"markstack/internal/session"
-	"strings"
-	"unicode/utf8"
 )
 
 func (state *model) insertCodeNewline() {
@@ -22,27 +26,20 @@ func (state *model) insertCodeNewline() {
 	input := code.input
 	value := input.String()
 	position := byteOffsetOfRune(value, input.Caret())
-	start := formatLineStart(value, position)
-	line := value[start:formatLineEnd(value, start)]
+	start := markdownedit.FormatLineStart(value, position)
+	line := value[start:markdownedit.FormatLineEnd(value, start)]
 	indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
 	prefix := strings.TrimRight(value[start:position], " \t")
 	if prefix != "" && strings.ContainsRune("{[(:", rune(prefix[len(prefix)-1])) {
 		unit := "\t"
 		if strings.HasPrefix(indent, " ") && !strings.ContainsRune(indent, '\t') {
-			unit = strings.Repeat(" ", state.codeTabSize())
+			unit = strings.Repeat(" ", state.preferences.TabWidth())
 		}
 		indent += unit
 	}
 	before := directedCodeSelection(input)
 	input.Insert("\n" + indent)
 	state.syncCodeBlockEdit(current, &before)
-}
-
-func (state *model) codeTabSize() int {
-	if state.preferences.CodeTabSize == 2 {
-		return 2
-	}
-	return 4
 }
 
 func (state *model) exitCodeBlockToParagraph() gfx.EventResult {
@@ -58,7 +55,7 @@ func (state *model) exitCodeBlockToParagraph() gfx.EventResult {
 	}
 	index := code.renderedIndex + 1
 	blocks := markdownedit.Parse([]byte(code.source))
-	mapping := renderedMapping(&state.parsed, blocks)
+	mapping := markdownview.Mapping(&state.parsed, blocks)
 	if index < len(mapping) && mapping[index] >= 0 && blocks[mapping[index]].Editable {
 		result := state.activateRendered(index)
 		if state.rich.active {
@@ -99,13 +96,12 @@ func codeBoundaryNewline(source string, at int, fallback string) string {
 	}
 }
 
-func (state *model) isActiveTechnicalCodeBlock() bool {
-	code := &state.codeBlock
-	if !code.active || code.renderedIndex < 0 || code.renderedIndex >= len(state.parsed.Blocks) {
+func (code *codeBlockEditor) isTechnical(parsed *markdown.Document, displayMath map[int]bool) bool {
+	if !code.active || code.renderedIndex < 0 || code.renderedIndex >= len(parsed.Blocks) {
 		return false
 	}
-	math := code.block.Code.Math || (code.renderedIndex < len(state.preview.displayMath) && state.preview.displayMath[code.renderedIndex])
-	return technicalBlock(&state.parsed.Blocks[code.renderedIndex], math)
+	math := code.block.Code.Math || displayMath[code.renderedIndex]
+	return technicalBlock(&parsed.Blocks[code.renderedIndex], math)
 }
 
 func (state *model) deleteCodeBlockOnDelete() gfx.EventResult {
@@ -116,14 +112,10 @@ func (state *model) deleteCodeBlockOnDelete() gfx.EventResult {
 	if code.input.String() == "" {
 		return state.deleteCodeBlock(true)
 	}
-	if state.isActiveTechnicalCodeBlock() && code.input.Selection() == (text.Range{Start: 0, End: code.input.RuneCount()}) {
+	if state.codeBlock.isTechnical(&state.parsed, state.preview.displayMath) && code.input.Selection() == (text.Range{Start: 0, End: code.input.RuneCount()}) {
 		return state.deleteCodeBlock(false)
 	}
 	return gfx.EventResult{}
-}
-
-func (state *model) revertEmptyCodeBlock() gfx.EventResult {
-	return state.deleteCodeBlock(true)
 }
 
 func (state *model) deleteCodeBlock(requireEmpty bool) gfx.EventResult {
@@ -138,7 +130,7 @@ func (state *model) deleteCodeBlock(requireEmpty bool) gfx.EventResult {
 	context := state.formatContext()
 	newline := codeBoundaryNewline(context.source, context.end, current.Newline())
 	var before, after string
-	if context.start > 0 && strings.TrimSpace(context.source[formatLineStart(context.source, context.start-1):context.start]) != "" {
+	if context.start > 0 && strings.TrimSpace(context.source[markdownedit.FormatLineStart(context.source, context.start-1):context.start]) != "" {
 		before = newline
 	}
 	if rest := context.source[context.end:]; rest != "" && !strings.HasPrefix(rest, newline+newline) {
@@ -160,9 +152,9 @@ func (state *model) indentFencedCode(outdent bool) {
 	}
 	before := directedCodeSelection(code.input)
 	if before.Start != before.End {
-		state.codeBlock.indentSelectedCodeLines(outdent, state.codeTabSize())
+		state.codeBlock.indentSelectedCodeLines(outdent, state.preferences.TabWidth())
 	} else if outdent {
-		state.codeBlock.unindentCodeLine(state.codeTabSize())
+		state.codeBlock.unindentCodeLine(state.preferences.TabWidth())
 	} else {
 		code.input.Insert("\t")
 	}
@@ -271,10 +263,6 @@ func (state *model) stepCodeBlockHistory(command vivaapp.TextCommand) vivaapp.Te
 	return state.stepSourceHistory(command, false)
 }
 
-func (state *model) syncCodeBlock(current *session.Document) {
-	state.syncCodeBlockEdit(current, nil)
-}
-
 func (state *model) syncCodeBlockEdit(current *session.Document, beforeSelection *text.Range) {
 	code := &state.codeBlock
 	if !code.active {
@@ -376,11 +364,11 @@ func (state *model) paintCodeBlock(canvas *gfx.Canvas, theme ui.Theme, palette c
 	focused := canvas.Focused() == codeInputID
 	snapshot := components.CodeEditorSnapshot{
 		ID: codeInputID, Label: state.local("围栏代码编辑器", "Fenced code editor"), Value: value,
-		TabWidth: state.codeTabSize(),
+		TabWidth: state.preferences.TabWidth(),
 		Focused:  focused, ShowCaret: focused, Wrap: !state.preferences.DisableCodeWrap,
 		LineNumbers: !state.preferences.HideCodeLineNumbers, CurrentLine: true, MatchBrackets: true,
-		Placeholder: state.codePlaceholder(),
-		FontSize:    state.codeSize(), MonoFace: state.codeFace(), Language: code.block.Code.Info,
+		Placeholder: state.local("输入代码…", "Type code…"),
+		FontSize:    state.preferences.CodeFontSize(), MonoFace: state.codeFace(), Language: code.block.Code.Info,
 		Caret:          byteOffsetOfRune(value, code.input.Caret()),
 		SelectionStart: byteOffsetOfRune(value, selection.Start),
 		SelectionEnd:   byteOffsetOfRune(value, selection.End),
@@ -416,6 +404,55 @@ func (state *model) paintCodeBlock(canvas *gfx.Canvas, theme ui.Theme, palette c
 	}
 }
 
-func (state *model) codePlaceholder() string {
-	return state.local("输入代码…", "Type code…")
+func (state *model) onCodeBlockTextEvent(event vivaapp.TextEvent) (vivaapp.TextState, error) {
+	state.viewport.Stop()
+	if event.Kind == vivaapp.TextPaste {
+		event.Text = normalizeRenderedClipboard(event.Text)
+	}
+	input := state.codeBlock.input
+	if input == nil {
+		return vivaapp.TextState{}, nil
+	}
+	if state.codeBlock.codeBlockComposing() && textSelectionEvent(event) {
+		return vivaapp.TextStateOf(input), nil
+	}
+	if event.Kind == vivaapp.TextCommandEvent && event.Command == vivaapp.TextSelectAll {
+		state.selectFencedCode()
+		return vivaapp.TextStateOf(input), nil
+	}
+	state.codeBlock.emptySelected = false
+	if event.Kind == vivaapp.TextCommandEvent && (event.Command == vivaapp.TextUndo || event.Command == vivaapp.TextRedo) {
+		if _, composing := input.Composition(); composing {
+			return vivaapp.TextStateOf(input), nil
+		}
+		state.historyReveal = true
+		return state.stepCodeBlockHistory(event.Command), nil
+	}
+	if event.Kind == vivaapp.TextCommandEvent && !state.codeBlock.codeBlockComposing() {
+		if next, handled := state.handleCodeBlockHorizontalTextCommand(event.Command); handled {
+			return next, nil
+		}
+		switch event.Command {
+		case vivaapp.TextInsertNewline:
+			state.insertCodeNewline()
+			return renderedInputState(state.codeBlock.input), nil
+		case vivaapp.TextDeleteBackward, vivaapp.TextDeleteForward,
+			vivaapp.TextDeleteWordBackward, vivaapp.TextDeleteWordForward,
+			vivaapp.TextDeleteToLineStart, vivaapp.TextDeleteToLineEnd:
+			if result := state.deleteCodeBlockOnDelete(); result.Handled {
+				next := renderedInputState(state.codeBlock.input)
+				next.Redraw = result.Repaint
+				return next, nil
+			}
+		}
+	}
+	if _, composing := input.Composition(); !composing && input.CommittedString() == state.codeBlock.block.Code.Visible {
+		before := directedCodeSelection(input)
+		if event.HasReplacement && event.Replacement != (vivaapp.TextRange{Start: input.Selection().Start, End: input.Selection().End}) {
+			before = text.Range{Start: event.Replacement.Start, End: event.Replacement.End}
+		}
+		state.codeBlock.pendingBefore = &before
+	}
+	event.Apply(input)
+	return vivaapp.TextStateOf(input), nil
 }

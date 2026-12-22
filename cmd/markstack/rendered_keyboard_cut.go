@@ -51,7 +51,7 @@ func (state *model) canCutRenderedSelection() bool {
 	if markdownedit.EditableRange(block, start, end) {
 		visible := value[:start] + value[end:]
 		if visible == "" {
-			_, ok := removableRenderedParagraph(current.Text(), block, state.rich.sourceIndex)
+			_, ok := markdownedit.RemovableRenderedParagraph(current.Text(), block, state.rich.sourceIndex)
 			return ok
 		}
 		_, err := markdownedit.Replace([]byte(current.Text()), block, visible)

@@ -9,6 +9,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+
 	"markstack/cmd/markstack/editoradapter"
 )
 
@@ -48,7 +49,7 @@ func (c compositionCancelCase) open(t *testing.T) (*model, *app.Driver, string, 
 		t.Fatal(err)
 	}
 	clickID(t, driver, openFileID)
-	state.outline = true
+	state.panes.Outline = true
 	state.mode = renderedMode
 	if err := driver.Resize(1201, 780); err != nil {
 		t.Fatal(err)

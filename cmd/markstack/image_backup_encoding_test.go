@@ -3,16 +3,17 @@ package main
 import (
 	"bytes"
 	"context"
-	"markstack/internal/imagehost"
-	"markstack/internal/markdownmedia"
-	"markstack/internal/syncbackup"
-	"markstack/internal/workspace"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"markstack/internal/imagehost"
+	"markstack/internal/markdownmedia"
+	"markstack/internal/syncbackup"
+	"markstack/internal/workspace"
 )
 
 func TestEncodedBackupExternalImages(t *testing.T) {
@@ -20,7 +21,7 @@ func TestEncodedBackupExternalImages(t *testing.T) {
 		for _, enc := range []workspace.TextEncoding{workspace.EncodingUTF8, workspace.EncodingUTF16LE, workspace.EncodingUTF16BE, workspace.EncodingGB18030} {
 			t.Run(ext+"/"+enc.String(), func(t *testing.T) {
 				state := syncSafetyModel(t)
-				external := evalPathClean(t.TempDir())
+				external := workspace.CleanResolvedPath(t.TempDir())
 				data := imagePNG(t, 2, 2)
 				asset := filepath.Join(external, "图.png")
 				if err := os.WriteFile(asset, data, 0600); err != nil {
@@ -73,7 +74,7 @@ func TestEncodedBackupExternalImages(t *testing.T) {
 
 func TestMissingAuthorizedImageDoesNotAbortBackup(t *testing.T) {
 	state := syncSafetyModel(t)
-	external := evalPathClean(t.TempDir())
+	external := workspace.CleanResolvedPath(t.TempDir())
 	state.imageHost.cfg.Local = imagehost.LocalConfig{AuthorizedRoots: []string{external}}
 	path := filepath.Join(state.session.Root, "note.md")
 	relative, err := filepath.Rel(state.session.Root, filepath.Join(external, "gone.png"))
@@ -95,7 +96,7 @@ func TestMissingAuthorizedImageDoesNotAbortBackup(t *testing.T) {
 
 func TestAuthorizedImageSyncKeepsOriginalDiskBaseline(t *testing.T) {
 	state := syncSafetyModel(t)
-	external := evalPathClean(t.TempDir())
+	external := workspace.CleanResolvedPath(t.TempDir())
 	asset := filepath.Join(external, "图.png")
 	if err := os.WriteFile(asset, imagePNG(t, 2, 2), 0600); err != nil {
 		t.Fatal(err)
@@ -119,7 +120,7 @@ func TestAuthorizedImageSyncKeepsOriginalDiskBaseline(t *testing.T) {
 	if !bytes.Equal(before["workspace/note.md"], raw) {
 		t.Fatal("sync baseline was rewritten")
 	}
-	if err := verifySyncInputs(state.session.Root, before, map[string][]byte{"workspace/note.md": []byte("remote\n")}, nil); err != nil {
+	if err := syncbackup.VerifyInputs(state.session.Root, before, map[string][]byte{"workspace/note.md": []byte("remote\n")}, nil); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -138,7 +139,7 @@ func testAuthorizedImageThreeSyncsAcrossDevicesKeepAsset(t *testing.T, document 
 		}
 	}
 	documentKey := "workspace/" + filepath.ToSlash(document)
-	external := evalPathClean(t.TempDir())
+	external := workspace.CleanResolvedPath(t.TempDir())
 	asset := filepath.Join(external, "photo.png")
 	picture := imagePNG(t, 2, 2)
 	if err := os.WriteFile(asset, picture, 0600); err != nil {
@@ -225,7 +226,7 @@ func TestInvalidAuthorizedImagesDoNotAbortBackup(t *testing.T) {
 	for _, kind := range []string{"corrupt", "unsupported", "oversized"} {
 		t.Run(kind, func(t *testing.T) {
 			state := syncSafetyModel(t)
-			external := evalPathClean(t.TempDir())
+			external := workspace.CleanResolvedPath(t.TempDir())
 			asset := filepath.Join(external, "photo.png")
 			if err := os.WriteFile(asset, []byte("not an image"), 0600); err != nil {
 				t.Fatal(err)

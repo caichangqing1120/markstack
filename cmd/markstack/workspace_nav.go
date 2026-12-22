@@ -63,9 +63,9 @@ func anyDetachedWindowUsesRoot(entries []detachedWindowEntry, root string, seen 
 
 func finishWorkspaceSwitch(state *model, previousRoot string, openSidebar bool) {
 	if openSidebar {
-		state.sidebar = true
+		state.panes.Sidebar = true
 	}
-	dismissFileContextMenu(state)
+	state.tree.dismissMenu()
 	state.cancelFileAction()
 	state.tree.selection = ""
 	state.workspaceSearch.cancelWorkspaceSearch()
@@ -128,7 +128,7 @@ func closeWorkspace(state *model) bool {
 	if !changed {
 		return false
 	}
-	dismissFileContextMenu(state)
+	state.tree.dismissMenu()
 	state.cancelFileAction()
 	state.tree.selection = ""
 	state.tree.collapsed = make(map[string]bool)
@@ -136,10 +136,10 @@ func closeWorkspace(state *model) bool {
 	state.tree.resetTreeCache()
 	state.tree.scroll = 0
 	state.visible = nil
-	if state.search != nil && state.search.String() != "" {
-		if _, composing := state.search.Composition(); !composing {
-			state.search = text.NewEditor("")
-			state.searchInput.Editor = state.search
+	if state.searchInput.Editor != nil && state.searchInput.Editor.String() != "" {
+		if _, composing := state.searchInput.Editor.Composition(); !composing {
+			state.searchInput.Editor = text.NewEditor("")
+
 		}
 	}
 	state.workspaceSearch.cancelWorkspaceSearch()

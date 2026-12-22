@@ -10,6 +10,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/cjktype"
 	"markstack/internal/editorcore"
 	"markstack/internal/markdownsyntax"
@@ -42,7 +43,7 @@ func (view *previewView) editableTechnical(spans []markdown.Span) bool {
 	styled := false
 	for index := range spans {
 		for _, run := range view.formulas[&spans[index]] {
-			if run.style == 0 {
+			if run.Style == 0 {
 				return false
 			}
 			styled = true
@@ -246,29 +247,29 @@ func (view *previewView) layoutTechnicalInlineInto(dst []technicalRun, canvas *g
 		}
 		position := 0
 		for _, formula := range view.formulas[span] {
-			from := len(span.Text) - formula.tail
-			if from < position || from+formula.length > len(span.Text) {
+			from := len(span.Text) - formula.Tail
+			if from < position || from+formula.Length > len(span.Text) {
 				continue
 			}
 			addText(span.Text[position:from], position, false, 0, "", "")
-			position = from + formula.length
-			if formula.style != 0 {
-				addText(span.Text[from:position], from, false, formula.style, formula.colorHex, formula.bgHex)
+			position = from + formula.Length
+			if formula.Style != 0 {
+				addText(span.Text[from:position], from, false, formula.Style, formula.ColorHex, formula.BGHex)
 				continue
 			}
-			if formula.replacement != "" {
-				if formula.replacement != "\x00" {
-					addText(formula.replacement, from, false, 0, "", "")
+			if formula.Replacement != "" {
+				if formula.Replacement != "\x00" {
+					addText(formula.Replacement, from, false, 0, "", "")
 				}
 				continue
 			}
-			scene, err := mathrender.Layout(formula.body, float64(style.Size), nativeMeasure(canvas, style.Face))
+			scene, err := mathrender.Layout(formula.Body, float64(style.Size), nativeMeasure(canvas, style.Face))
 			if err != nil {
-				addText(span.Text[from:position]+" [不支持的公式]", from, true, 0, "", "", formula.length)
+				addText(span.Text[from:position]+" [不支持的公式]", from, true, 0, "", "", formula.Length)
 				continue
 			}
 			scale := vectorFit(scene, width-inset)
-			run := technicalRun{scene: scene, scale: scale, link: span.Link, start: spanOffset + from, length: formula.length,
+			run := technicalRun{scene: scene, scale: scale, link: span.Link, start: spanOffset + from, length: formula.Length,
 				bounds: ui.Rect{Width: float32(scene.Width) * scale, Height: float32(scene.Height) * scale}}
 			push(run, float32(scene.Baseline)*scale, float32(scene.Height-scene.Baseline)*scale)
 		}

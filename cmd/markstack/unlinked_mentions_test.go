@@ -6,10 +6,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"markstack/internal/workspace"
 )
 
 func TestUnlinkedMentionsConvertOneClick(t *testing.T) {
-	root := evalPathClean(t.TempDir())
+	root := workspace.CleanResolvedPath(t.TempDir())
 	target := filepath.Join(root, "架构规划.md")
 	other := filepath.Join(root, "日报.md")
 	if err := os.WriteFile(target, []byte("# 架构规划\n\n核心内容。\n"), 0644); err != nil {

@@ -101,7 +101,7 @@ func TestFileTreeCreatesFolderAndRefusesExistingName(t *testing.T) {
 	if err := driver.Resize(740, 520); err != nil {
 		t.Fatal(err)
 	}
-	sidebarWidth, _ := state.paneWidths(740)
+	sidebarWidth, _ := state.panes.Widths(740, state.aiChat.selected)
 	for _, id := range []gfx.ID{fileNewID, folderNewID} {
 		visible := false
 		for _, hit := range driver.Snapshot().Hits {
@@ -215,10 +215,10 @@ func TestFileTreeRenameDistinguishesTargetFromSourceConflict(test *testing.T) {
 			}
 			state.tree.selection = folder
 			state.beginFileAction(fileActionRename)
-			state.tree.name.Insert("archive")
+			state.tree.nameInput.Editor.Insert("archive")
 			state.applyFileAction()
-			if state.message != scenario.message || state.tree.fileAction != fileActionRename || state.tree.name.String() != "archive" {
-				test.Fatalf("rename action=%v name=%q message=%q, want %q", state.tree.fileAction, state.tree.name.String(), state.message, scenario.message)
+			if state.message != scenario.message || state.tree.fileAction != fileActionRename || state.tree.nameInput.Editor.String() != "archive" {
+				test.Fatalf("rename action=%v name=%q message=%q, want %q", state.tree.fileAction, state.tree.nameInput.Editor.String(), state.message, scenario.message)
 			}
 			if state.session.Current() != document || !document.Dirty() || !reflect.DeepEqual(state.session.RecoverySnapshot(), before) {
 				test.Fatal("rename failure changed the active document or recovery state")

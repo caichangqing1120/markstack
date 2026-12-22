@@ -12,6 +12,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/workspace"
 )
@@ -109,10 +110,6 @@ func resolveVisibleTreeNode(visible []workspace.Node, target gfx.ID) (workspace.
 	return workspace.Node{}, false
 }
 
-func dismissFileContextMenu(state *model) {
-	state.tree.itemMenu = fileContextMenuState{}
-}
-
 func dismissOtherPopoversForFileContext(state *model) {
 	state.chrome.fileMenuOpen = false
 	state.chrome.fileMenuSub = components.SubmenuState{}
@@ -162,7 +159,7 @@ func handleFileContextPointer(state *model, event gfx.PointerEvent) gfx.EventRes
 	}
 	pt := ui.Point{X: event.X, Y: event.Y}
 	if state.tree.itemMenu.open && contains(state.tree.itemMenu.menuRect, pt) {
-		dismissFileContextMenu(state)
+		state.tree.dismissMenu()
 		state.invalidator.Invalidate()
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
@@ -221,7 +218,7 @@ func handleFileContextPointer(state *model, event gfx.PointerEvent) gfx.EventRes
 			y:        event.Y,
 			tabIndex: 0,
 		}
-	} else if state.sidebar && !state.workspaceSearch.open && state.session.Root != "" && !state.chrome.fileMenuOpen && state.chrome.formatMenu.trigger.IsZero() && !state.chrome.appearanceOpen && !state.chrome.statsOpen && contains(state.tree.rect, pt) {
+	} else if state.panes.Sidebar && !state.workspaceSearch.open && state.session.Root != "" && !state.chrome.fileMenuOpen && state.chrome.formatMenu.trigger.IsZero() && !state.chrome.appearanceOpen && !state.chrome.statsOpen && contains(state.tree.rect, pt) {
 		next = fileContextMenuState{
 			open: true,
 			kind: fileContextTreeEmpty,
@@ -231,7 +228,7 @@ func handleFileContextPointer(state *model, event gfx.PointerEvent) gfx.EventRes
 	}
 	if !next.open {
 		if state.tree.itemMenu.open {
-			dismissFileContextMenu(state)
+			state.tree.dismissMenu()
 			state.invalidator.Invalidate()
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
@@ -278,7 +275,7 @@ func handleFileContextKey(state *model, event gfx.KeyEvent) gfx.EventResult {
 	}
 	if !event.Release && event.Key == gfx.KeyEscape {
 		ret := state.tree.itemMenu.returnFocus
-		dismissFileContextMenu(state)
+		state.tree.dismissMenu()
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: ret}
 	}
 	if !event.Release && event.Modifiers&^gfx.ModifierShift == 0 {
@@ -381,11 +378,11 @@ func paintFileContextMenu(state *model, canvas *gfx.Canvas, theme ui.Theme, view
 	}
 	entries := buildFileContextEntries(state)
 	if len(entries) == 0 {
-		dismissFileContextMenu(state)
+		state.tree.dismissMenu()
 		return
 	}
 	_, palette := state.look()
-	theme.Metrics.FontSizeM = state.uiSize(13)
+	theme.Metrics.FontSizeM = state.preferences.UISize(13)
 	availH := max(100, viewport.Height-12)
 	width, height, rowH := measureFileMenuWithExtra(canvas, theme, entries, palette, 188, max(188, min(280, viewport.Width-8)), 26, 22, availH, 4, true)
 	x := max(4, min(state.tree.itemMenu.x, viewport.Width-width-4))
@@ -405,7 +402,7 @@ func paintFileContextMenu(state *model, canvas *gfx.Canvas, theme ui.Theme, view
 	defer menu.End()
 	if canvas.Clicked(fileCtxBackdropID) {
 		ret := state.tree.itemMenu.returnFocus
-		dismissFileContextMenu(state)
+		state.tree.dismissMenu()
 		if !ret.IsZero() {
 			state.focusRequest = ret
 		}
@@ -424,7 +421,7 @@ func paintFileContextMenu(state *model, canvas *gfx.Canvas, theme ui.Theme, view
 		addMenuEntryWithKbd(&menu, canvas, entry, palette, &kbdSlots)
 		if !entry.option.Disabled && canvas.Clicked(entry.option.ID) && entry.action != nil {
 			act := entry.action
-			dismissFileContextMenu(state)
+			state.tree.dismissMenu()
 			act()
 		}
 	}
@@ -472,7 +469,7 @@ func paintTabRenameModal(state *model, canvas *gfx.Canvas, theme ui.Theme, palet
 	if state.session.Tabs[modal.tabIndex].Path == "" {
 		title = local("编辑文档名称", "Rename Untitled Document")
 	}
-	canvas.Label(title, ui.Rect{X: box.X + 22, Y: box.Y + 18, Width: width - 44, Height: 24}, gfx.TextStyle{Size: state.uiSize(15), Weight: gfx.WeightSemibold, Color: palette.ink})
+	canvas.Label(title, ui.Rect{X: box.X + 22, Y: box.Y + 18, Width: width - 44, Height: 24}, gfx.TextStyle{Size: state.preferences.UISize(15), Weight: gfx.WeightSemibold, Color: palette.ink})
 	inputRect := ui.Rect{X: box.X + 22, Y: box.Y + 54, Width: width - 44, Height: 34}
 	inputTheme := theme
 	inputTheme.Metrics.FontSizeM = palette.textSize(13)
@@ -489,7 +486,7 @@ func paintTabRenameModal(state *model, canvas *gfx.Canvas, theme ui.Theme, palet
 	})
 	btnY := box.Y + 104
 	if modal.errMsg != "" {
-		canvas.Label(ellipsize(canvas, modal.errMsg, width-44, state.uiSize(11.5)), ui.Rect{X: box.X + 22, Y: box.Y + 92, Width: width - 44, Height: 18}, gfx.TextStyle{Size: state.uiSize(11.5), Color: palette.danger})
+		canvas.Label(ellipsize(canvas, modal.errMsg, width-44, state.preferences.UISize(11.5)), ui.Rect{X: box.X + 22, Y: box.Y + 92, Width: width - 44, Height: 18}, gfx.TextStyle{Size: state.preferences.UISize(11.5), Color: palette.danger})
 		btnY = box.Y + 122
 	}
 	paintStyledButton(canvas, fileRenameCancelID, local("取消", "Cancel"), local("取消重命名", "Cancel rename"), gfx.Icon{}, ui.Rect{X: box.X + width - 196, Y: btnY, Width: 82, Height: 30}, btnSecondary, false, false, palette, func() {
@@ -501,4 +498,8 @@ func paintTabRenameModal(state *model, canvas *gfx.Canvas, theme ui.Theme, palet
 	canvas.SetInitialFocus(fileRenameInputID)
 	canvas.SetEscapeTarget(fileRenameCancelID)
 	canvas.TrapFocus(fileRenameScope)
+}
+
+func (tree *fileTreeController) dismissMenu() {
+	tree.itemMenu = fileContextMenuState{}
 }

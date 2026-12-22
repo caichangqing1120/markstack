@@ -327,7 +327,7 @@ func TestRequestCloseDismissesHighLayerModalsAndElevatesConfirmation(t *testing.
 	state.panels.localHistory.open = true
 	state.tree.tabRename = tabRenameModalState{open: true, editor: text.NewEditor("x.md")}
 	state.tree.fileAction = fileActionTrashConfirm
-	state.updates.prompt = true
+	state.updates.Prompt = true
 
 	closed := false
 	state.requestClose(func() { closed = true })
@@ -340,7 +340,7 @@ func TestRequestCloseDismissesHighLayerModalsAndElevatesConfirmation(t *testing.
 	if state.panels.presentation.open || state.panels.vaultGraph.open || state.panels.manuscriptBinder.open ||
 		state.panels.vaultHealth.open || state.panels.changeset.open || state.quickCapture.open ||
 		state.sync.conflictModal.open || state.panels.localHistory.open || state.tree.tabRename.open ||
-		state.tree.fileAction != fileActionNone || state.updates.prompt {
+		state.tree.fileAction != fileActionNone || state.updates.Prompt {
 		t.Fatal("requestClose left a competing modal open over quit confirmation")
 	}
 
@@ -373,7 +373,7 @@ func TestEmptyFocusedInputsRenderPlaceholderWithSingleCaret(t *testing.T) {
 	state, driver := testDriver(t)
 	t.Cleanup(state.shutdownBackground)
 	state.preferences.Language = "zh-CN"
-	state.sidebar = true
+	state.panes.Sidebar = true
 	if err := driver.Resize(1200, 780); err != nil {
 		t.Fatal(err)
 	}
@@ -397,7 +397,7 @@ func TestEmptyFocusedInputsRenderPlaceholderWithSingleCaret(t *testing.T) {
 	if !state.openFile(note) {
 		t.Fatal("openFile failed")
 	}
-	state.outline = true
+	state.panes.Outline = true
 	state.aiChat.selected = false
 	state.tags.selected = false
 	if err := driver.Resize(1200, 780); err != nil {
@@ -1181,7 +1181,7 @@ func TestTruncatedWorkspaceLazyFolderExpandAndOneClickOpenAsRoot(t *testing.T) {
 	if changed, err := state.session.RequestWorkspace(evalWS); err != nil || !changed {
 		t.Fatalf("RequestWorkspace: changed=%v err=%v", changed, err)
 	}
-	state.sidebar = true
+	state.panes.Sidebar = true
 	// Simulate a truncated scan where Desktop and Documents were emitted as top-level shells with 0 children.
 	truncatedShells := []workspace.Node{
 		{Path: desktopDir, Name: "Desktop", Depth: 1, Dir: true},

@@ -4,30 +4,31 @@ import (
 	"strings"
 	"testing"
 
+	"markstack/internal/aicontext"
 	"markstack/internal/editproposal"
 )
 
 func TestUnwrapOuterMarkdownFence(t *testing.T) {
 	simple := "```markdown\n# Title\n\nBody text\n```"
-	if got := unwrapOuterMarkdownFence(simple); got != "# Title\n\nBody text" {
+	if got := aicontext.UnwrapMarkdownFence(simple); got != "# Title\n\nBody text" {
 		t.Fatalf("simple unwrap = %q", got)
 	}
 	nestedFour := "````markdown\n# Title\n\n```mermaid\nflowchart TD\n  A-->B\n```\n````"
 	wantNested := "# Title\n\n```mermaid\nflowchart TD\n  A-->B\n```"
-	if got := unwrapOuterMarkdownFence(nestedFour); got != wantNested {
+	if got := aicontext.UnwrapMarkdownFence(nestedFour); got != wantNested {
 		t.Fatalf("nested 4-tick unwrap = %q, want %q", got, wantNested)
 	}
 	nestedThree := "```md\n# Title\n\n```mermaid\nsequenceDiagram\n  A->>B: ok\n```\n```"
 	wantThree := "# Title\n\n```mermaid\nsequenceDiagram\n  A->>B: ok\n```"
-	if got := unwrapOuterMarkdownFence(nestedThree); got != wantThree {
+	if got := aicontext.UnwrapMarkdownFence(nestedThree); got != wantThree {
 		t.Fatalf("nested 3-tick unwrap = %q, want %q", got, wantThree)
 	}
 	withTrailingProse := "```markdown\n# Title\n```\n\n以上是修改说明。"
-	if got := unwrapOuterMarkdownFence(withTrailingProse); got != withTrailingProse {
+	if got := aicontext.UnwrapMarkdownFence(withTrailingProse); got != withTrailingProse {
 		t.Fatalf("should not unwrap reply with trailing prose: %q", got)
 	}
 	mermaidOnly := "```mermaid\nmindmap\n  root((Topic))\n```"
-	if got := unwrapOuterMarkdownFence(mermaidOnly); got != mermaidOnly {
+	if got := aicontext.UnwrapMarkdownFence(mermaidOnly); got != mermaidOnly {
 		t.Fatalf("should not unwrap non-markdown fence: %q", got)
 	}
 }
@@ -42,7 +43,7 @@ func TestAIChatDiffReplaceFullDocumentAndGraphGating(t *testing.T) {
 	doc := state.session.Current()
 	original := "# 原标题\n\n原始第一段内容。\n"
 	doc.Replace(original)
-	state.outline = true
+	state.panes.Outline = true
 	state.aiChat.selected = true
 	state.aiChat.includeDoc = true
 	state.invalidator.Invalidate()

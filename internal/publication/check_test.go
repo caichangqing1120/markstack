@@ -124,3 +124,31 @@ func TestImagePreflightDistinguishesFileURIFromRemoteHosts(t *testing.T) {
 		t.Fatal(calls, report, err)
 	}
 }
+
+func TestPreflightDistinguishesFootnotesFromFileLinks(t *testing.T) {
+	for _, target := range []Target{HTML, DOCX, PDF, WeChat, Zhihu} {
+		t.Run(string(target), func(t *testing.T) {
+			src := []byte("已定义[^1] 未定义[^缺] [^普通](missing.md) [普通][file]\r\n\r\n[^1]: 这里是脚注内容。\r\n\r\n[file]: other.md\r\n")
+			var checked []string
+			issues, err := Check(context.Background(), src, Options{Target: target, Link: func(dest string) bool {
+				checked = append(checked, dest)
+				return false
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(checked) != 2 || checked[0] != "missing.md" || checked[1] != "other.md" {
+				t.Errorf("unexpected filesystem lookups for footnotes: %q", checked)
+			}
+			found := map[string]string{}
+			for _, issue := range issues {
+				if issue.Kind == "link" || issue.Kind == "footnote" {
+					found[string(src[issue.Start:issue.End])] = issue.Kind
+				}
+			}
+			if len(found) != 3 || found["[^缺]"] != "footnote" || found["[^普通](missing.md)"] != "link" || found["[普通][file]"] != "link" {
+				t.Fatalf("incorrect findings at source ranges: %v", found)
+			}
+		})
+	}
+}

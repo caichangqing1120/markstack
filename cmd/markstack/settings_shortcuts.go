@@ -11,6 +11,7 @@ import (
 	"github.com/vivaui/viva/keymap"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/keybindings"
 	"markstack/internal/syncbackup"
@@ -44,8 +45,8 @@ type shortcutPanel struct {
 }
 
 // confirmingShortcuts reports an open clear-all or restore confirmation.
-func (state *model) confirmingShortcuts() bool {
-	return state.settings.shortcutsResetAll || state.settings.shortcuts.resetPending != keybindings.None
+func (settings *settingsPanel) confirmingShortcuts() bool {
+	return settings.shortcutsResetAll || settings.shortcuts.resetPending != keybindings.None
 }
 
 // openShortcutConfirmation leaves recording and remembers what the
@@ -315,10 +316,10 @@ func (view settingsView) shortcutRowOffset(target keybindings.Action) (float32, 
 }
 
 // firstConflictAction is the first row the conflict banner points to.
-func firstConflictAction(state *model) keybindings.Action {
+func firstConflictAction(bindings *keybindings.Overrides) keybindings.Action {
 	for _, group := range shortcutGroups() {
 		for _, action := range group.actions {
-			if len(state.preferences.Shortcuts.Occupied(action)) > 0 {
+			if len(bindings.Occupied(action)) > 0 {
 				return action
 			}
 		}
@@ -337,7 +338,7 @@ func (view settingsView) paintShortcuts(bounds ui.Rect) {
 		row := view.row(card, 0, fmt.Sprintf(local("⚠ %d 个快捷键冲突，已保留你的设置。", "⚠ %d shortcut conflicts; your settings are kept."), count), 90)
 		view.button(shortcutConflictShowID, local("查看冲突", "Show Conflicts"), row, false, true, func() {
 			panel.search = text.NewEditor("")
-			panel.jump = firstConflictAction(state)
+			panel.jump = firstConflictAction(&state.preferences.Shortcuts)
 			if offset, ok := view.shortcutRowOffset(panel.jump); ok {
 				// The row is shown a heading below the top of the viewport.
 				state.settings.scroll = max(0, offset-view.headingH())

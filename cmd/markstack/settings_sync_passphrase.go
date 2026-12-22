@@ -4,6 +4,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/icons"
 )
@@ -44,7 +45,7 @@ func (view settingsView) paintSyncPassphraseDialog(viewport ui.Rect) {
 	iconButton(canvas, syncClosePassID, icons.X, "", local("取消", "Cancel"), ui.Rect{X: panel.Right() - 44, Y: panel.Y + 16, Width: 24, Height: 24}, false, false, palette, dismiss)
 	valueBox := ui.Rect{X: panel.X + 20, Y: panel.Y + 56, Width: panel.Width - 40, Height: 48}
 	canvas.RoundedBorder(valueBox, radiusMD, 1, palette.borderControl, palette.well)
-	size := state.uiSize(16)
+	size := state.preferences.UISize(16)
 	if width := canvas.TextWidthWeight(form.generatedPassphrase, size, gfx.WeightMedium); width > valueBox.Width-24 {
 		size *= (valueBox.Width - 24) / width
 	}

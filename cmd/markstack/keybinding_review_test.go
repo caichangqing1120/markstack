@@ -14,8 +14,10 @@ import (
 	"github.com/vivaui/viva/text"
 
 	"markstack/internal/keybindings"
+	"markstack/internal/markdownedit"
 	"markstack/internal/session"
 	"markstack/internal/syncbackup"
+	"markstack/internal/workspace"
 )
 
 // eachPlatform runs body once per keybindings platform rule set, so the
@@ -250,7 +252,7 @@ func TestSettingsShowConflictsScrollsAndFocusesRow(t *testing.T) {
 	if !changeShortcutsForTest(state, occupying) {
 		t.Fatal(state.settingsError)
 	}
-	target := firstConflictAction(state)
+	target := firstConflictAction(&state.preferences.Shortcuts)
 	if target != keybindings.FormatItalic {
 		t.Fatalf("first conflict = %s", target.ID())
 	}
@@ -528,11 +530,11 @@ func TestStyleKeysChangeDocumentAndInterface(t *testing.T) {
 	t.Run("typora filename search", func(t *testing.T) {
 		state, driver := testDriver(t)
 		withStyle(t, state, keybindings.StyleTypora)
-		state.sidebar = false
+		state.panes.Sidebar = false
 		if _, err := driver.ShortcutChord(ctrl|gfx.ModifierAlt, 'f'); err != nil {
 			t.Fatal(err)
 		}
-		if !state.sidebar || state.find.open {
+		if !state.panes.Sidebar || state.find.open {
 			t.Fatal("Ctrl+Alt+F did not open the filename search")
 		}
 	})
@@ -558,7 +560,7 @@ func TestStyleKeysChangeDocumentAndInterface(t *testing.T) {
 			if _, err := driver.ShortcutChord(ctrl|gfx.ModifierShift, 'v'); err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(state.session.Current().Text(), literalMarkdown("**x**")) {
+			if !strings.Contains(state.session.Current().Text(), markdownedit.LiteralMarkdown("**x**")) {
 				t.Fatalf("Ctrl+Shift+V did not paste plain text: %q", state.session.Current().Text())
 			}
 		})
@@ -601,7 +603,7 @@ func TestStyleKeysChangeDocumentAndInterface(t *testing.T) {
 // VS Code style: the history keys Primary+Alt+← and → still walk the
 // history instead of switching tabs.
 func TestVSCodeStyleKeepsHistoryNavigation(t *testing.T) {
-	dir := evalPathClean(t.TempDir())
+	dir := workspace.CleanResolvedPath(t.TempDir())
 	first, second := filepath.Join(dir, "index.md"), filepath.Join(dir, "guide.md")
 	if err := os.WriteFile(first, []byte("See [Guide](guide.md).\n"), 0o600); err != nil {
 		t.Fatal(err)

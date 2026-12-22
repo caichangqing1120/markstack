@@ -42,7 +42,7 @@ func TestRenderedNavigationRetainsStructureHistory(test *testing.T) {
 						}
 						clickID(context, driver, renderedRows.At(4))
 					case "outline":
-						state.outline = true
+						state.panes.Outline = true
 						if err := driver.Resize(max(width, 1100), 780); err != nil {
 							context.Fatal(err)
 						}
@@ -204,7 +204,7 @@ func TestRenderedNavigationRetainsCrossStyleHistory(test *testing.T) {
 						clickID(context, driver, renderedRows.At(1))
 						state.rich.input.SetSelection(beforeSelection)
 						if format {
-							state.applyBoldBlock()
+							state.runFormat(cmdBold)
 							if err := driver.Pump(); err != nil {
 								context.Fatal(err)
 							}

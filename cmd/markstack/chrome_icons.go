@@ -78,7 +78,7 @@ func (state *model) zoomInterface(delta int) {
 	if delta == 0 {
 		next.UIZoom, next.UITextSize = 0, "medium"
 	} else {
-		size = min(session.MaxUISize, max(session.MinUISize, int(state.uiSize(session.DefaultUISize)+0.5)+delta))
+		size = min(session.MaxUISize, max(session.MinUISize, int(state.preferences.UISize(session.DefaultUISize)+0.5)+delta))
 		next.UIZoom = size
 	}
 	if next == state.preferences {

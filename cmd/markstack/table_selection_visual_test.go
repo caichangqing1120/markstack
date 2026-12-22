@@ -5,7 +5,9 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 )
 
 func TestRenderedSelectAllHighlightsTableIncludingEmptyCells(t *testing.T) {
@@ -49,7 +51,7 @@ func TestRenderedPartialTableSelectionHighlightsOnlySelectedText(t *testing.T) {
 		first: 0, last: 0, firstOffset: 0, lastOffset: len("Name"),
 	}
 	blocks := markdownedit.Parse([]byte(current.Text()))
-	state.selection.refresh(&state.parsed, blocks, renderedMapping(&state.parsed, blocks))
+	state.selection.refresh(&state.parsed, blocks, markdownview.Mapping(&state.parsed, blocks))
 	state.invalidator.Invalidate()
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)

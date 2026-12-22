@@ -3,8 +3,6 @@ package main
 import (
 	"fmt"
 	"hash/fnv"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -15,17 +13,12 @@ import (
 
 	"markstack/internal/icons"
 	"markstack/internal/markdownsyntax"
+	"markstack/internal/markdownview"
 	"markstack/internal/richedit"
 	"markstack/internal/session"
-	"markstack/internal/workspace"
 )
 
 const (
-	detailsCardInfo    = "markstack:details:"
-	htmlTableCardInfo  = "markstack:htmltable"
-	alignedCardInfo    = "markstack:align:"
-	transcludeCardInfo = "markstack:transclude:"
-	codeGroupCardInfo  = "markstack:codegroup"
 	maxCodeGroupTabIDs = 64
 )
 
@@ -83,14 +76,6 @@ type htmlTableGrid struct {
 	colW    []float32
 	rowH    []float32
 	columns int
-}
-
-func isExtendedMarkdownCardInfo(info string) bool {
-	return strings.HasPrefix(info, detailsCardInfo) ||
-		info == htmlTableCardInfo ||
-		strings.HasPrefix(info, alignedCardInfo) ||
-		strings.HasPrefix(info, transcludeCardInfo) ||
-		info == codeGroupCardInfo
 }
 
 func parseHTMLTableGrid(raw string, canvas *gfx.Canvas, style components.MarkdownStyle, width float32) htmlTableGrid {
@@ -165,7 +150,7 @@ func (view *previewView) layoutExtendedCard(canvas *gfx.Canvas, index int, layou
 	card.blockEnd = block.End
 
 	switch {
-	case block.Info == codeGroupCardInfo:
+	case block.Info == markdownview.CodeGroupCardInfo:
 		tabs := markdownsyntax.DecodeCodeGroupTabs(block.Text)
 		if len(tabs) == 0 {
 			return 0, false
@@ -174,7 +159,7 @@ func (view *previewView) layoutExtendedCard(canvas *gfx.Canvas, index int, layou
 		occ := 0
 		if document != nil {
 			for j := 0; j < index && j < len(document.Blocks); j++ {
-				if document.Blocks[j].Info == codeGroupCardInfo && document.Blocks[j].Text == block.Text {
+				if document.Blocks[j].Info == markdownview.CodeGroupCardInfo && document.Blocks[j].Text == block.Text {
 					occ++
 				}
 			}
@@ -196,8 +181,8 @@ func (view *previewView) layoutExtendedCard(canvas *gfx.Canvas, index int, layou
 		_, contentH := card.layoutNestedMarkdown(view, canvas, style, tabs[active].BodyMarkdown, width-2*markdownCardInset)
 		return markdownCardHeader + markdownCardBottom + contentH, true
 
-	case strings.HasPrefix(block.Info, detailsCardInfo):
-		rest := strings.TrimPrefix(block.Info, detailsCardInfo)
+	case strings.HasPrefix(block.Info, markdownview.DetailsCardInfo):
+		rest := strings.TrimPrefix(block.Info, markdownview.DetailsCardInfo)
 		openFlag, summary, _ := strings.Cut(rest, ":")
 		defaultOpen := openFlag == "1"
 		open := defaultOpen
@@ -221,7 +206,7 @@ func (view *previewView) layoutExtendedCard(canvas *gfx.Canvas, index int, layou
 		_, contentH := card.layoutNestedMarkdown(view, canvas, style, block.Text, width-2*markdownCardInset)
 		return markdownCardHeader + markdownCardBottom + contentH, true
 
-	case block.Info == htmlTableCardInfo:
+	case block.Info == markdownview.HTMLTableCardInfo:
 		card.kind = "htmltable"
 		card.label = "HTML Table"
 		card.glyph = "⊞"
@@ -236,8 +221,8 @@ func (view *previewView) layoutExtendedCard(canvas *gfx.Canvas, index int, layou
 		}
 		return totalH + 4, true
 
-	case strings.HasPrefix(block.Info, alignedCardInfo):
-		align := strings.TrimPrefix(block.Info, alignedCardInfo)
+	case strings.HasPrefix(block.Info, markdownview.AlignedCardInfo):
+		align := strings.TrimPrefix(block.Info, markdownview.AlignedCardInfo)
 		bodyText := block.Text
 		if block.Start >= 0 && block.End <= len(view.source) && block.End > block.Start {
 			raw := view.source[block.Start:block.End]
@@ -258,7 +243,7 @@ func (view *previewView) layoutExtendedCard(canvas *gfx.Canvas, index int, layou
 		body, contentH := card.layoutNestedMarkdown(view, canvas, style, bodyText, width)
 		for i := range card.content.blocks {
 			cb := &card.content.blocks[i]
-			plain := renderedPlain(body, i)
+			plain := markdownview.Plain(body, i)
 			sz := style.Size
 			wt := float32(gfx.WeightRegular)
 			if body.Blocks[i].Kind == markdown.Heading {
@@ -279,8 +264,8 @@ func (view *previewView) layoutExtendedCard(canvas *gfx.Canvas, index int, layou
 		}
 		return max(style.LineHeight, contentH), true
 
-	case strings.HasPrefix(block.Info, transcludeCardInfo):
-		spec := strings.TrimPrefix(block.Info, transcludeCardInfo)
+	case strings.HasPrefix(block.Info, markdownview.TranscludeCardInfo):
+		spec := strings.TrimPrefix(block.Info, markdownview.TranscludeCardInfo)
 		target, section, _ := strings.Cut(spec, "\x1f")
 		card.kind = "transclude"
 		card.transcludeTarget = target
@@ -474,58 +459,6 @@ func (card *markdownCardLayout) paintExtended(canvas *gfx.Canvas, view *previewV
 	return false
 }
 
-func (state *model) resolveTransclusionCard(current *workspace.Snapshot, docPath, target, section string) (title, body string, ok bool) {
-	if state.session.Root == "" || strings.TrimSpace(target) == "" {
-		return "", "", false
-	}
-	root, fromRel := workspace.DocumentReferenceRoot(state.session.Root, docPath)
-	resolvedRel, found := workspace.ResolveWikiLinkTarget(root, fromRel, target)
-	if !found {
-		return "", "", false
-	}
-	fullPath := filepath.Join(root, filepath.FromSlash(resolvedRel))
-	var open bool
-	for _, tab := range state.session.Tabs {
-		if tab != nil && tab.Path != "" && evalPathClean(tab.Path) == evalPathClean(fullPath) {
-			body, open = tab.Editor.CommittedString(), true
-			break
-		}
-	}
-	if !open {
-		handle, err := os.OpenRoot(root)
-		if err != nil {
-			return "", "", false
-		}
-		defer handle.Close()
-		body, err = workspace.ReadEmbeddedNote(handle, resolvedRel)
-		if err != nil {
-			return "", "", false
-		}
-	}
-	title = strings.TrimSuffix(filepath.Base(resolvedRel), filepath.Ext(resolvedRel))
-	if section != "" {
-		secBody, found := workspace.ExtractMarkdownSection(body, section)
-		if !found {
-			return "", "", false
-		}
-		body = stripLeadingATXHeadingLine(secBody)
-		title += " › " + section
-	}
-	return title, trimPreviewLines(strings.TrimSpace(body), 28), true
-}
-
-func stripLeadingATXHeadingLine(sec string) string {
-	norm := strings.ReplaceAll(sec, "\r\n", "\n")
-	trimmed := strings.TrimLeft(norm, " \t\n")
-	if !strings.HasPrefix(trimmed, "#") {
-		return sec
-	}
-	if nl := strings.IndexByte(trimmed, '\n'); nl >= 0 {
-		return strings.TrimSpace(trimmed[nl+1:])
-	}
-	return ""
-}
-
 func (state *cardViewState) isDetailsBlockOpen(docID, blockStart int, defaultOpen bool) bool {
 	if state.detailsOpen == nil {
 		return defaultOpen
@@ -576,7 +509,7 @@ func (cards *cardViewState) pruneCodeGroupTabs(docID int, document *markdown.Doc
 		seenText := make(map[string]int)
 		for i := range document.Blocks {
 			blk := &document.Blocks[i]
-			if blk.Info != codeGroupCardInfo {
+			if blk.Info != markdownview.CodeGroupCardInfo {
 				continue
 			}
 			tabs := markdownsyntax.DecodeCodeGroupTabs(blk.Text)
@@ -607,8 +540,4 @@ func (cards *cardViewState) pruneCodeGroupTabs(docID int, document *markdown.Doc
 			delete(cards.codeGroupTabs, key)
 		}
 	}
-}
-
-func (state *model) openTranscludedTarget(target, section string) {
-	state.followMarkdownLink(wikiLinkDestString(target, section))
 }

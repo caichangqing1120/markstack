@@ -7,6 +7,7 @@ import (
 
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
@@ -323,8 +324,8 @@ func (r eventRouter) dispatchSourceComposingTab(event gfx.KeyEvent) (gfx.EventRe
 	current := s.session.Current()
 	source := current.Text()
 	caret := byteOffsetOfRune(source, current.Editor.Caret())
-	_, prefix, _ := splitFormatPrefix(source[formatLineStart(source, caret):formatLineEnd(source, caret)])
-	if prefix != "" && formatHeadingLevel(prefix) == 0 && prefix[0] != '>' {
+	_, prefix, _ := markdownedit.SplitFormatPrefix(source[markdownedit.FormatLineStart(source, caret):markdownedit.FormatLineEnd(source, caret)])
+	if prefix != "" && markdownedit.FormatHeadingLevel(prefix) == 0 && prefix[0] != '>' {
 		if s.refuseComposingFormat() {
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: s.focusRequest}, true
 		}
@@ -388,7 +389,7 @@ func (r eventRouter) dispatchRichInputKey(event gfx.KeyEvent) (gfx.EventResult, 
 	case gfx.KeyUp:
 		index--
 	case gfx.KeyDown:
-		if !s.virtualParagraphNeedsPlaceholder() {
+		if !s.rich.needsPlaceholder(&s.parsed) {
 			index++
 		}
 	default:
@@ -536,7 +537,7 @@ func (state *model) navigateOutline(index int) bool {
 		return true
 	}
 
-	expandSectionRange(state, state.outlines[index].start, state.outlines[index].start)
+	expandSectionRange(state, state.outlines[index].Start, state.outlines[index].Start)
 	state.session.Current().Editor.MoveTo(state.outlines[index].Rune, false)
 	return true
 }

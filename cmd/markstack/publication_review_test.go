@@ -10,13 +10,14 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
+
+	"markstack/internal/chromestate"
 	"markstack/internal/exporthtml"
 	"markstack/internal/imagehost"
+	"markstack/internal/markdownview"
 	"markstack/internal/publication"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
-
-	"markstack/internal/chromestate"
 )
 
 func TestPublicationNavigatesPastListsAndMetadata(t *testing.T) {
@@ -25,23 +26,23 @@ func TestPublicationNavigatesPastListsAndMetadata(t *testing.T) {
 	for _, prefix := range []string{"---\ntitle: Report\n---\n\n", "- One\n- Two\n- Three\n\n", "Prelude[^1]\n\n[^1]: Footnote\n\n"} {
 		source := prefix + "Unique paragraph after list.\n"
 		state.session.Current().Replace(source)
-		r, err := newPublicationRequest(state, defaultPublicationSettings(state.preferences), false)
+		r, err := newPublicationRequest(state, publication.DefaultSettings(state.preferences), false)
 		if err != nil {
 			t.Fatal(err)
 		}
-		out, err := r.render(context.Background())
+		out, err := r.Render(context.Background())
 		if err != nil {
 			t.Fatal(err)
 		}
 		found := false
-		for _, pg := range out.proof.Pages {
+		for _, pg := range out.Proof.Pages {
 			for _, item := range pg {
 				if !strings.Contains(item.Text, "Unique paragraph") {
 					continue
 				}
 				found = true
-				if item.Block <= 0 || item.Block > len(out.starts) || out.starts[item.Block-1] != strings.Index(source, "Unique paragraph") {
-					t.Errorf("source %q block=%d offsets=%v", source, item.Block, out.starts)
+				if item.Block <= 0 || item.Block > len(out.Starts) || out.Starts[item.Block-1] != strings.Index(source, "Unique paragraph") {
+					t.Errorf("source %q block=%d offsets=%v", source, item.Block, out.Starts)
 				}
 			}
 		}
@@ -59,26 +60,26 @@ func TestPublicationPDFSourceAfterCachedImage(t *testing.T) {
 	doc := s.session.Current()
 	doc.Replace(source)
 	p := &s.panels.publication
-	p.options = defaultPublicationSettings(s.preferences)
+	p.options = publication.DefaultSettings(s.preferences)
 	req, err := newPublicationRequest(s, p.options, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	data := imagePNG(t, 12, 6)
-	req.cached = func(string) ([]byte, error) { return data, nil }
+	req.Cached = func(string) ([]byte, error) { return data, nil }
 	p.open = true
 	p.start(s, req)
 	pumpAIUntil(t, driver, func() bool { return p.scan.ready == nil })
 	if p.err != nil {
 		t.Fatal(p.err)
 	}
-	for i, page := range p.result.proof.Pages {
+	for i, page := range p.result.Proof.Pages {
 		for j, item := range page {
 			if !strings.Contains(item.Text, "正文") {
 				continue
 			}
-			if item.Block <= 0 || item.Block > len(p.result.starts) {
-				t.Fatalf("lost cached image anchors %v", p.result.starts)
+			if item.Block <= 0 || item.Block > len(p.result.Starts) {
+				t.Fatalf("lost cached image anchors %v", p.result.Starts)
 			}
 			clickID(t, driver, publicationBlocks.At(i*300001+j))
 			if p.open || doc.Editor.ByteOffset(doc.Editor.Caret()) != strings.Index(source, "正文") || doc.Text() != source {
@@ -127,7 +128,7 @@ func TestPublicationUploadSurvivesRefresh(t *testing.T) {
 	ready()
 	clickID(t, driver, publicationTargets.At(3))
 	ready()
-	if len(p.result.clip.LocalImagesPending) != 1 {
+	if len(p.result.Clip.LocalImagesPending) != 1 {
 		t.Fatal("missing upload preview")
 	}
 	if err := os.WriteFile(image, imagePNG(t, 5, 1), 0600); err != nil {
@@ -141,24 +142,24 @@ func TestPublicationUploadSurvivesRefresh(t *testing.T) {
 	for _, key := range []int{8, 10} {
 		clickID(t, driver, publicationTools.At(key))
 		ready()
-		if !strings.Contains(p.result.clip.HTML, "https://cdn.example/posted.png") || len(p.result.clip.LocalImagesPending) > 0 || len(p.result.issues) > 0 || calls.Load() != 1 {
-			t.Errorf("style/refresh %d reset upload (calls=%d, pending=%v issues=%v)", key, calls.Load(), p.result.clip.LocalImagesPending, p.result.issues)
+		if !strings.Contains(p.result.Clip.HTML, "https://cdn.example/posted.png") || len(p.result.Clip.LocalImagesPending) > 0 || len(p.result.Issues) > 0 || calls.Load() != 1 {
+			t.Errorf("style/refresh %d reset upload (calls=%d, pending=%v issues=%v)", key, calls.Load(), p.result.Clip.LocalImagesPending, p.result.Issues)
 		}
 	}
 	clickID(t, driver, publicationTargets.At(4))
 	ready()
-	for _, issue := range p.result.issues {
+	for _, issue := range p.result.Issues {
 		if issue.Kind == "pending" {
 			t.Error("Zhihu already embeds the image")
 		}
 	}
-	if p.options.Target != publication.Zhihu || !strings.Contains(p.result.clip.HTML, "data:image/") {
+	if p.options.Target != publication.Zhihu || !strings.Contains(p.result.Clip.HTML, "data:image/") {
 		t.Fatal("missing embedded Zhihu image")
 	}
 	s.imageHost.cfg.HTTP.Endpoint = "https://new.example"
 	clickID(t, driver, publicationTargets.At(3))
 	ready()
-	if calls.Load() != 1 || len(p.result.clip.LocalImagesPending) != 1 || strings.Contains(p.result.clip.HTML, "https://cdn.example") {
+	if calls.Load() != 1 || len(p.result.Clip.LocalImagesPending) != 1 || strings.Contains(p.result.Clip.HTML, "https://cdn.example") {
 		t.Fatal("receipts must be bound to the old image host")
 	}
 }
@@ -201,17 +202,17 @@ func TestPublicationProfileFollowsRename(t *testing.T) {
 	if !s.openFile(path) {
 		t.Fatal(s.message)
 	}
-	opts := defaultPublicationSettings(s.preferences)
+	opts := publication.DefaultSettings(s.preferences)
 	opts.Target, opts.Paper, opts.Margin = publication.HTML, "A5", 30
-	if err := savePublicationSettings(s, s.session.Current(), opts); err != nil {
+	if err := publication.SaveProfile(s.settingsStore, s.session.Current(), opts); err != nil {
 		t.Fatal(err)
 	}
 	openTabRenameModal(s, s.session.Active)
 	s.tree.tabRename.editor.Insert("稿件定稿")
 	applyTabRename(s)
 	current := s.session.Current()
-	if current.Path == path || current.Dirty() || loadPublicationSettings(s, current) != opts {
-		t.Fatalf("rename %q %q settings %+v", current.Path, s.message, loadPublicationSettings(s, current))
+	if current.Path == path || current.Dirty() || publication.LoadProfile(s.settingsStore, s.preferences, current) != opts {
+		t.Fatalf("rename %q %q settings %+v", current.Path, s.message, publication.LoadProfile(s.settingsStore, s.preferences, current))
 	}
 }
 
@@ -220,20 +221,20 @@ func TestPublicationPreflightGlyphLocation(t *testing.T) {
 	defer s.shutdownBackground()
 	const source = "---\ntitle: 隐藏字符\n---\n\n# 报告\n\n正文\u0378缺字。\n"
 	s.session.Current().Replace(source)
-	request, err := newPublicationRequest(s, defaultPublicationSettings(s.preferences), false)
+	request, err := newPublicationRequest(s, publication.DefaultSettings(s.preferences), false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	result, err := request.render(context.Background())
+	result, err := request.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, issue := range result.issues {
+	for _, issue := range result.Issues {
 		if issue.Kind == "glyph" && issue.Line == 7 && source[issue.Start:issue.End] == "\u0378" {
 			return
 		}
 	}
-	t.Fatalf("missing precise glyph location %+v", result.issues)
+	t.Fatalf("missing precise glyph location %+v", result.Issues)
 }
 
 func TestPublicationArticleReflectsOutput(t *testing.T) {
@@ -257,11 +258,11 @@ func TestPublicationArticleReflectsOutput(t *testing.T) {
 	for _, i := range []int{1, 2, 4, 3} {
 		clickID(t, driver, publicationTargets.At(i))
 		ready()
-		if strings.Contains(p.result.source, "Private metadata") || !strings.Contains(p.result.source, "第一章") {
+		if strings.Contains(p.result.Source, "Private metadata") || !strings.Contains(p.result.Source, "第一章") {
 			t.Errorf("target %s shows private properties or dropped body", p.options.Target)
 		}
 	}
-	if !strings.Contains(p.result.source, "参考链接") {
+	if !strings.Contains(p.result.Source, "参考链接") {
 		t.Error("missing WeChat endnotes")
 	}
 	for _, item := range []struct {
@@ -303,7 +304,7 @@ func TestPublicationAndImagesSurviveAutoSave(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.scheduleAutoSave()
-	req, err := newPublicationRequest(s, defaultPublicationSettings(s.preferences), false)
+	req, err := newPublicationRequest(s, publication.DefaultSettings(s.preferences), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -347,24 +348,24 @@ func TestPublicationEmbeddedPreflightAndOutsideWorkspace(t *testing.T) {
 		t.Fatal(s.message)
 	}
 	doc := s.session.Current()
-	if got := string(s.expandDocumentBytesForExport(doc, []byte(src))); !strings.Contains(got, "外部文章") || strings.Contains(got, "WRONG WORKSPACE") {
+	if got := string(s.session.ExpandDocumentBytesForExport(doc, []byte(src))); !strings.Contains(got, "外部文章") || strings.Contains(got, "WRONG WORKSPACE") {
 		t.Errorf("wrong include in quick export %q", got)
 	}
-	opts := defaultPublicationSettings(s.preferences)
+	opts := publication.DefaultSettings(s.preferences)
 	opts.Target = publication.HTML
 	r, err := newPublicationRequest(s, opts, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := r.render(context.Background())
+	out, err := r.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.source, "外部文章") || strings.Contains(out.source, "WRONG WORKSPACE") {
-		t.Errorf("wrong include %q", out.source)
+	if !strings.Contains(out.Source, "外部文章") || strings.Contains(out.Source, "WRONG WORKSPACE") {
+		t.Errorf("wrong include %q", out.Source)
 	}
 	found := map[string]bool{}
-	for _, i := range out.issues {
+	for _, i := range out.Issues {
 		if i.Kind == "link" {
 			t.Errorf("link to adjacent file marked broken: %+v", i)
 		}
@@ -380,7 +381,7 @@ func TestPublicationEmbeddedPreflightAndOutsideWorkspace(t *testing.T) {
 	}
 	for _, kind := range []string{"placeholder", "missing", "punctuation", "direct"} {
 		if !found[kind] {
-			t.Errorf("missing %s: %+v", kind, out.issues)
+			t.Errorf("missing %s: %+v", kind, out.Issues)
 		}
 	}
 }
@@ -401,7 +402,7 @@ func TestEmbeddedCardFollowsNoteReadLimit(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "note.md"), []byte(sample.body), 0600); err != nil {
 			t.Fatal(err)
 		}
-		_, body, ok := s.resolveTransclusionCard(nil, article, "note", "")
+		_, body, ok := s.session.TransclusionCard(article, "note", "")
 		if ok != sample.want || ok && body != "正常正文" {
 			t.Errorf("unexpected note preview size=%d ok=%v", len(body), ok)
 		}
@@ -423,7 +424,7 @@ func TestPublicationAdjacentNoteNavigation(t *testing.T) {
 	}
 	s.session.Root = root
 	var opened *session.Document
-	for _, link := range []string{"note.md", wikiLinkDestString("note", "")} {
+	for _, link := range []string{"note.md", workspace.WikiLinkDestination("note", "")} {
 		if !s.openFile(filepath.Join(dir, "article.md")) {
 			t.Fatal(s.message)
 		}
@@ -458,20 +459,20 @@ func TestPublicationEmbeddedPendingAfterPartialUpload(t *testing.T) {
 	if !s.openFile(filepath.Join(dir, "article.md")) {
 		t.Fatal(s.message)
 	}
-	opts := defaultPublicationSettings(s.preferences)
+	opts := publication.DefaultSettings(s.preferences)
 	opts.Target = publication.WeChat
 	r, err := newPublicationRequest(s, opts, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err := r.render(context.Background())
-	if err != nil || len(out.clip.LocalImagesPending) != 2 {
-		t.Fatalf("expected two pending images, got %v %v", out.clip.LocalImagesPending, err)
+	out, err := r.Render(context.Background())
+	if err != nil || len(out.Clip.LocalImagesPending) != 2 {
+		t.Fatalf("expected two pending images, got %v %v", out.Clip.LocalImagesPending, err)
 	}
-	out.clip.LocalImagesPending = []string{"two.png"}
-	out.updatePending()
-	if len(out.issues) != 1 || out.issues[0].Generated || out.issues[0].Line != 3 {
-		t.Errorf("stale included image after successful upload: %+v", out.issues)
+	out.Clip.LocalImagesPending = []string{"two.png"}
+	out.UpdatePending()
+	if len(out.Issues) != 1 || out.Issues[0].Generated || out.Issues[0].Line != 3 {
+		t.Errorf("stale included image after successful upload: %+v", out.Issues)
 	}
 }
 
@@ -486,8 +487,9 @@ func TestPublicationFindingsSortedAfterExpansion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := publicationResult{embeds: positions, issues: issues}
-	out.mapFindings(source, string(expanded))
+	out := publication.Result{}
+	out.ProofFindings = publication.ProofFindings{Embeds: positions, Issues: issues}
+	out.MapFindings(source, string(expanded))
 	if len(issues) != 3 || issues[0].Kind != "punctuation" || issues[1].Kind != "placeholder" || issues[2].Kind != "footnote" || issues[0].Line != 3 || issues[1].Line != 3 || issues[2].Line != 5 {
 		t.Fatalf("findings out of source order: %+v", issues)
 	}
@@ -500,10 +502,11 @@ func TestPublicationCitationBoundaryRepairs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := publicationResult{issues: issues, citations: positions}
-	out.mapFindings(src, string(raw))
+	out := publication.Result{}
+	out.ProofFindings = publication.ProofFindings{Issues: issues, Citations: positions}
+	out.MapFindings(src, string(raw))
 	var found int
-	for _, issue := range out.issues {
+	for _, issue := range out.Issues {
 		if issue.Kind == "punctuation" {
 			found++
 			if issue.Replacement == "" || issue.Generated || src[issue.Start:issue.End] != strings.Repeat(issue.Replacement, 2) {
@@ -515,7 +518,7 @@ func TestPublicationCitationBoundaryRepairs(t *testing.T) {
 		}
 	}
 	if found != 2 {
-		t.Fatalf("expected two editable issues, got %+v", out.issues)
+		t.Fatalf("expected two editable issues, got %+v", out.Issues)
 	}
 }
 
@@ -574,7 +577,7 @@ func TestExperienceOutlineFoldAfterEmbed(t *testing.T) {
 		}
 		found := false
 		for i, b := range s.parsed.Blocks {
-			text := renderedPlain(&s.parsed, i)
+			text := markdownview.Plain(&s.parsed, i)
 			if text == "隐藏段落" {
 				found = true
 			}

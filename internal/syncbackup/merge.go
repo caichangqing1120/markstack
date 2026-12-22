@@ -223,7 +223,7 @@ func MergeTrees(
 				continue
 			}
 			res.MergedRemote[p] = data
-			res.NextBaseline[p] = sha256Hex(data)
+			res.NextBaseline[p] = ContentHash(data)
 			res.PushedCount++
 		}
 		res.NeedPush = true
@@ -264,10 +264,10 @@ func MergeTrees(
 		remBytes, inRemote := remote[p]
 		var locHash, remHash string
 		if inLocal {
-			locHash = sha256Hex(locBytes)
+			locHash = ContentHash(locBytes)
 		}
 		if inRemote {
-			remHash = sha256Hex(remBytes)
+			remHash = ContentHash(remBytes)
 		}
 
 		switch {

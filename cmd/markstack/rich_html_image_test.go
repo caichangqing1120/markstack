@@ -33,11 +33,24 @@ func TestRichHTMLMissingImagePlaceholderDoesNotOverlapTrailingCaret(t *testing.T
 	if err := session.Resize(1200, 780); err != nil {
 		t.Fatal(err)
 	}
-	for _, problem := range headless.CheckLayout(session.Snapshot()) {
-		if problem.Kind == headless.LayoutOverlap && strings.Contains(problem.Text, "本地图") {
-			t.Fatalf("missing image overlaps next caret: %+v", problem)
+	frame := session.Snapshot()
+	for _, problem := range headless.CheckLayout(frame) {
+		if (problem.Kind == headless.LayoutOverlap || problem.Kind == headless.LayoutSpill) && strings.Contains(problem.Text, "本地图") {
+			t.Fatalf("incorrect missing image bounds: %+v", problem)
 		}
 	}
+	for _, label := range frame.Texts {
+		if label.Value != "▧ 本地图" {
+			continue
+		}
+		for _, hit := range frame.Hits {
+			if _, image := hit.ID.In(htmlImages); image && hit.Bounds == label.Bounds {
+				return
+			}
+		}
+		t.Fatalf("image hit target does not cover the painted placeholder: %+v", label.Bounds)
+	}
+	t.Fatal("missing-image placeholder was not drawn")
 }
 
 func imagePNGColor(t *testing.T, width, height int, colorValue color.NRGBA) []byte {

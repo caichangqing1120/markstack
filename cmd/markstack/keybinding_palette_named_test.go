@@ -59,7 +59,7 @@ func TestNamedPaletteShortcutDoesNotReplacePendingIMEOrEscapeModal(t *testing.T)
 
 	state, driver = testDriver(t)
 	bindNamedAction(t, state, keybindings.PaletteFiles, gfx.KeyF2)
-	state.openSettings()
+	state.openSettingsSection(settingsGeneral)
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}

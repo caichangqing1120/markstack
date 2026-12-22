@@ -9,16 +9,18 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
 	"markstack/internal/markdownsyntax"
+	"markstack/internal/markdownview"
 )
 
 // Automatic reveal is a placement/paint projection, not another native editor.
 // Native find ranges, styled typing and history continue to use Block.Visible.
 // The explicit source editor remains responsible for editing hidden syntax.
 type renderedMarkerView struct {
-	projection *inlineReveal
+	projection *markdownedit.InlineReveal
 	locator    *markdownedit.Locator
 	inlines    []markdownedit.InlineSpan
 	owner      int
@@ -40,7 +42,7 @@ func (v *renderedMarkerView) baseView(at int, upstream bool) int {
 	if upstream {
 		source = v.locator.VisibleToSourceUpstream(v.owner, at)
 	}
-	return v.projection.viewAt(source)
+	return v.projection.ViewAt(source)
 }
 
 func (v *renderedMarkerView) viewAt(at int, upstream bool) int {
@@ -61,10 +63,10 @@ func (v *renderedMarkerView) inputAt(at int) int {
 			return v.inputFrom + at - v.viewFrom
 		}
 		if at >= v.viewTo+v.viewDelta {
-			return v.locator.SourceToVisible(v.owner, v.projection.sourceAt(at-v.viewDelta, false)) + v.inputDelta
+			return v.locator.SourceToVisible(v.owner, v.projection.SourceAt(at-v.viewDelta, false)) + v.inputDelta
 		}
 	}
-	return v.locator.SourceToVisible(v.owner, v.projection.sourceAt(at, false))
+	return v.locator.SourceToVisible(v.owner, v.projection.SourceAt(at, false))
 }
 
 func (state *model) refreshMarkerView(canvas *gfx.Canvas) {
@@ -87,7 +89,7 @@ func (state *model) refreshMarkerView(canvas *gfx.Canvas) {
 		rich.markers = nil
 		return
 	}
-	l, i, inlines := inlineMarkerData(state)
+	l, i, inlines := state.rich.inlineMarkerData()
 	if i < 0 || l.Blocks[i].Visible != rich.input.String() {
 		rich.markers = nil
 		return
@@ -104,8 +106,8 @@ func (state *model) refreshMarkerView(canvas *gfx.Canvas) {
 	for _, in := range inlines {
 		hasInline = hasInline || in.Span.Start >= rich.block.Start && in.Span.End <= rich.block.End
 	}
-	var p *inlineReveal
-	_, _, centered := markdownsyntax.CenterHeadingMarkerRange([]byte(rich.source), formatLineStart(rich.source, rich.block.Start), formatLineEnd(rich.source, rich.block.Start))
+	var p *markdownedit.InlineReveal
+	_, _, centered := markdownsyntax.CenterHeadingMarkerRange([]byte(rich.source), markdownedit.FormatLineStart(rich.source, rich.block.Start), markdownedit.FormatLineEnd(rich.source, rich.block.Start))
 	// Plain centered headings use the same per-row geometry as the reader.
 	// Explicit prefix reveal is still available through refreshInlineReveal.
 	if centered && !hasInline {
@@ -113,12 +115,12 @@ func (state *model) refreshMarkerView(canvas *gfx.Canvas) {
 		return
 	}
 	if hasInline || rich.block.Kind == markdownedit.Heading || rich.block.Task || (rich.block.Kind == markdownedit.Quote && strings.ContainsRune(rich.block.Visible, '\n')) {
-		p = buildInlineReveal(rich.source, rich.block, inlines, source, true)
+		p = markdownedit.BuildInlineReveal(rich.source, rich.block, inlines, source, true)
 	}
 	if p == nil && rich.markers == nil {
 		return
 	}
-	if p != nil && rich.markers != nil && p.value == rich.markers.projection.value && p.active == rich.markers.projection.active {
+	if p != nil && rich.markers != nil && p.Value == rich.markers.projection.Value && p.Active == rich.markers.projection.Active {
 		return
 	}
 	if caret, ok := rich.CaretBounds(); ok && rich.rect.Width > 0 {
@@ -138,45 +140,21 @@ func (state *model) refreshMarkerView(canvas *gfx.Canvas) {
 	}
 }
 
-func inlineMarkerData(state *model) (*markdownedit.Locator, int, []markdownedit.InlineSpan) {
-	rich := &state.rich
-	var l *markdownedit.Locator
-	var i int
-	var inlines []markdownedit.InlineSpan
-	localStart := formatLineStart(rich.source, rich.block.Start)
-	if localStart == 0 && strings.HasPrefix(rich.source, "\ufeff") {
-		localStart = 3
+func (rich *renderedEditor) inlineMarkerData() (*markdownedit.Locator, int, []markdownedit.InlineSpan) {
+	if loc, i, spans := markdownedit.LocalInlineMarkers(rich.source, rich.block); loc != nil {
+		return loc, i, spans
 	}
-	localEnd := min(len(rich.source), formatLineEnd(rich.source, rich.block.End)+2)
-	if !strings.Contains(rich.source[localStart:localEnd], "][") && !strings.Contains(rich.source[localStart:localEnd], "]:") {
-		fragment := []byte(rich.source[localStart:localEnd])
-		l = markdownedit.NewLocator(fragment)
-		l.Shift(localStart)
-		inlines = state.parseMarkdownInlines(string(fragment))
-		for ii := range inlines {
-			for _, r := range []*markdownedit.Span{&inlines[ii].Span, &inlines[ii].MarkerOpen, &inlines[ii].Content, &inlines[ii].MarkerClose} {
-				r.Start += localStart
-				r.End += localStart
-			}
-		}
-		i = l.BlockAt(rich.block.Start)
+	cache := &rich.markerCache
+	if cache.locator == nil || cache.source != rich.source {
+		cache.locator, cache.inlines = markdownedit.LocateInlines(rich.source)
+		cache.source = rich.source
 	}
-	if l == nil || i < 0 || l.Blocks[i].Visible != rich.input.String() {
-		if rich.markerCache.locator == nil || rich.markerCache.source != rich.source {
-			rich.markerCache.locator = markdownedit.NewLocator([]byte(rich.source))
-			rich.markerCache.source = rich.source
-			rich.markerCache.inlines = state.parseMarkdownInlines(rich.source)
-		}
-		l = rich.markerCache.locator
-		i = l.BlockAt(rich.block.Start)
-		inlines = rich.markerCache.inlines
-	}
-	return l, i, inlines
+	return cache.locator, cache.locator.BlockAt(rich.block.Start), cache.inlines
 }
 
 func (v *renderedMarkerView) prepare(input string, inlines []markdownedit.InlineSpan, heading bool) {
 	p := v.projection
-	v.value = p.value
+	v.value = p.Value
 	v.inputFrom, v.inputTo, v.inputDelta, v.viewFrom, v.viewTo, v.viewDelta = 0, 0, 0, 0, 0, 0
 	if input != v.base {
 		if edits := command.Diff([]byte(v.base), []byte(input)); len(edits) == 1 {
@@ -187,7 +165,7 @@ func (v *renderedMarkerView) prepare(input string, inlines []markdownedit.Inline
 				v.viewTo = v.viewFrom
 			}
 			v.viewDelta = len(d.Text) - (v.viewTo - v.viewFrom)
-			v.value = p.value[:v.viewFrom] + d.Text + p.value[v.viewTo:]
+			v.value = p.Value[:v.viewFrom] + d.Text + p.Value[v.viewTo:]
 		}
 	}
 	v.spans, v.markers, v.extended = v.spans[:0], v.markers[:0], v.extended[:0]
@@ -206,16 +184,16 @@ func (v *renderedMarkerView) prepare(input string, inlines []markdownedit.Inline
 		lastMarker = marker
 	}
 	inserted := false
-	for _, piece := range p.pieces {
+	for _, piece := range p.Pieces {
 		style := markdown.Style(0)
 		if heading {
 			style |= markdown.Bold
 		}
 		link := ""
 		extended := uint8(0)
-		if !piece.marker {
+		if !piece.Marker {
 			for _, in := range inlines {
-				if piece.source.Start < in.Content.Start || piece.source.End > in.Content.End {
+				if piece.Source.Start < in.Content.Start || piece.Source.End > in.Content.End {
 					continue
 				}
 				switch in.Kind {
@@ -244,10 +222,10 @@ func (v *renderedMarkerView) prepare(input string, inlines []markdownedit.Inline
 				}
 			}
 		}
-		from, to := piece.view.Start, piece.view.End
+		from, to := piece.View.Start, piece.View.End
 		if input != v.base && !inserted && (from >= v.viewFrom || to > v.viewFrom) {
 			insertStyle, insertLink, insertExtended := style, link, extended
-			if n := len(v.spans); piece.marker && n > 0 && !lastMarker {
+			if n := len(v.spans); piece.Marker && n > 0 && !lastMarker {
 				insertStyle, insertLink, insertExtended = v.spans[n-1].Style, v.spans[n-1].Link, v.extended[n-1]
 			}
 			appendSpan(input[v.inputFrom:v.inputTo+v.inputDelta], insertStyle, insertLink, insertExtended, false)
@@ -256,14 +234,14 @@ func (v *renderedMarkerView) prepare(input string, inlines []markdownedit.Inline
 		if input != v.base && to > v.viewFrom && from < v.viewTo {
 			continue
 		}
-		if piece.marker {
+		if piece.Marker {
 			if input != v.base && from >= v.viewTo {
 				from += v.viewDelta
 				to += v.viewDelta
 			}
 			v.markers = append(v.markers, markdownedit.Span{Start: from, End: to})
 		}
-		appendSpan(p.value[piece.view.Start:piece.view.End], style, link, extended, piece.marker)
+		appendSpan(p.Value[piece.View.Start:piece.View.End], style, link, extended, piece.Marker)
 	}
 	if input != v.base && !inserted {
 		appendSpan(input[v.inputFrom:v.inputTo+v.inputDelta], 0, "", 0, false)
@@ -279,10 +257,10 @@ func (rich *renderedEditor) layoutMarkerView(canvas *gfx.Canvas, width, size, he
 		weight = 0
 	}
 	var layout previewView
-	layout.formulas = make(map[*markdown.Span][]inlineFormula)
+	layout.formulas = make(map[*markdown.Span][]markdownview.InlineFormula)
 	for i, extended := range v.extended {
 		if extended != 0 {
-			layout.formulas[&v.spans[i]] = []inlineFormula{{tail: len(v.spans[i].Text), length: len(v.spans[i].Text), style: extended}}
+			layout.formulas[&v.spans[i]] = []markdownview.InlineFormula{{Tail: len(v.spans[i].Text), Length: len(v.spans[i].Text), Style: extended}}
 		}
 	}
 	layout.fontFace, layout.codeFace, layout.codeSize = rich.face, rich.codeFace, rich.codeFontSize
@@ -415,5 +393,5 @@ func (rich *renderedEditor) markerOffset(point ui.Point) (int, bool) {
 // Keep references to marker spellings out of native editor text and Undo.
 // Leading structure spaces still opt into the existing explicit source surface.
 func (rich *renderedEditor) markerTaskPrefix() bool {
-	return rich.markers != nil && rich.markers.projection.prefix && rich.block.Task
+	return rich.markers != nil && rich.markers.projection.Prefix && rich.block.Task
 }

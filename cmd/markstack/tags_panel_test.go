@@ -5,10 +5,12 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"markstack/internal/workspace"
 )
 
 func TestTagsPanelScansAndOpensTaggedNote(t *testing.T) {
-	root := evalPathClean(t.TempDir())
+	root := workspace.CleanResolvedPath(t.TempDir())
 	aPath := filepath.Join(root, "alpha.md")
 	bPath := filepath.Join(root, "beta.md")
 	if err := os.WriteFile(aPath, []byte("# Alpha\n\nWork on #milestone-3 today.\n"), 0644); err != nil {

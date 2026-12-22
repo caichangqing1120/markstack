@@ -4,18 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
-	"maps"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/aiclient"
 	"markstack/internal/editproposal"
 	"markstack/internal/mcpbridge"
 	"markstack/internal/secrets"
-	"slices"
-	"strconv"
-	"strings"
 )
 
 var (
@@ -191,7 +193,7 @@ func (ctrl aiController) initAIMCPForm() {
 		form.setField(id, value)
 	}
 	if ctrl.state.ai.loadErr != nil {
-		form.feedback = credentialFailureText(ctrl.state.local, ctrl.state.ai.loadErr)
+		form.feedback = secrets.FailureText(ctrl.state.local, ctrl.state.ai.loadErr)
 		if form.feedback == "" {
 			form.feedback = aiclient.RedactError(ctrl.state.ai.loadErr)
 		}
@@ -398,7 +400,7 @@ func (ctrl aiController) saveAIConfig(cfg aiclient.Config) bool {
 	cfg = cfg.Normalize()
 	saveErr := ctrl.state.ai.store.Save(cfg)
 	if saveErr != nil && !errors.Is(saveErr, secrets.ErrCleanup) {
-		message := credentialFailureText(ctrl.state.local, saveErr)
+		message := secrets.FailureText(ctrl.state.local, saveErr)
 		if message == "" {
 			message = aiclient.RedactError(saveErr, aiSecrets(cfg)...)
 		}

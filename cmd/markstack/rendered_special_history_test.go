@@ -10,6 +10,8 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
+
+	"markstack/internal/markdownview"
 )
 
 func specialHistoryPrefix(editor string) string {
@@ -55,7 +57,7 @@ func activateHistorySpecial(context *testing.T, state *model, driver *app.Driver
 func activateSpecialHistoryTarget(context *testing.T, state *model, driver *app.Driver) {
 	context.Helper()
 	for index, block := range state.parsed.Blocks {
-		if block.Kind == markdown.Heading && renderedPlain(&state.parsed, index) == "Target" {
+		if block.Kind == markdown.Heading && markdownview.Plain(&state.parsed, index) == "Target" {
 			clickID(context, driver, renderedRows.At(index))
 			if state.mode != renderedMode || !state.rich.active || state.rich.input.String() != "Target" || driver.Snapshot().Focused != richInputID {
 				context.Fatal("special-editor history fixture did not return to the actual heading")
@@ -98,7 +100,7 @@ func TestRenderedSpecialNavigationRetainsOwnedHistory(test *testing.T) {
 						clickID(context, driver, renderedRows.At(1))
 						if kind == "format" {
 							state.rich.input.SetSelection(beforeSelection)
-							state.applyBoldBlock()
+							state.runFormat(cmdBold)
 							if err := driver.Pump(); err != nil {
 								context.Fatal(err)
 							}

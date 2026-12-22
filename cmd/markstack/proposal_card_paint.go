@@ -2,12 +2,14 @@ package main
 
 import (
 	"fmt"
-	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/ui"
-	"markstack/internal/editproposal"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
+
+	"markstack/internal/editproposal"
 )
 
 func (state *model) paintProposalCard(canvas *gfx.Canvas, palette colors, editor, viewport ui.Rect) {
@@ -28,7 +30,7 @@ func (state *model) paintProposalCard(canvas *gfx.Canvas, palette colors, editor
 		review = &export.proposalReview
 		title = state.local("导出确认", "Confirm export")
 		summary = export.request.RelativePath
-		detail = state.exportProposalSummary(export.request)
+		detail = export.request.Summary(state.effectiveLocale())
 		buttons = state.aiCtrl().exportProposalButtons()
 		height = palette.scaled(108)
 	} else {
@@ -59,7 +61,7 @@ func (state *model) paintProposalCard(canvas *gfx.Canvas, palette colors, editor
 			if review.customStageText != "" {
 				summary = review.customStageText
 			}
-			lines, truncated = streamingPreview(proposal.ProposedText)
+			lines, truncated = editproposal.StreamingPreview(proposal.ProposedText, proposalPreviewLines)
 			if len(lines) == 0 {
 				streamText = strings.TrimSpace(review.reasoning)
 				if streamText == "" {
@@ -180,105 +182,6 @@ func (state *model) paintProposalCard(canvas *gfx.Canvas, palette colors, editor
 	}
 }
 
-func (state *model) exportProposalSummary(request editproposal.ExportRequest) string {
-	parts := []string{strings.ToUpper(request.Format)}
-	if request.IncludeTOC {
-		parts = append(parts, state.local("含目录", "TOC"))
-	}
-	if request.ShowHeader {
-		parts = append(parts, state.local("含页眉", "header"))
-	}
-	if request.FooterPageNumbers {
-		parts = append(parts, state.local("含页码", "page numbers"))
-	}
-	if request.Preset != "" {
-		parts = append(parts, request.Preset)
-	}
-	return strings.Join(parts, " · ")
-}
-
-func streamingPreview(value string) ([]editproposal.DiffLine, bool) {
-	if value == "" {
-		return nil, false
-	}
-	start := len(value)
-	truncated := true
-	for range proposalPreviewLines {
-		start = strings.LastIndexByte(value[:start], '\n')
-		if start < 0 {
-			truncated = false
-			break
-		}
-	}
-	var lines []editproposal.DiffLine
-	for line := range strings.SplitSeq(value[start+1:], "\n") {
-		lines = append(lines, editproposal.DiffLine{Kind: editproposal.DiffContext, Text: strings.TrimSuffix(line, "\r")})
-	}
-	return lines, truncated
-}
-
-type proposalDiffDisplayRow struct {
-	line      editproposal.DiffLine
-	spans     []editproposal.DiffSpan
-	hunkIndex int
-	isHeader  bool
-	dimmed    bool
-}
-
-func buildProposalDiffDisplayRows(review *proposalReview, status editproposal.Status, lines []editproposal.DiffLine) []proposalDiffDisplayRow {
-	if status == editproposal.StatusPending && review != nil && len(review.hunks) > 1 {
-		rows := make([]proposalDiffDisplayRow, 0, len(review.hunks)*4)
-		for hi := range review.hunks {
-			h := &review.hunks[hi]
-			dimmed := h.Decision == editproposal.HunkRejected
-			rows = append(rows, proposalDiffDisplayRow{hunkIndex: hi, isHeader: true, dimmed: dimmed})
-			inlineMap := pairHunkInlineSpans(h.Lines)
-			for li, line := range h.Lines {
-				rows = append(rows, proposalDiffDisplayRow{
-					line:      line,
-					spans:     inlineMap[li],
-					hunkIndex: hi,
-					dimmed:    dimmed,
-				})
-			}
-		}
-		return rows
-	}
-	inlineMap := pairHunkInlineSpans(lines)
-	rows := make([]proposalDiffDisplayRow, len(lines))
-	for i, line := range lines {
-		rows[i] = proposalDiffDisplayRow{line: line, spans: inlineMap[i], hunkIndex: -1}
-	}
-	return rows
-}
-
-func pairHunkInlineSpans(lines []editproposal.DiffLine) [][]editproposal.DiffSpan {
-	out := make([][]editproposal.DiffSpan, len(lines))
-	for i := 0; i < len(lines); {
-		if lines[i].Kind != editproposal.DiffRemoved {
-			i++
-			continue
-		}
-		remStart := i
-		for i < len(lines) && lines[i].Kind == editproposal.DiffRemoved {
-			i++
-		}
-		remEnd := i
-		addStart := i
-		for i < len(lines) && lines[i].Kind == editproposal.DiffAdded {
-			i++
-		}
-		addEnd := i
-		pairs := min(remEnd-remStart, addEnd-addStart)
-		for k := 0; k < pairs; k++ {
-			bSpans, aSpans := editproposal.ComputeInlineDiffSpans(lines[remStart+k].Text, lines[addStart+k].Text)
-			out[remStart+k] = bSpans
-			out[addStart+k] = aSpans
-		}
-	}
-	return out
-}
-
 func (state *model) paintProposalDiff(canvas *gfx.Canvas, palette colors, preview ui.Rect, review *proposalReview, proposal editproposal.Proposal, lines []editproposal.DiffLine) {
 	status := proposal.Status
 	if preview.Height <= 0 {
@@ -288,7 +191,7 @@ func (state *model) paintProposalDiff(canvas *gfx.Canvas, palette colors, previe
 	canvas.Clip(preview)
 	defer canvas.Unclip()
 	lineHeight := palette.scaled(18)
-	rows := buildProposalDiffDisplayRows(review, status, lines)
+	rows := editproposal.DisplayRows(review.hunks, status, lines)
 	state.proposals.maxScroll = max(0, float32(len(rows))*lineHeight-preview.Height)
 	if status == editproposal.StatusStreaming && review.followDelta {
 		review.scroll = state.proposals.maxScroll
@@ -309,8 +212,8 @@ func (state *model) paintProposalDiff(canvas *gfx.Canvas, palette colors, previe
 			break
 		}
 		entry := rows[index]
-		if entry.isHeader {
-			h := &review.hunks[entry.hunkIndex]
+		if entry.IsHeader {
+			h := &review.hunks[entry.HunkIndex]
 			headerRect := ui.Rect{X: preview.X, Y: y, Width: preview.Width, Height: lineHeight}
 			canvas.Fill(headerRect, palette.hover)
 			title := fmt.Sprintf(state.local("变更 #%d", "Change #%d"), h.ID)
@@ -318,7 +221,7 @@ func (state *model) paintProposalDiff(canvas *gfx.Canvas, palette colors, previe
 				title = fmt.Sprintf(state.local("句段 #%d", "Clause #%d"), h.ID)
 			}
 			titleInk := palette.inkSecondary
-			if entry.dimmed {
+			if entry.Dimmed {
 				titleInk = palette.muted
 			}
 			toggleLabel := state.local("✓ 已选", "✓ Keep")
@@ -331,7 +234,7 @@ func (state *model) paintProposalDiff(canvas *gfx.Canvas, palette colors, previe
 			rightEdge := preview.X + preview.Width - 10
 			pillBounds := ui.Rect{X: rightEdge - pillWidth, Y: y + 1, Width: pillWidth, Height: max(14, lineHeight-2)}
 			headerFullyVisible := y >= preview.Y-1 && y+lineHeight <= preview.Y+preview.Height+2
-			id := proposalHunkButtons.At(entry.hunkIndex)
+			id := proposalHunkButtons.At(entry.HunkIndex)
 			canvas.Rounded(pillBounds, radiusPill, toggleFill)
 			canvas.LabelCenter(toggleLabel, pillBounds, gfx.TextStyle{Size: palette.textSize(10), Weight: gfx.WeightSemibold, Color: toggleInk})
 			if headerFullyVisible {
@@ -355,7 +258,7 @@ func (state *model) paintProposalDiff(canvas *gfx.Canvas, palette colors, previe
 				rejRect := ui.Rect{X: controlsLeft - rejW - 4, Y: y + 1, Width: rejW, Height: actH}
 				accRect := ui.Rect{X: rejRect.X - accW - 4, Y: y + 1, Width: accW, Height: actH}
 				controlsLeft = accRect.X
-				hi := entry.hunkIndex
+				hi := entry.HunkIndex
 
 				accID := proposalHunkAcceptNowIDs.At(hi)
 				canvas.Rounded(accRect, radiusPill, palette.successBg)
@@ -380,7 +283,7 @@ func (state *model) paintProposalDiff(canvas *gfx.Canvas, palette colors, previe
 			proposalLabel(canvas, palette, ui.Rect{X: preview.X + 8, Y: y, Width: max(40, controlsLeft-preview.X-14), Height: lineHeight}, title, titleInk, 10.5)
 			continue
 		}
-		line := entry.line
+		line := entry.Line
 		prefix, ink := "", palette.inkSecondary
 		var bg, spanHighlight gfx.Color
 		switch line.Kind {
@@ -393,7 +296,7 @@ func (state *model) paintProposalDiff(canvas *gfx.Canvas, palette colors, previe
 			bg = palette.dangerBg
 			spanHighlight = palette.danger.WithAlpha(0.24)
 		}
-		if entry.dimmed {
+		if entry.Dimmed {
 			bg.Alpha *= 0.35
 			spanHighlight.Alpha *= 0.35
 			ink.Alpha *= 0.45
@@ -402,11 +305,11 @@ func (state *model) paintProposalDiff(canvas *gfx.Canvas, palette colors, previe
 			canvas.Fill(ui.Rect{X: preview.X, Y: y, Width: preview.Width, Height: lineHeight}, bg)
 		}
 		displayText := boundedProposalLabel(line.Text)
-		if len(entry.spans) > 0 && spanHighlight.Alpha > 0 && len(displayText) == len(line.Text) {
+		if len(entry.Spans) > 0 && spanHighlight.Alpha > 0 && len(displayText) == len(line.Text) {
 			prefixWidth := canvas.TextWidth(prefix, fontSize)
 			textLeft := preview.X + 8 + prefixWidth
 			maxRight := preview.X + preview.Width - 10
-			for _, sp := range entry.spans {
+			for _, sp := range entry.Spans {
 				if !sp.Changed || sp.Start >= sp.End || sp.End > len(line.Text) {
 					continue
 				}

@@ -2,8 +2,10 @@ package main
 
 import (
 	"github.com/vivaui/viva/gfx"
+
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 )
 
 // Restore a proven prose range as a visible multi-block selection. It retains
@@ -20,7 +22,7 @@ func restoreRenderedTextSelection(state *model, sel editing.Selection) bool {
 	}
 	locator := markdownedit.NewLocator([]byte(current.Text()))
 	blocks := markdownedit.Parse([]byte(current.Text()))
-	mapping := renderedMapping(&state.parsed, blocks)
+	mapping := markdownview.Mapping(&state.parsed, blocks)
 	first, last, firstOffset, lastOffset := -1, -1, 0, 0
 	for row, mapped := range mapping {
 		if mapped < 0 {
@@ -34,7 +36,7 @@ func restoreRenderedTextSelection(state *model, sel editing.Selection) bool {
 			return false
 		}
 		index := locator.BlockAt(block.Start)
-		if index < 0 || locator.Blocks[index].Visible != renderedPlain(&state.parsed, row) || last >= 0 && row != last+1 {
+		if index < 0 || locator.Blocks[index].Visible != markdownview.Plain(&state.parsed, row) || last >= 0 && row != last+1 {
 			return false
 		}
 		x, y := locator.SourceToVisible(index, max(a, block.Start)), locator.SourceToVisible(index, min(b, block.End))

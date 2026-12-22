@@ -6,6 +6,7 @@ import (
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
+	"markstack/internal/themepack"
 )
 
 func commandSpecsFormatting() []commandSpec {
@@ -180,8 +181,10 @@ func commandSpecsGenerated() []commandSpec {
 			paletteZh: "阅读主题：" + t.zh,
 			paletteEn: "Reading Theme: " + t.en,
 			icon:      icons.Appearance,
-			checked:   func(r commandRegistry) bool { return canonicalThemeKey(r.state.preferences.ReadingTheme) == themeKey },
-			run:       func(r commandRegistry) { r.setReadingTheme(themeKey) },
+			checked: func(r commandRegistry) bool {
+				return themepack.CanonicalKey(r.state.preferences.ReadingTheme) == themeKey
+			},
+			run: func(r commandRegistry) { r.setReadingTheme(themeKey) },
 		})
 	}
 

@@ -13,7 +13,7 @@ import (
 func TestRenderedOutlineScrollsWithoutLeavingCurrentView(t *testing.T) {
 	state, driver := testDriver(t)
 	state.session.Current().Replace("# First\n\n" + strings.Repeat("Paragraph\n\n", 45) + "## Target\n")
-	state.outline = true
+	state.panes.Outline = true
 	state.mode = renderedMode
 	if err := driver.Resize(1201, 780); err != nil {
 		t.Fatal(err)
@@ -27,7 +27,7 @@ func TestRenderedOutlineScrollsWithoutLeavingCurrentView(t *testing.T) {
 func TestReadOutlineScrollsWithoutOpeningSourceEditor(t *testing.T) {
 	state, driver := testDriver(t)
 	state.session.Current().Replace("# First\n\n" + strings.Repeat("Paragraph\n\n", 45) + "## Target\n")
-	state.outline = true
+	state.panes.Outline = true
 	state.mode = readMode
 	if err := driver.Resize(1201, 780); err != nil {
 		t.Fatal(err)
@@ -41,7 +41,7 @@ func TestReadOutlineScrollsWithoutOpeningSourceEditor(t *testing.T) {
 func TestRenderedOutlineDistinguishesRepeatedHeadings(t *testing.T) {
 	state, driver := testDriver(t)
 	state.session.Current().Replace("# Repeat\n\n" + strings.Repeat("Paragraph\n\n", 40) + "# Repeat\n")
-	state.outline = true
+	state.panes.Outline = true
 	state.mode = renderedMode
 	if err := driver.Resize(1201, 780); err != nil {
 		t.Fatal(err)
@@ -61,7 +61,7 @@ func TestRenderedOutlineJumpKeepsTypingInTargetHeading(t *testing.T) {
 	}
 	state, driver := testDriver(t)
 	state.openFile(path)
-	state.outline = true
+	state.panes.Outline = true
 	state.mode = renderedMode
 	if err := driver.Resize(1201, 780); err != nil {
 		t.Fatal(err)
@@ -113,7 +113,7 @@ func TestRenderedOutlineJumpKeepsPendingEditorComposition(t *testing.T) {
 		}
 		state, driver := testDriver(t)
 		state.openFile(path)
-		state.outline = true
+		state.panes.Outline = true
 		state.mode = renderedMode
 		if err := driver.Resize(1201, 780); err != nil {
 			t.Fatal(err)

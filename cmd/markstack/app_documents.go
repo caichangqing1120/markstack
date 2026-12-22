@@ -2,18 +2,20 @@ package main
 
 import (
 	"errors"
+	"path/filepath"
+	"slices"
+	"strings"
+
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/assetledger"
 	"markstack/internal/session"
 	"markstack/internal/viewportmotion"
 	"markstack/internal/workspace"
-	"path/filepath"
-	"slices"
-	"strings"
 )
 
 func (state *model) openFolder() {
@@ -53,16 +55,42 @@ func (state *model) openFiles() {
 }
 
 func (state *model) openFile(path string) bool {
-	opened, _ := openFileResult(state, path)
+	opened, _ := state.openDocumentsFrom([]string{path}, openFromApplication)
 	return opened
-}
-
-func openFileResult(state *model, path string) (bool, error) {
-	return state.openDocumentsFrom([]string{path}, openFromApplication)
 }
 
 func (state *model) saveActive(choosePath bool) {
 	state.saveActiveWithPicker(choosePath, vivaapp.SaveFile)
+}
+
+// Native save panels can dispatch edits and tab changes before returning.
+// Bind their result to the draft that requested the destination.
+func (state *model) pickDocumentSavePath(document *session.Document, pick func(vivaapp.SaveFileOptions) (string, error)) (string, bool) {
+	active, pending := state.session.Current(), state.session.Pending()
+	editor, revision, previousPath := document.Editor, document.Editor.TrackEdits(), document.Path
+	path, err := pick(vivaapp.SaveFileOptions{
+		Title: state.local("保存文档", "Save document"), SuggestedName: document.Title, DefaultExtension: saveExtension(document),
+	})
+	if modelIsClosed(state) || errors.Is(err, vivaapp.ErrCanceled) {
+		return "", false
+	}
+	if err != nil {
+		state.message = err.Error()
+		return "", false
+	}
+	if path == "" {
+		// Session.Save uses an empty path to mean "save in place".
+		state.message = session.ErrPathRequired.Error()
+		return "", false
+	}
+	now := state.session.Pending()
+	sameRequest := pending == nil && now == nil || pending != nil && now != nil && *pending == *now
+	if !sameRequest || state.session.Current() != active || document.Path != previousPath ||
+		document.Editor != editor || editor.TrackEdits() != revision || state.documentComposing(document) || state.hasCommittedProjectionFor(document) {
+		state.message = state.local("待保存文档已变化，请重新确认", "The document changed. Confirm again before saving.")
+		return "", false
+	}
+	return path, true
 }
 
 func (state *model) saveActiveWithPicker(choosePath bool, saveFile func(vivaapp.SaveFileOptions) (string, error)) {
@@ -91,22 +119,16 @@ func (state *model) saveActiveWithPicker(choosePath bool, saveFile func(vivaapp.
 	}
 	path := ""
 	if choosePath || current.Path == "" {
-		var err error
-		path, err = saveFile(vivaapp.SaveFileOptions{
-			Title: state.local("保存文档", "Save document"), SuggestedName: current.Title, DefaultExtension: saveExtension(current),
-		})
-		if errors.Is(err, vivaapp.ErrCanceled) {
-			return
-		}
-		if err != nil {
-			state.message = err.Error()
+		var ok bool
+		path, ok = state.pickDocumentSavePath(current, saveFile)
+		if !ok {
 			return
 		}
 	}
 	priorPath, priorLocation := current.Path, current.SavedLocation()
 	if err := state.session.Save(state.session.Active, path); err != nil {
 		state.message = err.Error()
-		state.noteEncodingSaveFailure(current, err)
+		state.chrome.noteEncodingSaveFailure(current, err)
 		if current.Path != "" && errors.Is(err, workspace.ErrConflict) {
 			state.observeDisk(current, true)
 		}
@@ -118,9 +140,11 @@ func (state *model) saveActiveWithPicker(choosePath bool, saveFile func(vivaapp.
 		state.persistence.recordLocalSnapshot(state.session.Current())
 		state.syncCoord().scheduleAutoSync()
 		state.message = state.local("已保存 ", "Saved ") + state.session.Current().Title
+		state.chrome.savedStatus = state.message
 		state.showToast("已保存", "Saved")
+		state.toast.savedDocumentID = current.ID
 		offerMovedArticleAssets(state, current, priorPath, priorLocation)
-		state.recordRecentFile(state.session.Current().Path)
+		state.recordRecentFiles([]string{state.session.Current().Path})
 		if daemon := workspace.PeekVaultDaemon(state.session.Root); daemon != nil && state.session.Current().Path != "" {
 			daemon.MarkDirty(state.session.Current().Path)
 		}
@@ -148,19 +172,9 @@ func (state *model) resolveWithSavePicker(decision session.Decision, saveFile fu
 	}
 	path := ""
 	if decision == session.Save && confirmation.Document.Path == "" {
-		var err error
-		path, err = saveFile(vivaapp.SaveFileOptions{
-			Title: state.local("保存文档", "Save document"), SuggestedName: confirmation.Document.Title, DefaultExtension: saveExtension(confirmation.Document),
-		})
-		if errors.Is(err, vivaapp.ErrCanceled) {
-			return
-		}
-		if err != nil {
-			state.message = err.Error()
-			return
-		}
-		if pending := state.session.Pending(); pending == nil || *pending != *confirmation {
-			state.message = state.local("待保存文档已变化，请重新确认", "The document changed. Confirm again before saving.")
+		var ok bool
+		path, ok = state.pickDocumentSavePath(confirmation.Document, saveFile)
+		if !ok {
 			return
 		}
 	}
@@ -173,7 +187,7 @@ func (state *model) resolveWithSavePicker(decision session.Decision, saveFile fu
 	if decision == session.Save && confirmation.Document.Path != "" {
 		state.media.commitPendingImageRenames(confirmation.Document.ID)
 		state.syncCoord().scheduleAutoSync()
-		state.recordRecentFile(confirmation.Document.Path)
+		state.recordRecentFiles([]string{confirmation.Document.Path})
 	}
 	if decision == session.Discard {
 		state.media.renames.DeferredRollbacks = append(state.media.renames.DeferredRollbacks, confirmation.Document)
@@ -251,7 +265,7 @@ func (state *model) prepareDocumentNavigation() bool {
 	}
 	if current := state.session.Current(); current != nil {
 		state.syncRendered(current)
-		state.syncCodeBlock(current)
+		state.syncCodeBlockEdit(current, nil)
 		syncTableCell(state, current)
 	}
 	return true
@@ -270,10 +284,11 @@ func (state *model) resetDocumentView() {
 		}
 	}
 	state.storeDocumentView()
-	if current := state.session.Current(); current == nil || state.viewDocument == nil || current.Editor != state.viewDocument.Editor {
+	// Projection caches belong to the document. Replacing its source editor
+	// resets navigation and input below, but retains the preview configuration.
+	if current := state.session.Current(); current == nil || current != state.documentView.document {
 		state.preview = previewView{}
 		state.parsed = markdown.Document{}
-		state.compositionPreview = markdown.Document{}
 	}
 	state.source = components.CodeEditor{}
 	state.codeHighlight = codeHighlightCache{}
@@ -320,7 +335,7 @@ func (state *model) resetDocumentView() {
 	state.linkPress = ""
 	state.previewLinkHits = nil
 	state.historyReveal = false
-	state.message = ""
+	state.message, state.chrome.savedStatus = "", ""
 	if current := state.session.Current(); current != nil {
 		if _, grid := state.csvBinding(current); grid {
 			state.mode = renderedMode
@@ -398,24 +413,13 @@ func (state *model) newFromTemplate(kind session.Template) {
 	}
 }
 
-func (state *model) newRichHTML() {
-	state.chrome.fileMenuOpen = false
-	document := state.session.NewRichHTML()
-	state.retainSingleDocumentTabs()
-	state.mode = renderedMode
-	state.resetDocumentView()
-	state.html.sync(document)
-	state.focusRequest = state.activateHTMLLeafAt(0, 0).Focus
-	state.invalidator.Invalidate()
-}
-
 func (state *model) toggleTheme() {
 	mode := "dark"
 	if effectiveDarkMode(state) {
 		mode = "light"
 	}
 	next := state.preferences
-	applyAppearanceMode(state, &next, mode)
+	applyAppearanceMode(&next, mode, state.dark)
 	state.changeSettings(next)
 }
 

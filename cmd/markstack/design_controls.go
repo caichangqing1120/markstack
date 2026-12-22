@@ -7,12 +7,14 @@ import (
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/icons"
+	"markstack/internal/themepack"
 )
 
 // paintThemePreviewCard renders a miniature whole-workbench preview card with sidebar strip,
 // 3 window dots, paper canvas, accent heading rule, prose rules, title footer, and active check badge.
-func paintThemePreviewCard(canvas *gfx.Canvas, id gfx.ID, box ui.Rect, spec ThemeFamilySpec, dark, active, enabled bool, title string, palette colors, onClick func()) {
+func paintThemePreviewCard(canvas *gfx.Canvas, id gfx.ID, box ui.Rect, spec themepack.Family, dark, active, enabled bool, title string, palette colors, onClick func()) {
 	if canvas == nil || box.Width <= 0 || box.Height <= 0 {
 		return
 	}

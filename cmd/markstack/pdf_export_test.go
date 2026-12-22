@@ -19,12 +19,14 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/text"
+
+	"markstack/internal/publication"
 )
 
 func requirePDFFont(t *testing.T) {
 	t.Helper()
 	t.Setenv("MARKSTACK_PDF_FONT", "")
-	if _, err := loadPDFFont(); err != nil {
+	if _, err := publication.LoadPDFFont(); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -407,7 +409,7 @@ func TestPDFExportRefusesRichHTMLComposition(t *testing.T) {
 
 func TestPDFExportDefaultUsesBundledUnicodeFont(t *testing.T) {
 	t.Setenv("MARKSTACK_PDF_FONT", "")
-	font, err := loadPDFFont()
+	font, err := publication.LoadPDFFont()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -771,7 +773,7 @@ func TestPDFExportLongMixedDraftCoversEveryPageAndKeepsSourceIdentity(t *testing
 func writeRestrictedFSTypeTTF(t *testing.T, dir string, fsType uint16) string {
 	t.Helper()
 	t.Setenv("MARKSTACK_PDF_FONT", "")
-	base, err := loadPDFFont()
+	base, err := publication.LoadPDFFont()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -802,9 +804,9 @@ func TestLoadPDFFontRejectsRestrictedFSType(t *testing.T) {
 	for _, blocked := range []uint16{0x0002, 0x0100, 0x0200, 0x0108} {
 		restrictedPath := writeRestrictedFSTypeTTF(t, dir, blocked)
 		t.Setenv("MARKSTACK_PDF_FONT", restrictedPath)
-		_, err := loadPDFFont()
+		_, err := publication.LoadPDFFont()
 		if err == nil {
-			t.Fatalf("expected loadPDFFont to reject fsType=0x%04x", blocked)
+			t.Fatalf("expected publication.LoadPDFFont to reject fsType=0x%04x", blocked)
 		}
 		if !strings.Contains(err.Error(), "TrueType") || !strings.Contains(err.Error(), "授权") {
 			t.Fatalf("unexpected error for fsType=0x%04x: %v", blocked, err)

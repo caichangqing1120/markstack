@@ -2,17 +2,18 @@ package main
 
 import (
 	"errors"
+	"strings"
+	"unicode/utf8"
+
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 	"markstack/internal/session"
-	"regexp"
-	"strconv"
-	"strings"
-	"unicode/utf8"
 )
 
 func (state *model) commitFormat(context formatContext, start, end int, value string, caret, targetByte int, kind markdownedit.Kind, cell int) {
@@ -23,7 +24,7 @@ func (state *model) commitFormat(context formatContext, start, end int, value st
 		return
 	}
 	next := context.source[:start] + value + context.source[end:]
-	selection := formatCaretRange(next, caret)
+	selection := markdownedit.FormatCaretRange(next, caret)
 	if state.mode != renderedMode {
 		if err := applyMarkdownPatch(context.document, markdownedit.SourcePatch{Start: start, End: end, Text: value}, context.selected, selection); err != nil {
 			state.message = err.Error()
@@ -33,38 +34,38 @@ func (state *model) commitFormat(context formatContext, start, end int, value st
 		return
 	}
 	var parsed markdown.Document
-	formulas, display := parseTechnicalMarkdown(&parsed, next, true)
+	formulas, display := markdownview.Parse(&parsed, next, true)
 	blocks := markdownedit.Parse([]byte(next))
-	normalizeRenderedTasks(&parsed, blocks)
-	target := formatTargetAt(&parsed, blocks, next, targetByte, caret, kind, cell)
-	if (kind == markdownedit.FencedCode || kind == markdownedit.Table) && target.index < 0 {
+	markdownview.NormalizeTasks(&parsed, blocks)
+	target := markdownview.FormatTargetAt(&parsed, blocks, next, targetByte, caret, kind, cell)
+	if (kind == markdownedit.FencedCode || kind == markdownedit.Table) && target.Index < 0 {
 		state.message = state.local("无法安全创建此块；原文未修改", "Could not create this block safely; source is unchanged")
 		return
 	}
-	if target.index < 0 && context.block.Editable && (end <= context.block.Start || start >= context.block.End) {
+	if target.Index < 0 && context.block.Editable && (end <= context.block.Start || start >= context.block.End) {
 		anchor := context.block.Start
 		if end <= anchor {
 			anchor += len(value) - (end - start)
 		}
-		target = formatTargetAt(&parsed, blocks, next, anchor, anchor, context.block.Kind, -1)
-		if target.index >= 0 {
-			target.selection = context.view.selection
+		target = markdownview.FormatTargetAt(&parsed, blocks, next, anchor, anchor, context.block.Kind, -1)
+		if target.Index >= 0 {
+			target.Selection = context.view.Selection
 		}
 	}
-	if target.index >= 0 && target.virtual == nil && target.cell < 0 && context.view.index >= 0 && context.view.virtual == nil && context.block.Editable && kind != "" {
-		mapping := renderedMapping(&parsed, blocks)
-		if index := mapping[target.index]; index >= 0 && blocks[index].Visible == context.block.Visible {
-			target.selection = context.view.selection
+	if target.Index >= 0 && target.Virtual == nil && target.Cell < 0 && context.view.Index >= 0 && context.view.Virtual == nil && context.block.Editable && kind != "" {
+		mapping := markdownview.Mapping(&parsed, blocks)
+		if index := mapping[target.Index]; index >= 0 && blocks[index].Visible == context.block.Visible {
+			target.Selection = context.view.Selection
 		}
 	}
-	if context.continueLink && target.index >= 0 && target.cell < 0 && target.virtual == nil && target.selection.Start != target.selection.End {
-		target.continueLink = true
+	if context.continueLink && target.Index >= 0 && target.Cell < 0 && target.Virtual == nil && target.Selection.Start != target.Selection.End {
+		target.ContinueLink = true
 	}
 	current := context.document
 	beforeTarget := state.captureViewTarget(current)
-	beforeTarget.Index, beforeTarget.Cell, beforeTarget.InputSelection = context.view.index, context.view.cell, context.view.selection
-	if v := context.view.virtual; v != nil {
-		beforeTarget.Virtual = &session.VirtualSelection{Kind: string(v.kind), Start: v.start, End: v.end, Depth: v.depth, SuffixBytes: len(v.suffix), Insert: v.insert, Literal: v.literal}
+	beforeTarget.Index, beforeTarget.Cell, beforeTarget.InputSelection = context.view.Index, context.view.Cell, context.view.Selection
+	if v := context.view.Virtual; v != nil {
+		beforeTarget.Virtual = &session.VirtualSelection{Kind: string(v.Kind), Start: v.Start, End: v.End, Depth: v.Depth, SuffixBytes: len(v.Suffix), Insert: v.Insert, Literal: v.Literal}
 	}
 	current.RememberViewTarget(beforeTarget, true)
 	if err := applyMarkdownPatch(current, markdownedit.SourcePatch{Start: start, End: end, Text: value}, context.selected, selection); err != nil {
@@ -78,85 +79,30 @@ func (state *model) commitFormat(context formatContext, start, end int, value st
 	state.invalidator.Invalidate()
 }
 
-func formatTargetAt(parsed *markdown.Document, blocks []markdownedit.Block, source string, at, caret int, kind markdownedit.Kind, cell int) formatViewTarget {
-	target := formatViewTarget{index: -1, cell: cell}
-	for index, rendered := range parsed.Blocks {
-		if at < rendered.Start || at > rendered.End {
-			continue
-		}
-		if kind == markdownedit.Table || kind == markdownedit.FencedCode {
-			for _, block := range blocks {
-				if block.Kind == kind && specialBlockMatches(source, parsed, index, block) {
-					target.index = index
-					if kind == markdownedit.FencedCode {
-						target.selection = formatCaretRange(block.Code.Visible, 0)
-					}
-					return target
-				}
-			}
-		}
-	}
-	if kind == markdownedit.Table || kind == markdownedit.FencedCode {
-		return target
-	}
-	for index, blockIndex := range renderedMapping(parsed, blocks) {
-		if blockIndex < 0 {
-			continue
-		}
-		rendered, block := parsed.Blocks[index], blocks[blockIndex]
-		if at != formatLineStart(source, block.Start) && (at < rendered.Start || at > rendered.End) {
-			continue
-		}
-		if kind != "" && block.Kind != kind {
-			continue
-		}
-		position := 0
-		for position < len(block.Visible) && block.CaretSourceOffsetIn(source, position) < caret {
-			_, size := utf8.DecodeRuneInString(block.Visible[position:])
-			position += size
-		}
-		target.index, target.selection = index, formatCaretRange(block.Visible, position)
-		return target
-	}
-	if kind == markdownedit.Paragraph || kind == markdownedit.Heading || kind == markdownedit.Quote || kind == markdownedit.ListItem {
-		end := formatLineEnd(source, at)
-		indent, prefix, body := splitFormatPrefix(source[at:end])
-		if body == "" {
-			index := 0
-			for index < len(parsed.Blocks) && parsed.Blocks[index].Start < at {
-				index++
-			}
-			target.index = index
-			target.virtual = &renderedVirtualState{kind: kind, start: at + len(indent+prefix), end: end, insert: indent + prefix}
-		}
-	}
-	return target
-}
-
-func (state *model) restoreFormatTarget(target formatViewTarget) {
+func (state *model) restoreFormatTarget(target markdownview.FormatTarget) {
 	current := state.session.Current()
 	state.deactivateRenderedView(current)
 	state.codeBlock, state.table = codeBlockEditor{}, tableEditor{}
 	state.focusRequest = gfx.ID{}
-	if target.index < 0 {
+	if target.Index < 0 {
 		return
 	}
-	if target.cell > 0 && target.index < len(state.parsed.Blocks) && state.parsed.Blocks[target.index].Kind == markdown.Table {
-		hit := target.cell
-		for index := range target.index {
+	if target.Cell > 0 && target.Index < len(state.parsed.Blocks) && state.parsed.Blocks[target.Index].Kind == markdown.Table {
+		hit := target.Cell
+		for index := range target.Index {
 			if block := &state.parsed.Blocks[index]; block.Kind == markdown.Table {
 				hit += len(state.parsed.Cells(block))
 			}
 		}
 		state.focusRequest = activateTableCell(state, hit).Focus
 	} else {
-		state.restoreRenderedStructureView(target.index, 0, target.virtual)
+		state.restoreRenderedStructureView(target.Index, 0, target.Virtual)
 	}
 	if _, input := state.renderedStructureInput(); input != nil && state.mode == renderedMode {
-		input.SetSelection(target.selection)
-		if target.continueLink && state.rich.active {
+		input.SetSelection(target.Selection)
+		if target.ContinueLink && state.rich.active {
 			state.rich.linkTail.continuePending = true
-			state.rich.linkTail.continueCaret = max(target.selection.Start, target.selection.End)
+			state.rich.linkTail.continueCaret = max(target.Selection.Start, target.Selection.End)
 		}
 		state.historyReveal = true
 		return
@@ -288,7 +234,7 @@ func (state *model) formatInline(command formatCommand) {
 					dest := strings.TrimSpace(clipVal)
 					lower := strings.ToLower(dest)
 					if (strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")) && markdownedit.SafeLinkURL(dest) {
-						state.chrome.linkEditor = text.NewEditor(dest)
+						state.chrome.linkInput.Editor = text.NewEditor(dest)
 						state.applyLinkBlock()
 					}
 				}
@@ -342,24 +288,24 @@ func (state *model) formatInline(command formatCommand) {
 		return
 	}
 	if start == end && command == cmdClear {
-		lineStart, lineEnd := formatLineStart(source, context.caret), formatLineEnd(source, context.caret)
-		indent, prefix, _ := splitFormatPrefix(source[lineStart:lineEnd])
+		lineStart, lineEnd := markdownedit.FormatLineStart(source, context.caret), markdownedit.FormatLineEnd(source, context.caret)
+		indent, prefix, _ := markdownedit.SplitFormatPrefix(source[lineStart:lineEnd])
 		start, end = lineStart+len(indent+prefix), lineEnd
 	}
 	if command == cmdLink {
 		if start == end {
-			lineStart, lineEnd := formatLineStart(source, context.caret), formatLineEnd(source, context.caret)
-			indent, prefix, _ := splitFormatPrefix(source[lineStart:lineEnd])
+			lineStart, lineEnd := markdownedit.FormatLineStart(source, context.caret), markdownedit.FormatLineEnd(source, context.caret)
+			indent, prefix, _ := markdownedit.SplitFormatPrefix(source[lineStart:lineEnd])
 			start, end = lineStart+len(indent+prefix), lineEnd
 		}
 		state.openLinkEditor()
-		selection := text.Range{Start: formatCaretRange(source, start).Start, End: formatCaretRange(source, end).Start}
+		selection := text.Range{Start: markdownedit.FormatCaretRange(source, start).Start, End: markdownedit.FormatCaretRange(source, end).Start}
 		state.sourceLink = sourceLinkSelection{document: context.document, source: source, selection: selection, context: &context}
 		return
 	}
 	if command == cmdClear {
-		start, end = enclosingInlineFormat(source, start, end)
-		cleared := clearFormatText(source[start:end])
+		start, end = markdownedit.EnclosingInlineFormat(source, start, end)
+		cleared := markdownedit.ClearFormatText(source[start:end])
 		state.commitFormat(context, start, end, cleared, start+len(cleared), context.start, context.block.Kind, -1)
 		return
 	}
@@ -393,7 +339,7 @@ func (state *model) formatInline(command formatCommand) {
 	caret := start + len(replacement)
 	if value == "" {
 		caret = start + len(open)
-	} else if context.view.index >= 0 {
+	} else if context.view.Index >= 0 {
 		caret = min(caret, context.caret+len(replacement)-(end-start))
 	}
 	if state.mode != renderedMode && start != end && context.selected.Start != context.selected.End {
@@ -402,7 +348,7 @@ func (state *model) formatInline(command formatCommand) {
 		if inner < 0 {
 			inner, value = 0, replacement
 		}
-		selection := text.Range{Start: formatCaretRange(next, start+inner).Start, End: formatCaretRange(next, start+inner+len(value)).Start}
+		selection := text.Range{Start: markdownedit.FormatCaretRange(next, start+inner).Start, End: markdownedit.FormatCaretRange(next, start+inner+len(value)).Start}
 		if context.selected.Start > context.selected.End {
 			selection.Start, selection.End = selection.End, selection.Start
 		}
@@ -445,9 +391,9 @@ func (table *tableEditor) commitCellPatch(current *session.Document, patch markd
 		Start: max(0, min(beforeInputSel.Start, maxRune)),
 		End:   max(0, min(beforeInputSel.End, maxRune)),
 	}
-	beforeRange := sourceRuneRange(beforeSource, beforeSel)
+	beforeRange := editing.SourceRuneRange(beforeSource, beforeSel)
 	afterSel := tableSourceSelection(next, patch.Cell, afterInputSel)
-	afterRange := sourceRuneRange(next, afterSel)
+	afterRange := editing.SourceRuneRange(next, afterSel)
 	current.RememberViewSelection(beforeSel)
 	if err := current.EditRange(patch.Start, patch.End, patch.Text, session.RangeEditSelection{Before: beforeRange, After: afterRange}); err != nil {
 		return err
@@ -484,111 +430,4 @@ func (table *tableEditor) commitCellPatch(current *session.Document, patch markd
 
 func insideBolderFormat(source string, start, end int, command formatCommand) bool {
 	return command == cmdItalic && start >= 2 && end+2 <= len(source) && source[start-2:start] == "**" && source[end:end+2] == "**"
-}
-
-func formatStringPatch(before, after string) markdownedit.SourcePatch {
-	start, oldEnd, newEnd := 0, len(before), len(after)
-	for start < oldEnd && start < newEnd {
-		original, size := utf8.DecodeRuneInString(before[start:])
-		next, _ := utf8.DecodeRuneInString(after[start:])
-		if original != next {
-			break
-		}
-		start += size
-	}
-	for oldEnd > start && newEnd > start {
-		original, size := utf8.DecodeLastRuneInString(before[:oldEnd])
-		next, _ := utf8.DecodeLastRuneInString(after[:newEnd])
-		if original != next {
-			break
-		}
-		oldEnd, newEnd = oldEnd-size, newEnd-size
-	}
-	return markdownedit.SourcePatch{Start: start, End: oldEnd, Text: after[start:newEnd]}
-}
-
-var clearMarkup = []*regexp.Regexp{
-	regexp.MustCompile(`(^|[^!\\])\[([^\]\r\n]+)\]\([^\s()]+\)`),
-	regexp.MustCompile(`(^|[^\\])(?:\*\*\*|___)([^\r\n]+?)(?:\*\*\*|___)`),
-	regexp.MustCompile(`(^|[^\\])\*\*([^\r\n]+?)\*\*`), regexp.MustCompile(`(^|[^\\])__([^\r\n]+?)__`),
-	regexp.MustCompile(`(^|[^\\])\*([^*\r\n]+)\*`), regexp.MustCompile(`(^|[^\\\w])_([^_\r\n]+)_`),
-	regexp.MustCompile(`(^|[^\\])~~([^\r\n]+?)~~`), regexp.MustCompile(`(^|[^\\])==([^\r\n]+?)==`),
-	regexp.MustCompile(`(^|[^\\])<u>([^\r\n]+?)</u>`), regexp.MustCompile(`(^|[^\\])<sub>([^\r\n]+?)</sub>`),
-	regexp.MustCompile(`(^|[^\\])<sup>([^\r\n]+?)</sup>`),
-	regexp.MustCompile(`(^|[^~\\])~([^~\s]+)~($|[^~])`),
-	regexp.MustCompile(`(^|[^\^\\])\^([^\^\s]+)\^($|[^\^])`),
-}
-
-var clearCodeSpans = regexp.MustCompile("`+")
-
-var clearLinkTail = regexp.MustCompile(`^\]\((?:[^\s()\\]|\\.)+\)`)
-
-func enclosingInlineFormat(source string, start, end int) (int, int) {
-	for {
-		before := start
-		if start > 0 && source[start-1] == '[' && (start < 2 || !strings.ContainsRune(`!\`, rune(source[start-2]))) {
-			if tail := clearLinkTail.FindString(source[end:]); tail != "" {
-				start, end = start-1, end+len(tail)
-			}
-		}
-		for _, pair := range [][2]string{{"***", "***"}, {"___", "___"}, {"**", "**"}, {"__", "__"}, {"~~", "~~"}, {"==", "=="}, {"<u>", "</u>"}, {"<sup>", "</sup>"}, {"<sub>", "</sub>"}, {"`", "`"}, {"*", "*"}, {"_", "_"}, {"~", "~"}, {"^", "^"}} {
-			from, to := start-len(pair[0]), end+len(pair[1])
-			if from >= 0 && to <= len(source) && source[from:start] == pair[0] && source[end:to] == pair[1] && (from == 0 || source[from-1] != '\\') {
-				start, end = from, to
-				break
-			}
-		}
-		if start == before {
-			return start, end
-		}
-	}
-}
-
-func clearFormatText(value string) string {
-	var result strings.Builder
-	var restore []string
-	marker := "\x00"
-	for strings.Contains(value, marker) {
-		marker += "\x00"
-	}
-	last := 0
-	ranges := clearCodeSpans.FindAllStringIndex(value, -1)
-	for index := 0; index < len(ranges); index++ {
-		open := ranges[index]
-		if open[0] > 0 && value[open[0]-1] == '\\' {
-			continue
-		}
-		for closing := index + 1; closing < len(ranges); closing++ {
-			close := ranges[closing]
-			code := value[open[1]:close[0]]
-			if strings.ContainsAny(code, "\r\n") {
-				break
-			}
-			if open[1]-open[0] == close[1]-close[0] {
-				token := marker + strconv.Itoa(index) + marker
-				result.WriteString(value[last:open[0]])
-				result.WriteString(token)
-				if strings.HasPrefix(code, " ") && strings.HasSuffix(code, " ") && strings.TrimSpace(code) != "" {
-					code = code[1 : len(code)-1]
-				}
-				restore = append(restore, token, code)
-				last, index = close[1], closing
-				break
-			}
-		}
-	}
-	result.WriteString(value[last:])
-	return strings.NewReplacer(restore...).Replace(clearFormatMarkup(result.String()))
-}
-
-func clearFormatMarkup(value string) string {
-	for {
-		before := value
-		for _, pattern := range clearMarkup {
-			value = pattern.ReplaceAllString(value, "${1}${2}${3}")
-		}
-		if value == before {
-			return value
-		}
-	}
 }

@@ -3,12 +3,12 @@ package main
 import (
 	"errors"
 	"os"
-	"path/filepath"
 
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/desktopintegration"
 	"markstack/internal/i18n"
@@ -151,20 +151,6 @@ func (state *model) local(zh, english string) string {
 	return i18n.Legacy(state.effectiveLocale(), zh, english)
 }
 
-func (state *model) uiSize(size float32) float32 {
-	if sizePx := state.preferences.UIZoom; sizePx != 0 {
-		return size * float32(sizePx) / session.DefaultUISize
-	}
-	switch state.preferences.UITextSize {
-	case "small":
-		return size * 0.92
-	case "large":
-		return size * 1.12
-	default:
-		return size
-	}
-}
-
 func (state *model) toggleWritingMode(typewriter bool) {
 	next := state.preferences
 	if typewriter {
@@ -188,7 +174,7 @@ func (state *model) enablePreferences(store session.PreferencesStore) error {
 			initial.InitializeEmptyNewline(state.session.NewDocumentNewline)
 		}
 	}
-	state.chrome.sidebarWidth = float32(loaded.SidebarWidth)
+	state.panes.SidebarWidth = float32(loaded.SidebarWidth)
 	state.dark = loaded.Dark
 	state.dark = effectiveDarkMode(state)
 	state.applyNativeAppearance()
@@ -233,7 +219,7 @@ func (state *model) commitPreferences(next session.Preferences, restored bool) e
 		}
 	}
 	channelChanged := next.UpdateChannel != state.preferences.UpdateChannel
-	if channelChanged && (state.updates.busy() || state.updates.refreshCancel != nil) {
+	if channelChanged && (state.updates.busy() || state.updates.RefreshCancel != nil) {
 		return errors.New("update channel cannot change while an update is running")
 	}
 	if state.settingsStore != nil {
@@ -246,11 +232,11 @@ func (state *model) commitPreferences(next session.Preferences, restored bool) e
 	}
 	autoUpdateChanged := next.AutoUpdate != state.preferences.AutoUpdate
 	prevRawUpdateSource := state.preferences.UpdateSource
-	prevEffectiveSource := updatecoord.EffectiveUpdateSource(state.preferences.UpdateSource, !state.chineseUI())
+	prevEffectiveSource := updatecoord.EffectiveUpdateSource(state.preferences.UpdateSource, !state.effectiveLocale().Chinese())
 	prevLabs := state.preferences.Labs
 	prevGhost := state.preferences.AIGhostText
 	if next.SidebarWidth != state.preferences.SidebarWidth {
-		state.chrome.sidebarWidth = float32(next.SidebarWidth)
+		state.panes.SidebarWidth = float32(next.SidebarWidth)
 	}
 	state.preferences = next
 	if restored {
@@ -262,7 +248,7 @@ func (state *model) commitPreferences(next session.Preferences, restored bool) e
 	syncNativeLocale(next.Language)
 	if channelChanged {
 		state.updates.switchChannel()
-		configureUpdatePanel(&state.updates, state.settingsStore, &state.preferences, !state.chineseUI())
+		configureUpdatePanel(&state.updates, state.settingsStore, &state.preferences, !state.effectiveLocale().Chinese())
 		if state.preferences.AutoUpdate {
 			state.updates.arm(state.updates.checkInterval(), &state.preferences, &state.chrome.locale, state.runtime.delivery.Post, state.invalidator.Invalidate)
 			state.updates.startCheck(true, &state.preferences, &state.chrome.locale, state.runtime.delivery.Post, state.invalidator.Invalidate)
@@ -270,16 +256,16 @@ func (state *model) commitPreferences(next session.Preferences, restored bool) e
 			state.startUpdateCheck()
 		}
 	} else {
-		if next.UpdateSource != prevRawUpdateSource || updatecoord.EffectiveUpdateSource(state.preferences.UpdateSource, !state.chineseUI()) != prevEffectiveSource {
-			if state.updates.syncSource(&state.preferences, !state.chineseUI()) {
-				configureUpdatePanel(&state.updates, state.settingsStore, &state.preferences, !state.chineseUI())
+		if next.UpdateSource != prevRawUpdateSource || updatecoord.EffectiveUpdateSource(state.preferences.UpdateSource, !state.effectiveLocale().Chinese()) != prevEffectiveSource {
+			if state.updates.syncSource(&state.preferences, !state.effectiveLocale().Chinese()) {
+				configureUpdatePanel(&state.updates, state.settingsStore, &state.preferences, !state.effectiveLocale().Chinese())
 			}
 		}
 		if autoUpdateChanged {
 			if next.AutoUpdate {
 				state.updates.arm(state.updates.firstDelay(), &state.preferences, &state.chrome.locale, state.runtime.delivery.Post, state.invalidator.Invalidate)
-				if state.updates.offer != nil && state.updates.prepared == nil && !state.updates.busy() {
-					state.updates.automatic = true
+				if state.updates.Offer != nil && state.updates.Prepared == nil && !state.updates.busy() {
+					state.updates.Automatic = true
 					state.updates.startDownload(&state.preferences, &state.chrome.locale, state.runtime.delivery.Post, state.invalidator.Invalidate)
 				}
 			} else {
@@ -314,48 +300,8 @@ func (state *model) applyNativeAppearance() {
 	vivaapp.SetNativeAppearance(appearance)
 }
 
-func defaultPreferencesStore() (session.PreferencesStore, error) {
-	if path := os.Getenv("MARKSTACK_SETTINGS_PATH"); path != "" {
-		return session.PreferencesStore{Path: path}, nil
-	}
-	root, err := os.UserConfigDir()
-	if err != nil {
-		return session.PreferencesStore{}, err
-	}
-	return session.PreferencesStore{Path: filepath.Join(root, "MarkStack", "settings.json")}, nil
-}
-
 func preferencesEnabled() bool {
 	return os.Getenv("VIVA_HEADLESS") != "1" || os.Getenv("MARKSTACK_SETTINGS_PATH") != ""
-}
-
-func (state *model) sourceSize() float32 {
-	return float32(state.preferences.SourceSize)
-}
-
-func (state *model) readingSize() float32 {
-	return float32(state.preferences.ReadingSize)
-}
-
-func (state *model) markdownBodyLineHeight(size float32) float32 {
-	switch state.preferences.LineSpacing {
-	case "compact":
-		return size * 1.45
-	case "relaxed":
-		return size * 1.85
-	}
-	if state.preferences.ReadingTheme == "academic" {
-		return size * (29.0 / 16)
-	}
-	return size * (26.0 / 16)
-}
-
-func (state *model) readingPalette(palette colors) colors {
-	return palette
-}
-
-func (state *model) openSettings() {
-	state.openSettingsSection(settingsGeneral)
 }
 
 func (state *model) openSettingsSection(section settingsSection) {
@@ -369,7 +315,7 @@ func (state *model) openSettingsSection(section settingsSection) {
 	}
 	state.aiCtrl().closeAISwitcher(false)
 	dismissOtherPopoversForFileContext(state)
-	dismissFileContextMenu(state)
+	state.tree.dismissMenu()
 	state.persistence.recentOpen = false
 	state.selectSettingsSection(section)
 	state.settingsOpen = true
@@ -412,7 +358,7 @@ func (state *model) changeSettings(next session.Preferences) {
 // synchronization of a saved change.
 func (state *model) finishSettingsChange(err error) {
 	if err != nil {
-		state.settingsError = state.settingsErrorText(err)
+		state.settingsError = session.PreferencesErrorText(state.effectiveLocale(), err)
 		state.message = state.settingsError
 		return
 	}
@@ -421,17 +367,6 @@ func (state *model) finishSettingsChange(err error) {
 	}
 	state.settingsError = ""
 	state.syncCoord().scheduleAutoSync()
-}
-
-func (state *model) settingsErrorText(err error) string {
-	switch {
-	case errors.Is(err, session.ErrUnsafePreferencesPath):
-		return state.local("设置文件路径或权限不安全，未更改", "Settings path or permissions are unsafe; no changes made")
-	case errors.Is(err, session.ErrCorruptPreferences):
-		return state.local("设置文件已损坏，未覆盖原文件", "Settings file is corrupt; the original was not overwritten")
-	default:
-		return state.local("设置保存失败：", "Couldn't save settings: ") + err.Error()
-	}
 }
 
 func (state *model) dismissSettings() {

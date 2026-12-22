@@ -7,6 +7,7 @@ import (
 
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 	"markstack/internal/workspace"
 )
 
@@ -176,10 +177,10 @@ func stageMarkdownPair(state *model, marker, left, right string) bool {
 	}
 	// Empty bold and strike markers can parse as a rule or fence. Reuse the
 	// literal trigger surface until the first committed character is present.
-	target := &renderedVirtualState{kind: markdownedit.Paragraph, start: start, end: start + len(value)}
+	target := &markdownview.VirtualBlock{Kind: markdownedit.Paragraph, Start: start, End: start + len(value)}
 	if !state.applyM2Patch(start, end, value, rich.index, caret, rich.input.Caret(), target) {
-		encoded := literalMarkdown(value)
-		target.end, target.literal = start+len(encoded), true
+		encoded := markdownedit.LiteralMarkdown(value)
+		target.End, target.Literal = start+len(encoded), true
 		if !state.applyM2Patch(start, end, encoded, rich.index, caret, rich.input.Caret(), target) {
 			return false
 		}

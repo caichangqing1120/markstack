@@ -13,6 +13,8 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/markdownedit"
+	"markstack/internal/themepack"
+	"markstack/internal/workspace"
 )
 
 func TestV127GutterReorderPreservesUntouchedBytesBOMCRLFAndFrontmatter(t *testing.T) {
@@ -476,8 +478,8 @@ func TestV127OverlayPrecedenceMutualExclusionAndFocusRestoration(t *testing.T) {
 	if err := driver.Resize(900, 700); err != nil {
 		t.Fatal(err)
 	}
-	state.sidebar = false
-	state.outline = true
+	state.panes.Sidebar = false
+	state.panes.Outline = true
 	state.session.Current().Replace("# Heading One\n\nParagraph with selectable words.\n\n## Heading Two\n")
 	// Refresh the platform-specific titlebar layout after changing the sidebar directly.
 	if err := driver.Paint(); err != nil {
@@ -613,7 +615,7 @@ func TestV127SystemAppearanceCustomThemeSecurityAndPaletteParity(t *testing.T) {
 	}
 
 	// 2. Custom themes in .markstack/themes: reject symlinks outside workspace, deduplicate slug collisions, and cache by mtime.
-	ws := evalPathClean(t.TempDir())
+	ws := workspace.CleanResolvedPath(t.TempDir())
 	outside := filepath.Join(t.TempDir(), "secret.json")
 	if err := os.WriteFile(outside, []byte(`{"name":"Leaked","light":{"paper":"#ffffff","ink":"#111111","muted":"#666666","accent":"#2563eb"}}`), 0o600); err != nil {
 		t.Fatal(err)
@@ -638,8 +640,8 @@ func TestV127SystemAppearanceCustomThemeSecurityAndPaletteParity(t *testing.T) {
 		t.Fatalf("expected exactly 1 safe deduplicated custom theme, got %+v", loaded)
 	}
 	state.session.Root = ws
-	first := state.workspaceCustomThemes()
-	second := state.workspaceCustomThemes()
+	first := state.chrome.workspaceThemes(state.session.Root, state.settingsStore)
+	second := state.chrome.workspaceThemes(state.session.Root, state.settingsStore)
 	if len(first) != 1 || len(second) != 1 || !state.chrome.customThemes.Loaded() {
 		t.Fatalf("expected cached workspaceCustomThemes hit, got first=%d second=%d loaded=%v", len(first), len(second), state.chrome.customThemes.Loaded())
 	}
@@ -829,7 +831,7 @@ func TestV127LiveTypographyPreviewScalesFontsAndLinksToThemes(t *testing.T) {
 	if state.settings.section != settingsWriting {
 		t.Fatalf("expected inline theme dot to keep user in settingsWriting, got %v", state.settings.section)
 	}
-	if canonicalThemeKey(state.preferences.ReadingTheme) != "pine" {
+	if themepack.CanonicalKey(state.preferences.ReadingTheme) != "pine" {
 		t.Fatalf("expected inline theme dot to switch ReadingTheme to pine, got %q", state.preferences.ReadingTheme)
 	}
 }

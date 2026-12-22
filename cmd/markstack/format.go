@@ -7,6 +7,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/editing"
@@ -21,13 +22,13 @@ func (state *model) pendingFormatCompositionFocus() gfx.ID {
 	if focus := state.pendingCompositionFocus(); focus != (gfx.ID{}) {
 		return focus
 	}
-	if state.chrome.linkOpen && state.chrome.linkEditor != nil {
+	if state.chrome.linkOpen && state.chrome.linkInput.Editor != nil {
 		if link := state.sourceLink.inline; link != nil {
 			if _, composing := link.input.Editor.Composition(); composing {
 				return linkLabelID
 			}
 		}
-		if _, composing := state.chrome.linkEditor.Composition(); composing {
+		if _, composing := state.chrome.linkInput.Editor.Composition(); composing {
 			return linkInputID
 		}
 	}
@@ -173,13 +174,6 @@ func floatingLinkAnchorBounds(state *model, bounds ui.Rect) ui.Rect {
 	return ui.Rect{X: boxX + 12 - 16, Y: boxY - 6, Width: width + 16, Height: height + 6}
 }
 
-func (state *model) applyBlockFormat(option int) {
-	commands := [...]formatCommand{cmdQuote, cmdBullet, cmdOrdered, cmdTask, cmdCodeBlock, cmdLegacyTable}
-	if option >= 0 && option < len(commands) {
-		state.runFormat(commands[option])
-	}
-}
-
 func (state *model) openLinkEditor() {
 	if state.refuseComposingFormat() {
 		return
@@ -187,7 +181,7 @@ func (state *model) openLinkEditor() {
 	state.chrome.linkOpen = true
 	state.sourceLink = sourceLinkSelection{}
 	state.chrome.headingMenuOpen = false
-	state.chrome.linkEditor = text.NewEditor("")
+	state.chrome.linkInput.Editor = text.NewEditor("")
 	state.focusRequest = linkInputID
 	state.invalidator.Invalidate()
 }
@@ -197,7 +191,7 @@ func (state *model) openLinkShortcut() gfx.ID {
 	destination := strings.TrimSpace(value)
 	lower := strings.ToLower(destination)
 	if (strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")) && markdownedit.SafeLinkURL(destination) {
-		state.chrome.linkEditor = text.NewEditor(destination)
+		state.chrome.linkInput.Editor = text.NewEditor(destination)
 		before := state.session.Current().Text()
 		state.applyLinkBlock()
 		if before != state.session.Current().Text() {
@@ -244,7 +238,7 @@ func (state *model) paintLinkInput(canvas *gfx.Canvas, theme ui.Theme, palette c
 		})
 		field.Y += 34
 	}
-	value := state.chrome.linkEditor.String()
+	value := state.chrome.linkInput.Editor.String()
 	focused := canvas.Focused() == linkInputID
 	components.PaintInput(canvas, inputTheme, field, components.InputSnapshot{
 		ID: linkInputID, Label: state.local("链接地址", "Link address"), Value: value, Placeholder: "https://",
@@ -284,7 +278,7 @@ func (state *model) applyLinkBlock() {
 		return
 	}
 	current := state.session.Current()
-	destination := strings.TrimSpace(state.chrome.linkEditor.String())
+	destination := strings.TrimSpace(state.chrome.linkInput.Editor.String())
 	if edit := state.sourceLink.inline; edit != nil {
 		applyInlineLinkEdit(state, edit, destination)
 		return
@@ -397,30 +391,6 @@ func (state *model) applyLinkBlock() {
 	state.chrome.linkOpen = false
 }
 
-func (state *model) applyBoldBlock() {
-	state.applyWholeBlockStyle("**")
-}
-
-func (state *model) applyItalicBlock() {
-	state.applyWholeBlockStyle("*")
-}
-
-func (state *model) applyStrikeBlock() {
-	state.applyWholeBlockStyle("~~")
-}
-
-func (state *model) applyWholeBlockStyle(marker string) {
-	if state.refuseComposingFormat() {
-		return
-	}
-	for cmd, pair := range formatWrappers {
-		if pair[0] == marker {
-			state.runRenderedInline(cmd)
-			return
-		}
-	}
-}
-
 func (state *renderedEditor) resetRenderedInputHistory() {
 	selection := state.input.Selection()
 	if state.input.Caret() == selection.Start {
@@ -432,11 +402,7 @@ func (state *renderedEditor) resetRenderedInputHistory() {
 	state.imeState.pendingCross = false
 }
 
-func (state *model) resetRenderedFormatHistory(before string) {
-	state.resetRenderedFormatHistoryWithContinuation(before, false)
-}
-
-func (state *model) resetRenderedFormatHistoryWithContinuation(before string, continueLink bool) {
+func (state *model) resetRenderedFormatHistory(before string, continueLink bool) {
 	rich := &state.rich
 	if !continueLink {
 		rich.linkTail.continueSourceEnd = 0
@@ -448,10 +414,4 @@ func (state *model) resetRenderedFormatHistoryWithContinuation(before string, co
 		rich.linkTail.continueCaret = max(selection.Start, selection.End)
 	}
 	state.rememberCurrentView(false)
-}
-
-func (state *model) applyHeadingLevel(level int) {
-	if level >= 0 && level <= 6 {
-		state.runFormat(cmdParagraph + formatCommand(level))
-	}
 }

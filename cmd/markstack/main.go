@@ -15,14 +15,17 @@ import (
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/assets"
 	"markstack/cmd/markstack/editoradapter"
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/aiclient"
 	"markstack/internal/buildinfo"
 	"markstack/internal/chromestate"
+	"markstack/internal/desktopintegration"
 	"markstack/internal/editorcore"
 	"markstack/internal/i18n"
+	"markstack/internal/markdownview"
 	"markstack/internal/mcpserver"
 	"markstack/internal/onboarding"
 	"markstack/internal/portablemode"
@@ -41,92 +44,74 @@ const (
 	readMode     viewMode = chromestate.ViewRead
 )
 
-type outlineEntry struct {
-	Title  string
-	Level  int
-	Rune   int
-	start  int
-	anchor string
-}
-
 type model struct {
-	runtime              uiRuntimeState
-	proposals            proposalManager
-	session              *session.Session
-	mode                 viewMode
-	dark                 bool
-	preferences          session.Preferences
-	settingsStore        *session.PreferencesStore
-	settingsOpen         bool
-	settingsError        string
-	settings             settingsPanel
-	imageHost            imageHostState
-	sync                 syncState
-	ai                   aiWorkspaceState
-	aiChat               aiChatPanel
-	mcp                  mcpWorkspaceState
-	tags                 tagsPanel
-	updates              updatePanel
-	sidebar              bool
-	outline              bool
-	tree                 fileTreeController
-	search               *text.Editor
-	searchInput          vivaapp.TextInput
-	find                 findController
-	chrome               chromePopoverState
-	zen                  zenView
-	sourceLink           sourceLinkSelection
-	slash                slashMenu
-	textMenuLabels       vivaapp.TextMenuLabels
-	renderedContext      renderedContextMenu
-	formatCache          formatBarCache
-	sourceInput          vivaapp.TextInput
-	source               components.CodeEditor
-	codeHighlight        codeHighlightCache
-	preview              previewView
-	media                mediaCacheState
-	rich                 renderedEditor
-	previewRichFocused   bool
-	richScrollFocus      *text.Editor
-	richScrollDocument   int
-	viewDocument         *session.Document
-	viewEditor           *text.Editor
-	codeBlock            codeBlockEditor
-	clipboardFeedback    copyFeedback
-	table                tableEditor
-	html                 richHTMLView
-	sourceLocation       *sourceLocation
-	selection            renderedSelection
-	reading              chromestate.ReadingSelection
-	parsed               markdown.Document
-	compositionPreview   markdown.Document
-	previewScroll        float32
-	viewport             viewportmotion.Controller
-	historyReveal        bool
-	sourceRect           ui.Rect
-	previewRect          ui.Rect
-	panels               studioPanelsState
-	visible              []workspace.Node
-	outlines             []outlineEntry
-	message              string
-	palette              commandPalette
-	toast                toastState
-	allowClose           func()
-	invalidator          vivaapp.Invalidator
-	tabStart             int
-	focusRequest         gfx.ID
-	focusReset           bool
-	workspaceSearch      workspaceSearchState
-	persistence          persistenceState
-	outlinePanel         outlinePanel
-	stats                documentStats
-	selectionStats       documentStats
-	writing              writingMotion
-	sourceShift          float32
-	sourceScrollbarDrag  bool
-	focusRuns            []components.CodeEditorRun
+	runtime             uiRuntimeState
+	proposals           proposalManager
+	session             *session.Session
+	mode                viewMode
+	dark                bool
+	preferences         session.Preferences
+	settingsStore       *session.PreferencesStore
+	settingsOpen        bool
+	settingsError       string
+	settings            settingsPanel
+	imageHost           imageHostState
+	sync                syncState
+	ai                  aiWorkspaceState
+	aiChat              aiChatPanel
+	mcp                 mcpWorkspaceState
+	tags                tagsPanel
+	updates             updatePanel
+	panes               chromestate.Panes
+	tree                fileTreeController
+	searchInput         vivaapp.TextInput
+	find                findController
+	chrome              chromePopoverState
+	zen                 zenView
+	sourceLink          sourceLinkSelection
+	slash               slashMenu
+	renderedContext     renderedContextMenu
+	formatCache         formatBarCache
+	source              components.CodeEditor
+	codeHighlight       codeHighlightCache
+	preview             previewView
+	media               mediaCacheState
+	rich                renderedEditor
+	scrollFocus         chromestate.ScrollFocus[*text.Editor]
+	documentView        documentIdentity
+	codeBlock           codeBlockEditor
+	clipboardFeedback   copyFeedback
+	table               tableEditor
+	html                richHTMLView
+	sourceLocation      *sourceLocation
+	selection           renderedSelection
+	reading             chromestate.ReadingSelection
+	parsed              markdown.Document
+	previewScroll       float32
+	viewport            viewportmotion.Controller
+	historyReveal       bool
+	sourceRect          ui.Rect
+	previewRect         ui.Rect
+	panels              studioPanelsState
+	visible             []workspace.Node
+	outlines            []markdownview.Entry
+	message             string
+	palette             commandPalette
+	toast               toastState
+	allowClose          func()
+	invalidator         vivaapp.Invalidator
+	focusRequest        gfx.ID
+	focusReset          bool
+	workspaceSearch     workspaceSearchState
+	persistence         persistenceState
+	outlinePanel        outlinePanel
+	stats               editorcore.DocumentStats
+	writing             writingMotion
+	sourceShift         float32
+	sourceScrollbarDrag bool
+
 	anchor               scrollMotion
-	localLinks           localMarkdownLinks
+	localLinks           workspace.LinkIndex
 	previewLinkHits      []markdownLinkHit
 	linkPress            string
 	navHistory           navHistoryState
@@ -145,26 +130,26 @@ func newModel() *model {
 			uiDone:  make(chan struct{}),
 		},
 		session:     session.New(),
-		sidebar:     true,
+		panes:       chromestate.Panes{Sidebar: true},
 		preferences: session.DefaultPreferences(),
 		persistence: persistenceState{
 			snapshots: session.SnapshotStore{Dir: session.DefaultSnapshotDir()},
 		},
-		ai:     aiWorkspaceState{config: aiclient.DefaultConfig()},
-		aiChat: aiChatPanel{includeDoc: true, autoFollow: true, editor: text.NewEditor("")},
-		search: text.NewEditor(""),
-		mode:   editMode,
+		ai:          aiWorkspaceState{config: aiclient.DefaultConfig()},
+		aiChat:      aiChatPanel{includeDoc: true, autoFollow: true, editor: text.NewEditor("")},
+		searchInput: vivaapp.TextInput{Editor: text.NewEditor("")},
+		mode:        editMode,
 		find: findController{
-			editor:        text.NewEditor(""),
-			replaceEditor: text.NewEditor(""),
+			input:         vivaapp.TextInput{Editor: text.NewEditor("")},
+			replaceInput:  vivaapp.TextInput{Editor: text.NewEditor("")},
 			caseSensitive: true,
 		},
 		chrome: chromePopoverState{
-			linkEditor: text.NewEditor(""),
+			linkInput: vivaapp.TextInput{Editor: text.NewEditor("")},
 		},
 		tree: fileTreeController{
 			collapsed: make(map[string]bool),
-			name:      text.NewEditor(""),
+			nameInput: vivaapp.TextInput{Editor: text.NewEditor("")},
 		},
 		focusRequest:    sourceID,
 		workspaceSearch: workspaceSearchState{queryEditor: text.NewEditor("")},
@@ -183,16 +168,20 @@ func primaryModifier() gfx.Modifiers {
 }
 
 func newConfig(state *model) vivaapp.Config {
-	state.textMenuLabels = vivaapp.TextMenuLabels{
-		Cut: state.local("剪切", "Cut"), Copy: state.local("复制", "Copy"),
-		Paste: state.local("粘贴", "Paste"), SelectAll: state.local("全选", "Select All"),
+	var sourceInput vivaapp.TextInput
+	menuLabels := func() vivaapp.TextMenuLabels {
+		return vivaapp.TextMenuLabels{
+			Cut: state.local("剪切", "Cut"), Copy: state.local("复制", "Copy"),
+			Paste: state.local("粘贴", "Paste"), SelectAll: state.local("全选", "Select All"),
+		}
 	}
+	textMenuLabels := menuLabels()
 	config := vivaapp.Config{
 		Tree: &controlTree, Title: currentWindowDocumentIdentity(state).Title, Class: buildinfo.AppID, Width: 1200, Height: 780,
 		MinWidth: 740, MinHeight: 500, Invalidator: &state.invalidator, Delivery: &state.runtime.delivery,
 		WindowMode: vivaapp.WindowCustomTitlebar, TitlebarHeight: topBarHeight,
 		Icon:     assets.WindowIcon(),
-		TextMenu: &state.textMenuLabels,
+		TextMenu: &textMenuLabels,
 		WindowControls: func() vivaapp.WindowControlsStyle {
 			_, palette := state.look()
 			return vivaapp.WindowControlsStyle{Foreground: palette.inkSecondary, Hover: palette.hover, Pressed: palette.pressed}
@@ -205,6 +194,7 @@ func newConfig(state *model) vivaapp.Config {
 	config.Paint = func(canvas *gfx.Canvas, size gfx.Size) {
 		defer state.runtime.enterUI()()
 		state.paint(canvas, size)
+		textMenuLabels = menuLabels()
 		syncNativeWindowIdentity(state)
 	}
 	config.OnWake = state.drainAsync
@@ -248,7 +238,7 @@ func newConfig(state *model) vivaapp.Config {
 		switch context.ID {
 		case recentSearchID:
 			if state.persistence.recentOpen {
-				state.persistence.recentFilterInput.Editor = state.ensureRecentFilter()
+				state.persistence.ensureRecentFilter()
 				return &state.persistence.recentFilterInput
 			}
 		case aiChatInputID:
@@ -272,30 +262,22 @@ func newConfig(state *model) vivaapp.Config {
 			}
 		case sourceID:
 			if current := state.session.Current(); current != nil {
-				if current.ReadOnly() {
-					state.sourceInput.Editor = nil
-					state.sourceInput.State = vivaapp.TextStateOf(editoradapter.Native(current.Editor))
-					state.sourceInput.OnEvent = onReadOnlyText
-					return &state.sourceInput
+				handler := onPlainSourceText
+				switch {
+				case current.ReadOnly():
+					handler = onReadOnlyText
+				case current.Kind == workspace.MarkdownKind:
+					handler = onMarkdownText
 				}
-				if current.Kind == workspace.MarkdownKind {
-					state.sourceInput.Editor = nil
-					state.sourceInput.State = vivaapp.TextStateOf(editoradapter.Native(current.Editor))
-					state.sourceInput.OnEvent = onMarkdownText
-				} else {
-					state.sourceInput.Editor = nil
-					state.sourceInput.State = vivaapp.TextStateOf(editoradapter.Native(current.Editor))
-					state.sourceInput.OnEvent = onPlainSourceText
-				}
-				return &state.sourceInput
+				sourceInput = vivaapp.TextInput{State: vivaapp.TextStateOf(editoradapter.Native(current.Editor)), OnEvent: handler}
+				return &sourceInput
 			}
 		case renderedSelectionID:
 			return tableSelectionTextInput(state)
 		case searchID:
-			state.searchInput.Editor = state.search
 			return &state.searchInput
 		case outlineFilterID:
-			if state.outline && state.outlinePanel.filterRect.Width > 0 {
+			if state.panes.Outline && state.outlinePanel.filterRect.Width > 0 {
 				state.outlinePanel.input.Editor = state.outlinePanel.filter
 				return &state.outlinePanel.input
 			}
@@ -306,11 +288,11 @@ func newConfig(state *model) vivaapp.Config {
 			}
 		case manuscriptBinderTitleID:
 			if state.panels.manuscriptBinder.open && state.panels.manuscriptBinder.titleRect.Width > 0 {
-				state.panels.manuscriptBinder.titleInput.Editor = state.ensureManuscriptTitle()
+				state.panels.manuscriptBinder.titleInput.Editor = state.panels.manuscriptBinder.ensureTitle(state.session.Root, state.effectiveLocale())
 				return &state.panels.manuscriptBinder.titleInput
 			}
 		case tagsRenameInputID:
-			if state.outline && state.tags.selected && state.tags.renaming && state.tags.renameRect.Width > 0 {
+			if state.panes.Outline && state.tags.selected && state.tags.renaming && state.tags.renameRect.Width > 0 {
 				state.tags.renameInput.Editor = state.tags.ensureRenameEditor()
 				return &state.tags.renameInput
 			}
@@ -321,7 +303,6 @@ func newConfig(state *model) vivaapp.Config {
 			}
 		case treeNameID:
 			if state.tree.fileAction == fileActionCreateFile || state.tree.fileAction == fileActionCreateFolder || state.tree.fileAction == fileActionRename {
-				state.tree.nameInput.Editor = state.tree.name
 				return &state.tree.nameInput
 			}
 		case fileRenameInputID:
@@ -331,12 +312,10 @@ func newConfig(state *model) vivaapp.Config {
 			}
 		case findInputID:
 			if state.find.open {
-				state.find.input.Editor = state.find.editor
 				return &state.find.input
 			}
 		case replaceInputID:
 			if state.find.open && documentReplaceAvailable(state.mode, state.session.Current()) {
-				state.find.replaceInput.Editor = state.find.replaceEditor
 				return &state.find.replaceInput
 			}
 		case blockDrawerInputID:
@@ -351,9 +330,7 @@ func newConfig(state *model) vivaapp.Config {
 					})
 					return &loc.input
 				}
-				loc.input.OnEvent = nil
-				loc.input.Editor = loc.editor
-				return &loc.input
+				return state.runtime.bindDraftInput(&loc.input, loc.editor)
 			}
 		case linkLabelID:
 			if link := state.sourceLink.inline; state.chrome.linkOpen && link != nil {
@@ -361,7 +338,6 @@ func newConfig(state *model) vivaapp.Config {
 			}
 		case linkInputID:
 			if state.chrome.linkOpen {
-				state.chrome.linkInput.Editor = state.chrome.linkEditor
 				return &state.chrome.linkInput
 			}
 		case selectionColorInputID:
@@ -391,8 +367,7 @@ func newConfig(state *model) vivaapp.Config {
 			}
 		case codeLanguageInputID:
 			if state.mode == renderedMode && state.codeBlock.active && state.codeBlock.languageInput != nil {
-				state.codeBlock.languageText.Editor = state.codeBlock.languageInput
-				return &state.codeBlock.languageText
+				return state.runtime.bindDraftInput(&state.codeBlock.languageText, state.codeBlock.languageInput)
 			}
 		case tableInputID:
 			if state.mode == renderedMode && state.table.active {
@@ -448,7 +423,7 @@ func newConfig(state *model) vivaapp.Config {
 		var res gfx.EventResult
 		if state.tree.itemMenu.open {
 			ret := state.tree.itemMenu.returnFocus
-			dismissFileContextMenu(state)
+			state.tree.dismissMenu()
 			res.Repaint = true
 			res.Focus = ret
 		}
@@ -462,87 +437,6 @@ func newConfig(state *model) vivaapp.Config {
 	config.OnCloseRequest = state.requestWindowClose
 	config.OnClosed = state.shutdownBackground
 	return config
-}
-
-func (state *model) requestClose(allow func()) {
-	defer state.runtime.enterUI()()
-	if state.updates.installing {
-		return
-	}
-	if loc := state.sourceLocation; loc != nil && !loc.dismissDrawer(state) {
-		return
-	}
-	flushed := state.flushCardDraft()
-	state.media.closeMediaManager()
-	state.persistence.diskWatch.confirm = nil
-	state.media.imageInspector = imageInspectorState{}
-	state.imageHost.closeForm()
-	state.sync.closeForm()
-	state.closeFontPicker()
-	state.settingsOpen = false
-	state.chrome.fileMenuOpen = false
-	state.persistence.recentOpen = false
-	state.palette = commandPalette{}
-	if state.panels.publication.open {
-		state.panels.publication.close(state, false)
-	}
-	if state.panels.presentation.open {
-		state.panels.presentation.open = false
-		state.panels.presentation.slides = nil
-	}
-	if state.panels.vaultHealth.open {
-		state.closeVaultHealthModal()
-	}
-	if state.panels.changeset.open {
-		state.rejectAllChangeset()
-	}
-	if state.panels.vaultGraph.open {
-		state.closeVaultGraphModal()
-	}
-	if state.panels.manuscriptBinder.open {
-		state.closeManuscriptBinderModal()
-	}
-	if state.quickCapture.open {
-		state.quickCapture.open = false
-		state.quickCapture.rect = ui.Rect{}
-	}
-	if state.sync.conflictModal.open {
-		state.syncCoord().closeConflicts()
-	}
-	if state.panels.localHistory.open {
-		state.closeLocalHistory()
-	}
-	state.tree.tabRename = tabRenameModalState{}
-	if state.tree.fileAction != fileActionNone {
-		state.cancelFileAction()
-	}
-	dismissFileContextMenu(state)
-	state.updates.dismissUpdatePrompt()
-	state.aux.crashModalOpen = false
-	if state.session.Pending() != nil {
-		return
-	}
-	if dirtyChild := detachedWindowHasUnsaved(state.runtime.detachedWindows, map[*model]bool{state: true}); dirtyChild != nil {
-		msg := state.local("独立窗口存在未保存更改，请先保存或关闭独立窗口", "Another window has unsaved changes; save or close it before quitting")
-		state.message = msg
-		state.showToast(msg, msg)
-		dirtyChild.invalidator.Invalidate()
-		state.invalidator.Invalidate()
-		return
-	}
-	state.persistence.quitDiscarded = false
-	state.persistence.sessionWriter.markDirty()
-	if state.requestSessionQuit() {
-		if !flushed || state.hasCardDraft() || state.hasCommittedProjectionFor(state.session.Current()) {
-			state.invalidator.Invalidate()
-			return
-		}
-		state.workspaceSearch.cancelWorkspaceSearch()
-		allow()
-		return
-	}
-	state.allowClose = allow
-	state.invalidator.Invalidate()
 }
 
 func runApp(state *model) error {
@@ -632,7 +526,7 @@ func runMain() error {
 	state.runtime.desktop.deferWorkspaceScan = desktopMode
 	state.runtime.desktop.deferCredentials = desktopMode
 	if os.Getenv("VIVA_HEADLESS") != "1" && os.Getenv("MARKSTACK_MULTI_INSTANCE") != "1" {
-		absCLIArgs := resolveAbsoluteCLIArgs(cliArgs)
+		absCLIArgs := desktopintegration.ResolveAbsoluteCLIArgs(cliArgs)
 		claim, primary, siErr := singleinstance.SingleInstanceWithOptions("cn.markstack.desktop", absCLIArgs, func(args []string) {
 			forwarded := append([]string(nil), args...)
 			target := activeWindowModel(state)
@@ -664,7 +558,7 @@ func runMain() error {
 	}()
 	firstRun := false
 	if preferencesEnabled() {
-		if store, err := defaultPreferencesStore(); err != nil {
+		if store, err := session.DefaultPreferencesStore(); err != nil {
 			state.message = state.local("设置不可用：", "Settings unavailable: ") + err.Error()
 			log.Print(state.message)
 		} else {
@@ -674,7 +568,7 @@ func runMain() error {
 				}
 			}
 			if err := state.enablePreferences(store); err != nil {
-				state.message = state.settingsErrorText(err)
+				state.message = session.PreferencesErrorText(state.effectiveLocale(), err)
 				log.Print(state.message)
 			} else if firstRun && os.Getenv("VIVA_HEADLESS") != "1" {
 				next := state.preferences
@@ -690,7 +584,7 @@ func runMain() error {
 		state.sync.loadSyncBackup()
 		state.mcpCoord().loadAIConfig()
 	}
-	configureUpdatePanel(&state.updates, state.settingsStore, &state.preferences, !state.chineseUI())
+	configureUpdatePanel(&state.updates, state.settingsStore, &state.preferences, !state.effectiveLocale().Chinese())
 	if recoveryEnabled() {
 		store, err := defaultRecoveryStore()
 		if err == nil {
@@ -717,7 +611,7 @@ func runMain() error {
 		}
 	}
 	if sessionManifestEnabled() {
-		restoreSession := len(cliArgs) == 0 || !cliArgsHasDirectory(cliArgs) || len(state.session.RecoverySnapshot().Drafts) > 0
+		restoreSession := len(cliArgs) == 0 || !desktopintegration.HasDirectoryArg(cliArgs) || len(state.session.RecoverySnapshot().Drafts) > 0
 		if store, err := defaultSessionStore(); err != nil {
 			state.message = state.local("会话快照不可用：", "Session snapshot unavailable: ") + err.Error()
 			log.Print(state.message)
@@ -727,7 +621,7 @@ func runMain() error {
 		}
 	}
 	if preferencesEnabled() && os.Getenv("VIVA_HEADLESS") != "1" {
-		if store, err := defaultPreferencesStore(); err == nil {
+		if store, err := session.DefaultPreferencesStore(); err == nil {
 			if cfgDir, dirErr := store.Directory(); dirErr == nil {
 				state.aux.initRuntime(cfgDir, len(state.session.RecoverySnapshot().Drafts))
 			}
@@ -745,8 +639,8 @@ func runMain() error {
 		}
 	}
 	if os.Getenv("VIVA_HEADLESS") != "1" && state.session.Root == "" {
-		state.sidebar = false
-		state.outline = false
+		state.panes.Sidebar = false
+		state.panes.Outline = false
 	}
 	err := runApp(state)
 	state.shutdownBackground()
@@ -758,10 +652,13 @@ func handlePlainSourceTextEvent(state *model, event vivaapp.TextEvent) (vivaapp.
 	if current == nil {
 		return vivaapp.TextState{}, nil
 	}
+	if current.Composing() && textSelectionEvent(event) {
+		return vivaapp.TextStateOf(editoradapter.Native(current.Editor)), nil
+	}
 	current.Editor.EnableTentativeComposition()
 	defer func() {
 		if err := current.SyncEncoding(); err != nil {
-			state.noteEncodingSaveFailure(current, err)
+			state.chrome.noteEncodingSaveFailure(current, err)
 			state.message = err.Error()
 		}
 	}()

@@ -17,6 +17,10 @@ func TestH97NewInternalPackagesZeroGUIDependenciesAndRatchetMetrics(t *testing.T
 		"internal/mediadecode", "internal/chromestate", "internal/i18n", "internal/docfind",
 		"internal/mcpbridge", "internal/updatecoord", "internal/viewportmotion",
 		"internal/assetledger", "internal/reviewmatch", "internal/docir",
+		"internal/markdownview", "internal/markdownedit", "internal/markdownedit/command",
+		"internal/markdownmedia", "internal/richedit/command", "internal/imagecodec",
+		"internal/editorcore", "internal/editing", "internal/editproposal", "internal/historydiff",
+		"internal/workspace", "internal/lru", "internal/syncbackup", "internal/imagehost", "internal/secrets",
 	}
 	forbidden := []string{
 		"markstack/cmd/markstack",
@@ -25,26 +29,28 @@ func TestH97NewInternalPackagesZeroGUIDependenciesAndRatchetMetrics(t *testing.T
 		"github.com/vivaui/viva/app",
 		"github.com/vivaui/viva/text",
 	}
+	// Ask Go for the union of the dependency trees in a single invocation.
+	args := []string{"list", "-deps"}
 	for _, pkg := range packages {
-		cmd := exec.Command("go", "list", "-deps", "./"+pkg)
-		cmd.Dir = root
-		out, err := cmd.Output()
-		if err != nil {
-			t.Fatalf("go list -deps %s: %v", pkg, err)
-		}
-		for _, line := range strings.Split(string(out), "\n") {
-			line = strings.TrimSpace(line)
-			for _, banned := range forbidden {
-				if line == banned || strings.HasPrefix(line, banned+"/") {
-					t.Fatalf("%s depends on forbidden package %s", pkg, line)
-				}
+		args = append(args, "./"+pkg)
+	}
+	cmd := exec.Command("go", args...)
+	cmd.Dir = root
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("go list -deps: %v: %s", err, out)
+	}
+	for _, dep := range strings.Fields(string(out)) {
+		for _, banned := range forbidden {
+			if dep == banned || strings.HasPrefix(dep, banned+"/") {
+				t.Fatalf("GUI-free domains have a forbidden transitive dependency on %s", dep)
 			}
 		}
 	}
 	// Every internal domain package must stay free of cmd/markstack and the
 	// GUI toolkit, not only the packages introduced by Wave G.
 	internalRoot := filepath.Join(root, "internal")
-	err := filepath.WalkDir(internalRoot, func(current string, entry fs.DirEntry, walkErr error) error {
+	err = filepath.WalkDir(internalRoot, func(current string, entry fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
 			return walkErr
 		}
@@ -86,13 +92,25 @@ func TestH97NewInternalPackagesZeroGUIDependenciesAndRatchetMetrics(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	report, _, _, err := AnalyzeRepo(root, filepath.Join(root, "cmd", "markstack"), DefaultOptions())
+	// Use the same ceilings as the shell gate. An absent or zero limit would
+	// silently disable that check in the generic fixture-friendly analyzer.
+	limits, err := LoadLimits(filepath.Join(root, "scripts", "ratchet.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if report.ModelFields > 90 || report.ModelMethods > 660 || report.TotalModelRoutines > 980 || report.FlattenedFields > 240 {
-		t.Fatalf("AST ratchet target exceeded: fields=%d methods=%d routines=%d flattened=%d",
-			report.ModelFields, report.ModelMethods, report.TotalModelRoutines, report.FlattenedFields)
+	if limits.MaxModelFields <= 0 || limits.MaxModelMethods <= 0 || limits.MaxTotalModelRoutines <= 0 ||
+		limits.MaxFlattenedFields <= 0 || limits.MaxFileLines <= 0 || limits.MaxTestFileLines <= 0 ||
+		limits.MaxCmdFiles <= 0 || limits.MaxCmdTotalLines <= 0 || limits.MaxNewFileLines <= 0 ||
+		limits.MaxNewTestFileLines <= 0 || strings.TrimSpace(limits.NewFileBaseCommit) == "" {
+		t.Fatal("repository ratchet requires positive limits and a new-file baseline")
+	}
+	opts := DefaultOptions()
+	report, prod, tests, err := AnalyzeRepo(root, filepath.Join(root, "cmd", "markstack"), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if failures := CheckRepoLimits(root, report, prod, tests, limits, opts); len(failures) > 0 {
+		t.Fatal(strings.Join(failures, "\n"))
 	}
 }
 

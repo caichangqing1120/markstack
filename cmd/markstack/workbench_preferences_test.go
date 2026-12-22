@@ -10,6 +10,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+
 	"markstack/internal/session"
 )
 
@@ -312,7 +313,7 @@ func TestSidebarDividerDoubleClickResetAndPersistence(t *testing.T) {
 	}
 	state.onPanePointer(gfx.PointerEvent{Kind: gfx.PointerDown, Button: gfx.PointerButtonPrimary, Target: sidebarResizeID, ClickCount: 2})
 	saved, err = store.Load()
-	if err != nil || saved.SidebarWidth != 0 || state.chrome.sidebarWidth != 0 {
+	if err != nil || saved.SidebarWidth != 0 || state.panes.SidebarWidth != 0 {
 		t.Fatal("double click did not restore adaptive default sidebar width")
 	}
 }

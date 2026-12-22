@@ -2,6 +2,8 @@ package main
 
 import (
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/text"
+	"markstack/cmd/markstack/vivaapp"
 )
 
 type surfaceKind uint8
@@ -111,17 +113,7 @@ func (c activeSurfaceController) FlushDraft() bool {
 	if s == nil {
 		return true
 	}
-	if !c.flushLiveInlineSpan() {
-		return false
-	}
-	if !s.flushCardDraft() {
-		return false
-	}
-	if loc := s.sourceLocation; loc != nil && loc.hasDraft() {
-		loc.blockPendingExit(s)
-		return false
-	}
-	return true
+	return s.flushCardDraft()
 }
 
 // Deactivate stops one surface. A dirty source drawer is never discarded.
@@ -204,4 +196,43 @@ func (c activeSurfaceController) DeactivateAll() {
 		}
 		c.Deactivate(kind)
 	}
+}
+
+// Selection notifications and cursor commands do not commit IME marked text.
+// Applying them to a native editor would end composition before the input
+// method sends its commit or cancellation, leaking preedit into the document.
+func textSelectionEvent(event vivaapp.TextEvent) bool {
+	if event.Kind == vivaapp.TextSetSelection {
+		return true
+	}
+	if event.Kind != vivaapp.TextCommandEvent {
+		return false
+	}
+	switch event.Command {
+	case vivaapp.TextSelectAll,
+		vivaapp.TextMoveLeft, vivaapp.TextMoveRight, vivaapp.TextMoveLeftAndModifySelection, vivaapp.TextMoveRightAndModifySelection,
+		vivaapp.TextMoveLineStart, vivaapp.TextMoveLineEnd, vivaapp.TextMoveLineStartAndModifySelection, vivaapp.TextMoveLineEndAndModifySelection,
+		vivaapp.TextMoveDocumentStart, vivaapp.TextMoveDocumentEnd, vivaapp.TextMoveDocumentStartAndModifySelection, vivaapp.TextMoveDocumentEndAndModifySelection,
+		vivaapp.TextMoveWordLeft, vivaapp.TextMoveWordRight, vivaapp.TextMoveWordLeftAndModifySelection, vivaapp.TextMoveWordRightAndModifySelection:
+		return true
+	}
+	return false
+}
+
+// Fields bound directly to an editor normally use Viva's default handler.
+// During composition, protect the marked text just like a document surface.
+func (rt *uiRuntimeState) bindDraftInput(input *vivaapp.TextInput, editor *text.Editor) *vivaapp.TextInput {
+	if _, composing := editor.Composition(); !composing {
+		input.Editor, input.OnEvent = editor, nil
+		return input
+	}
+	input.Editor = nil
+	input.State = vivaapp.TextStateOf(editor)
+	input.OnEvent = rt.uiTextHandler(func(event vivaapp.TextEvent) (vivaapp.TextState, error) {
+		if _, active := editor.Composition(); !active || !textSelectionEvent(event) {
+			event.Apply(editor)
+		}
+		return vivaapp.TextStateOf(editor), nil
+	})
+	return input
 }

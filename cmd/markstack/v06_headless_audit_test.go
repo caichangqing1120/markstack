@@ -62,7 +62,7 @@ func writeTinyBadgePNG(t *testing.T, path string) {
 //   - Multi-File MCP Changeset write-gating, conflict guard, visual diff approval & SnapshotReasonBeforeRestore backup
 func TestV06HeadlessSystemsAndInterop(t *testing.T) {
 	state, hs, driver, privDir := openV05HeadlessSession(t, 1280, 820)
-	wsRoot := evalPathClean(t.TempDir())
+	wsRoot := workspace.CleanResolvedPath(t.TempDir())
 
 	// 1. Seed 24 Markdown notes + 1 ![[badge.png]] asset + 1 orphan image + 1 .mh rich note.
 	for i := 0; i < 24; i++ {
@@ -157,7 +157,7 @@ func TestV06HeadlessSystemsAndInterop(t *testing.T) {
 	// 3. Verify [[WikiLink]] rename refactoring preserves UTF-8 BOM + CRLF in index.md!
 	state.tree.selection = archPath
 	state.beginFileAction(fileActionRename)
-	state.tree.name = text.NewEditor("system-design.md")
+	state.tree.nameInput.Editor = text.NewEditor("system-design.md")
 	state.applyFileAction()
 	assertV05LayoutClean(t, hs, driver, state, "after-wikilink-rename")
 	rawAfterRename, err := os.ReadFile(indexPath)
@@ -336,7 +336,7 @@ func TestV06HeadlessVisualSurfacesAudit(t *testing.T) {
 	defer reviewSSE.Close()
 
 	state, hs, driver, _ := openV05HeadlessSession(t, 1280, 820)
-	wsRoot := evalPathClean(t.TempDir())
+	wsRoot := workspace.CleanResolvedPath(t.TempDir())
 
 	writeTinyBadgePNG(t, filepath.Join(wsRoot, "assets", "arch-badge.png"))
 	writeTinyBadgePNG(t, filepath.Join(wsRoot, "assets", "orphan-pic.png"))
@@ -387,7 +387,7 @@ func TestV06HeadlessVisualSurfacesAudit(t *testing.T) {
 	}
 
 	// 2. 2-Up Reference Split (对照副栏) side-by-side + narrow fallback at 740x500
-	state.sidebar = false
+	state.panes.Sidebar = false
 	if !state.openPathInReferencePane(refNotePath) {
 		t.Fatal("openPathInReferencePane failed")
 	}
@@ -398,7 +398,7 @@ func TestV06HeadlessVisualSurfacesAudit(t *testing.T) {
 	}
 	assertV05LayoutClean(t, hs, driver, state, "reference-split-narrow-740x500")
 	state.closeReferencePane()
-	state.sidebar = true
+	state.panes.Sidebar = true
 
 	// 3. Zero-Config Presentation Deck Mode (Slide 1 -> KeyRight -> Slide 2 -> Esc)
 	if err := hs.Resize(1280, 820); err != nil {
@@ -483,7 +483,7 @@ func TestV06HeadlessVisualSurfacesAudit(t *testing.T) {
 	state.ai.config.BaseURL = reviewSSE.URL + "/v1"
 	state.ai.config.APIKey = "test-review-key"
 	state.ai.config.Model = "gpt-4o-mini"
-	state.ai.chatWidth = 340
+	state.panes.ChatWidth = 340
 	state.aiCtrl().runAIEditorialReview()
 	pumpAIUntil(t, driver, func() bool {
 		preview := state.aiChat.context

@@ -9,11 +9,13 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+
 	"markstack/internal/historydiff"
+	"markstack/internal/workspace"
 )
 
 func TestLocalHistoryDiffModalScrollKeysDeleteAndRestore(t *testing.T) {
-	dir := evalPathClean(t.TempDir())
+	dir := workspace.CleanResolvedPath(t.TempDir())
 	filePath := filepath.Join(dir, "history-note.md")
 	if err := os.WriteFile(filePath, []byte("# Title\n\nFirst draft line\n"), 0644); err != nil {
 		t.Fatal(err)
@@ -87,15 +89,15 @@ func TestLocalHistoryDiffModalScrollKeysDeleteAndRestore(t *testing.T) {
 func TestH48LocalHistoryWordDiffAndSoftWrapDragCopy(t *testing.T) {
 	// Unit-check tab expansion mapping for inline spans and inverse display->raw offset mapping.
 	tabRaw := "\talpha beta"
-	mapped := mapInlineSpansToDisplay(tabRaw, []historydiff.InlineSpan{{Start: 7, End: 11, Changed: true}})
+	mapped := historydiff.DisplaySpans(tabRaw, []historydiff.InlineSpan{{Start: 7, End: 11, Changed: true}})
 	if len(mapped) != 1 || mapped[0].Start != 10 || mapped[0].End != 14 {
 		t.Fatalf("tab inline span mapping = %+v, want [10,14)", mapped)
 	}
-	if gotRaw := displayOffsetToRawByte(tabRaw, 10); gotRaw != 7 {
+	if gotRaw := historydiff.RawOffset(tabRaw, 10); gotRaw != 7 {
 		t.Fatalf("displayOffsetToRawByte(10) = %d, want 7", gotRaw)
 	}
 
-	dir := evalPathClean(t.TempDir())
+	dir := workspace.CleanResolvedPath(t.TempDir())
 	filePath := filepath.Join(dir, "wrap-history.md")
 	longOld := "这是很长的第一行段落文本用于测试本地历史对比面板中的软折行跨行拖选复制能力 oldWord 以及尾部文字确保完整换行显示在多行子行中结束"
 	longNew := "这是很长的第一行段落文本用于测试本地历史对比面板中的软折行跨行拖选复制能力 newWord 以及尾部文字确保完整换行显示在多行子行中结束"
@@ -129,9 +131,7 @@ func TestH48LocalHistoryWordDiffAndSoftWrapDragCopy(t *testing.T) {
 	}
 
 	// Verify first diff row soft-wrapped into multiple visual sub-rows.
-	localHistoryLayoutMu.Lock()
-	layoutRows := append([]localHistoryWrappedRow(nil), localHistoryLayoutCache.rows...)
-	localHistoryLayoutMu.Unlock()
+	layoutRows := h.layout.rows
 	if len(layoutRows) == 0 || len(layoutRows[0].rows) < 2 {
 		t.Fatalf("expected long diff row to soft-wrap across >=2 visual sub-rows, got %+v", layoutRows)
 	}
@@ -177,7 +177,7 @@ func TestH48LocalHistoryWordDiffAndSoftWrapDragCopy(t *testing.T) {
 		t.Fatalf("copied text %q is not an exact substring of original logical line %q", copied, longOld)
 	}
 	// Verify selection truly spanned past the first soft-wrap break.
-	firstWrapByte := displayOffsetToRawByte(longOld, layoutRows[0].rows[0].End)
+	firstWrapByte := historydiff.RawOffset(longOld, layoutRows[0].rows[0].End)
 	startIdx := strings.Index(longOld, copied)
 	if startIdx < 0 || startIdx+len(copied) <= firstWrapByte {
 		t.Fatalf("expected selection to cross soft wrap byte %d, got [%d,%d) (%q)", firstWrapByte, startIdx, startIdx+len(copied), copied)

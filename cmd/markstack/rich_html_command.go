@@ -1,13 +1,15 @@
 package main
 
 import (
+	"unicode/utf8"
+
 	"github.com/vivaui/viva/text"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
 	"markstack/internal/richedit"
 	htmlcommand "markstack/internal/richedit/command"
 	"markstack/internal/session"
-	"unicode/utf8"
 )
 
 func orientedHTMLSelection(input *text.Editor) text.Range {
@@ -52,9 +54,6 @@ func (view *richHTMLView) sourceSelection() (editing.Selection, error) {
 	z, e := richedit.SourceOffset([]byte(view.source), b, byteOffsetOfRune(value, s.End))
 	return editing.TextSelection(a, z), e
 }
-func sourceRuneRange(src string, s editing.Selection) text.Range {
-	return text.Range{Start: utf8.RuneCountInString(src[:s.Anchor]), End: utf8.RuneCountInString(src[:s.Head])}
-}
 func (state *model) applyHTMLCommand(r htmlcommand.Result) error {
 	view := &state.html
 	d := state.session.Current()
@@ -77,21 +76,19 @@ func (state *model) applyHTMLCommand(r htmlcommand.Result) error {
 		patches[i] = session.Patch{Start: p.Start, End: p.End, Text: p.Text}
 	}
 	d.RememberViewSelection(before)
-	if e = d.ApplyPatches(patches, sourceRuneRange(view.source, before), sourceRuneRange(next, r.Sel)); e != nil {
+	if e = d.ApplyPatches(patches, editing.SourceRuneRange(view.source, before), editing.SourceRuneRange(next, r.Sel)); e != nil {
 		return e
 	}
 	view.listExit = nil
 	d.RememberViewSelection(r.Sel)
-	state.restoreHTMLSelection(r.Sel)
+	view.restoreSelection(d, r.Sel)
 	state.message = ""
 	state.focusRequest = htmlInputID
 	state.invalidator.Invalidate()
 	return nil
 }
-func (state *model) restoreHTMLSelection(s editing.Selection) {
-	view := &state.html
+func (view *richHTMLView) restoreSelection(d *session.Document, s editing.Selection) {
 	oldBlock, wasActive := view.blockIndex, view.active && !view.atomic
-	d := state.session.Current()
 	view.source = d.Text()
 	view.parsed = richedit.Parse([]byte(view.source))
 	view.workspaceMatch = nil
@@ -159,9 +156,8 @@ func (state *model) restoreHTMLSelection(s editing.Selection) {
 		}
 	}
 }
-func (state *model) stepHTMLHistory(undo bool) vivaapp.TextState {
-	state.html.listExit = nil
-	d := state.session.Current()
+func (view *richHTMLView) stepHistory(d *session.Document, undo bool) vivaapp.TextState {
+	view.listExit = nil
 	changed := false
 	if undo {
 		changed = d.Editor.Undo()
@@ -169,21 +165,21 @@ func (state *model) stepHTMLHistory(undo bool) vivaapp.TextState {
 		changed = d.Editor.Redo()
 	}
 	if changed {
-		if state.html.input != nil {
+		if view.input != nil {
 			if undo {
-				state.html.input.Undo()
+				view.input.Undo()
 			} else {
-				state.html.input.Redo()
+				view.input.Redo()
 			}
 		}
 		s, ok := d.ViewSelection()
 		if !ok {
-			state.html.refreshHTMLSource(d)
-			return state.html.nativeTextState()
+			view.refreshHTMLSource(d)
+			return view.nativeTextState()
 		}
-		state.restoreHTMLSelection(s)
+		view.restoreSelection(d, s)
 	}
-	return state.html.nativeTextState()
+	return view.nativeTextState()
 }
 func (view *richHTMLView) refreshHTMLSource(current *session.Document) {
 	view.source = current.Text()

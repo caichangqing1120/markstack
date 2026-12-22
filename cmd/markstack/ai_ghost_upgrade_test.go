@@ -9,7 +9,9 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
+
 	"markstack/internal/aiclient"
+	"markstack/internal/aicontext"
 )
 
 func TestAIGhostFIMOverlapAndNaturalSentence(t *testing.T) {
@@ -19,7 +21,7 @@ func TestAIGhostFIMOverlapAndNaturalSentence(t *testing.T) {
 		{"Hello", "", "love this", "love this"},
 		{"copycat", "", "catalog", "catalog"},
 	} {
-		if got := trimGhostOverlap(test.prefix, test.suffix, test.generated); got != test.want {
+		if got := aicontext.TrimGhostOverlap(test.prefix, test.suffix, test.generated); got != test.want {
 			t.Errorf("trim overlap=%q want%q", got, test.want)
 		}
 	}
@@ -29,7 +31,7 @@ func TestAIGhostFIMOverlapAndNaturalSentence(t *testing.T) {
 		{"Value 3.14 is exact. Next.", "Value 3.14 is exact.", " Next."},
 		{"Use e.g. a table. Next.", "Use e.g. a table.", " Next."},
 	} {
-		chunk, rest := nextGhostSentence(test.input)
+		chunk, rest := aicontext.NextGhostSentence(test.input)
 		if chunk != test.chunk || rest != test.rest {
 			t.Errorf("sentence=(%q,%q) want(%q,%q)", chunk, rest, test.chunk, test.rest)
 		}

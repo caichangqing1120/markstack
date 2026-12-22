@@ -13,6 +13,7 @@ import (
 	"markstack/internal/aiclient"
 	"markstack/internal/session"
 	"markstack/internal/syncbackup"
+	"markstack/internal/workspace"
 )
 
 func TestSettingsRedesignSearchBodyFontAndFullCanvasLayout(t *testing.T) {
@@ -24,7 +25,7 @@ func TestSettingsRedesignSearchBodyFontAndFullCanvasLayout(t *testing.T) {
 	if err := driver.Resize(1200, 800); err != nil {
 		t.Fatal(err)
 	}
-	state.openSettings()
+	state.openSettingsSection(settingsGeneral)
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +105,7 @@ func TestVisualAuditScreenshots(t *testing.T) {
 	t.Setenv("MARKSTACK_MCP_RUNTIME_PATH", "")
 	t.Setenv(syncbackup.EnvConfigPath, filepath.Join(privDir, "sync.json"))
 
-	wsRoot := evalPathClean(t.TempDir())
+	wsRoot := workspace.CleanResolvedPath(t.TempDir())
 	archPath := filepath.Join(wsRoot, "架构规划.md")
 	dailyPath := filepath.Join(wsRoot, "产品设计日志.md")
 	if err := os.WriteFile(archPath, []byte("---\ntags: [architecture, release]\n---\n# 架构规划\n\n本地优先写作架构与无损排版引擎[^1]。\n\n[^1]: 参考 Editorial Studio 2.0 规范。\n"), 0o644); err != nil {

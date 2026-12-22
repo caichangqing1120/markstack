@@ -54,7 +54,7 @@ func (c shortcutController) publish(style string, keys keybindings.Overrides) {
 		member.preferences.Shortcuts = keys
 		// An open command palette lists key labels and the current style.
 		if panel := &member.palette; panel.query != nil && panel.mode != paletteModeFiles {
-			panel.entries = member.paletteEntriesForMode(panel.mode)
+			panel.entries = member.paletteCtrl().entriesForMode(panel.mode)
 			panel.results, panel.lastQuery = nil, ""
 		}
 		if member != c.state {
@@ -119,7 +119,7 @@ func (c shortcutController) write(update func(*session.Preferences) error) error
 		err = state.settingsStore.Save(next)
 	}
 	if err != nil {
-		state.settingsError = state.settingsErrorText(err)
+		state.settingsError = session.PreferencesErrorText(state.effectiveLocale(), err)
 		state.message = state.settingsError
 		return errShortcutWrite
 	}

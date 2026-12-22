@@ -7,6 +7,7 @@ import (
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/editorcore"
 	"markstack/internal/icons"
 	"markstack/internal/markdownsyntax"
@@ -42,7 +43,7 @@ func (state *model) openManuscriptBinderModal() {
 	mb.scroll = 0
 	mb.status = ""
 	mb.stopAudit()
-	state.ensureManuscriptTitle()
+	state.panels.manuscriptBinder.ensureTitle(state.session.Root, state.effectiveLocale())
 	mb.open = true
 	state.focusRequest = manuscriptBinderCloseID
 	state.invalidator.Invalidate()
@@ -69,7 +70,7 @@ func (state *model) paintManuscriptBinderModal(canvas *gfx.Canvas, theme ui.Them
 		mb.stopAudit()
 	}
 	local := state.local
-	titleEd := state.ensureManuscriptTitle()
+	titleEd := state.panels.manuscriptBinder.ensureTitle(state.session.Root, state.effectiveLocale())
 
 	canvas.PushLayer(layerManuscriptBinder)
 	defer canvas.PopLayer()

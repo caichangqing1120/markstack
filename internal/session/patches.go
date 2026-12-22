@@ -12,10 +12,7 @@ import (
 
 // Patch replaces a half-open UTF-8 byte range in the original document.
 // Text must already use Document.Newline(); it is never silently rewritten.
-type Patch struct {
-	Start, End int
-	Text       string
-}
+type Patch = workspace.TextPatch
 
 var ErrNewlineMismatch = editing.ErrNewlineMismatch
 

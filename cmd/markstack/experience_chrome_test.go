@@ -9,6 +9,7 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+
 	"markstack/internal/markdownedit"
 	"markstack/internal/workspace"
 )
@@ -64,7 +65,7 @@ func TestExperienceChromeFrequentPaletteOnly(t *testing.T) {
 		r.executeFromMenu(cmdIDViewSidebar)
 	}
 	cmd := decoratedPaletteEntry(r, cmdIDViewSidebar)
-	list := s.paletteEntriesForMode(paletteModeDefault)
+	list := s.paletteCtrl().entriesForMode(paletteModeDefault)
 	if list[0].en != cmd.en {
 		t.Fatalf("frequent menu action %q missing from the front of the palette: %q", cmd.en, list[0].en)
 	}
@@ -89,7 +90,7 @@ func TestExperienceChromeTitle(t *testing.T) {
 	s, d := testDriver(t)
 	defer s.shutdownBackground()
 	s.session.Current().Title = strings.Repeat("很长", 25) + "标题末尾.md"
-	s.sidebar = false
+	s.panes.Sidebar = false
 	if err := d.Resize(740, 500); err != nil {
 		t.Fatal(err)
 	}

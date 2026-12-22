@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/icons"
@@ -47,14 +48,6 @@ type imageInspectorState struct {
 	rename      *text.Editor
 	nameInput   vivaapp.TextInput
 	errorText   string
-}
-
-func (state *model) openImageInspector(document *session.Document, index int) {
-	image, ok := state.media.markdownBlocks[index]
-	if !ok {
-		return
-	}
-	state.openImageInspectorBitmap(document, image)
 }
 
 func (state *model) openImageInspectorBitmap(document *session.Document, image markdownPreviewImage) {
@@ -232,8 +225,7 @@ func (state *model) paintImageEditing(canvas *gfx.Canvas, theme ui.Theme, palett
 	iconButton(canvas, imageRenameCancelID, icons.X, "", state.local("取消重命名", "Cancel rename"), ui.Rect{X: field.X + field.Width + 36, Y: field.Y + 1, Width: 26, Height: 26}, false, false, palette, func() { state.focusRequest = inspector.cancelRename(); state.invalidator.Invalidate() })
 }
 
-func (state *model) onImageInspectorPointer(event gfx.PointerEvent) gfx.EventResult {
-	inspector := &state.media.imageInspector
+func (inspector *imageInspectorState) onPointer(event gfx.PointerEvent) gfx.EventResult {
 	if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonPrimary && event.Target == imageCanvasID {
 		inspector.dragging = true
 		inspector.lastPoint = ui.Point{X: event.X, Y: event.Y}

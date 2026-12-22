@@ -19,9 +19,10 @@ const (
 )
 
 type toastState struct {
-	label   string
-	expires time.Duration
-	tone    feedbackTone
+	label           string
+	expires         time.Duration
+	tone            feedbackTone
+	savedDocumentID int // nonzero only for a document save confirmation
 }
 
 func (state *model) showToast(zh, english string) {
@@ -37,8 +38,7 @@ func showFeedback(state *model, tone feedbackTone, zh, english string) {
 	state.invalidator.Invalidate()
 }
 
-func (state *model) paintToast(canvas *gfx.Canvas, palette colors, viewport ui.Rect, statusHeight float32) {
-	toast := &state.toast
+func (toast *toastState) paint(canvas *gfx.Canvas, palette colors, viewport ui.Rect, statusHeight float32) {
 	if toast.label == "" {
 		return
 	}

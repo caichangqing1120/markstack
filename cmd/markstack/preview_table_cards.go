@@ -1,17 +1,21 @@
 package main
 
 import (
+	"slices"
+	"sort"
+	"strings"
+	"unicode"
+
 	"github.com/vivaui/viva/base"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
+
+	"markstack/internal/editorcore"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 	"markstack/internal/session"
-	"slices"
-	"sort"
-	"strings"
-	"unicode"
 )
 
 type previewCell struct {
@@ -436,7 +440,7 @@ func setInlineDocument(document *markdown.Document, spans []markdown.Span, heade
 			seed.WriteString("**x**")
 		}
 	}
-	parseFreshMarkdown(document, seed.String())
+	markdownview.ParseFresh(document, seed.String())
 	if len(document.Blocks) == 0 {
 		return
 	}
@@ -524,7 +528,7 @@ func (state *model) tryApplyLocalPreviewPatch(canvas *gfx.Canvas, current *sessi
 		(nb.Kind == markdownedit.ListItem && rb.Kind == markdown.Item)) {
 		return false
 	}
-	if state.preview.displayMath[ri] || markdownCard(rb) || state.preview.blocks[ri].lazyPending || state.preview.blocks[ri].folded {
+	if state.preview.displayMath[ri] || markdownview.IsCard(rb) || state.preview.blocks[ri].lazyPending || state.preview.blocks[ri].folded {
 		return false
 	}
 	if len(state.preview.folds) > 0 && rb.Kind == markdown.Heading {
@@ -537,13 +541,13 @@ func (state *model) tryApplyLocalPreviewPatch(canvas *gfx.Canvas, current *sessi
 			return false
 		}
 		var local markdown.Document
-		localFormulas, _ := parseTechnicalMarkdown(&local, source[rb.Start:localEnd], true)
+		localFormulas, _ := markdownview.Parse(&local, source[rb.Start:localEnd], true)
 		if len(local.Blocks) != 1 || local.Blocks[0].Kind != rb.Kind || local.Blocks[0].Quote != rb.Quote {
 			return false
 		}
 		localSpans := local.Spans(&local.Blocks[0])
 		if len(localSpans) != len(spans) {
-			if !rebuildDocumentBlockSpans(&state.parsed, ri, localSpans, state.preview.formulas, localFormulas) {
+			if !markdownview.RebuildBlockSpans(&state.parsed, ri, localSpans, state.preview.formulas, localFormulas) {
 				return false
 			}
 			rb = &state.parsed.Blocks[ri]
@@ -572,7 +576,7 @@ func (state *model) tryApplyLocalPreviewPatch(canvas *gfx.Canvas, current *sessi
 	delta := snap.LocalDelta
 	oldEnd := rb.End
 	prevSource := state.preview.source
-	if !state.localLinks.spliceBlockLinks(prevSource, source, rb.Start, oldEnd, delta) && !state.localLinks.shiftAfterLocalEdit(prevSource, source, oldEnd, delta) {
+	if !state.localLinks.SpliceBlockLinks(prevSource, source, rb.Start, oldEnd, delta) && !state.localLinks.ShiftAfterLocalEdit(prevSource, source, oldEnd, delta) {
 		return false
 	}
 	if !nb.Styled() {
@@ -591,7 +595,7 @@ func (state *model) tryApplyLocalPreviewPatch(canvas *gfx.Canvas, current *sessi
 	}
 	state.preview.source = source
 	state.preview.sourceBlocks = snap.Blocks
-	if len(source) >= localIncrementalThreshold || state.mode == splitMode {
+	if len(source) >= editorcore.LocalIncrementalThreshold || state.mode == splitMode {
 		state.preview.sourceSnapshot = snap
 	} else {
 		state.preview.sourceSnapshot = nil

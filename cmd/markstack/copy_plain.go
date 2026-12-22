@@ -6,9 +6,10 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
-	"markstack/cmd/markstack/vivaapp"
 
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 	"markstack/internal/workspace"
 )
 
@@ -38,10 +39,10 @@ func plainSelection(input *text.Editor) string {
 
 func plainMarkdownFragment(value string) string {
 	var doc markdown.Document
-	parseTechnicalMarkdown(&doc, value, true)
+	markdownview.Parse(&doc, value, true)
 	var lines []string
 	for i := range doc.Blocks {
-		lines = append(lines, renderedPlain(&doc, i))
+		lines = append(lines, markdownview.Plain(&doc, i))
 	}
 	if len(lines) == 0 {
 		return value
@@ -60,11 +61,11 @@ func documentPlainText(state *model) string {
 				return state.preview.readingSelectedText(&state.reading, &state.parsed)
 			}
 			if row := state.reading.Selection.Focus.Surface; row >= 0 && row < len(state.parsed.Blocks) {
-				return renderedPlain(&state.parsed, row)
+				return markdownview.Plain(&state.parsed, row)
 			}
 		}
 		if i := state.preview.firstVisible(state.previewScroll); i >= 0 && i < len(state.parsed.Blocks) {
-			return renderedPlain(&state.parsed, i)
+			return markdownview.Plain(&state.parsed, i)
 		}
 		return ""
 	}
@@ -72,7 +73,7 @@ func documentPlainText(state *model) string {
 		source, sel := current.Text(), current.Editor.Selection()
 		start, end := current.Editor.ByteOffset(sel.Start), current.Editor.ByteOffset(sel.End)
 		if start == end {
-			start, end = formatLineStart(source, start), formatLineEnd(source, end)
+			start, end = markdownedit.FormatLineStart(source, start), markdownedit.FormatLineEnd(source, end)
 			if end <= start {
 				return ""
 			}
@@ -124,7 +125,7 @@ func documentPlainText(state *model) string {
 		return input.String()
 	}
 	if row >= 0 && row < len(state.parsed.Blocks) {
-		return renderedPlain(&state.parsed, row)
+		return markdownview.Plain(&state.parsed, row)
 	}
 	return ""
 }

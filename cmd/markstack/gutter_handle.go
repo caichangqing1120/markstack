@@ -14,6 +14,7 @@ import (
 	"markstack/internal/icons"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
+	"markstack/internal/markdownview"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -80,7 +81,7 @@ func syncActiveRenderedEditorsForGutter(state *model, cur *session.Document) {
 		state.syncRendered(cur)
 	}
 	if state.codeBlock.active && state.codeBlock.documentID == cur.ID {
-		state.syncCodeBlock(cur)
+		state.syncCodeBlockEdit(cur, nil)
 	}
 	if state.table.active && state.table.documentID == cur.ID {
 		syncTableCell(state, cur)
@@ -178,12 +179,12 @@ func insertBlockFromGutterPlus(state *model, blockIdx int) {
 	if blk.Start < 0 || blk.End < blk.Start || blk.End > len(src) {
 		return
 	}
-	end := formatLineEnd(src, blk.End)
+	end := markdownedit.FormatLineEnd(src, blk.End)
 	state.deactivateRenderedView(cur)
 	ctx := state.formatContext()
 	ctx.document = cur
 	ctx.source = src
-	ctx.start = formatLineStart(src, blk.Start)
+	ctx.start = markdownedit.FormatLineStart(src, blk.Start)
 	ctx.end = end
 	ctx.caret = end
 	res := state.openParagraphAfter(ctx, end, blockIdx+1)
@@ -434,7 +435,7 @@ func (state *model) onGutterPointer(event gfx.PointerEvent) (gfx.EventResult, bo
 				return gfx.EventResult{Handled: true, Repaint: true}, true
 			}
 			from := state.parsed.Blocks[idx].Start
-			if _, valid := gutterUnitAt(snapshot, from); !valid {
+			if _, valid := command.GutterUnitAt(snapshot, from); !valid {
 				return gfx.EventResult{Handled: true}, true
 			}
 			state.gutter.dragging = true
@@ -448,7 +449,7 @@ func (state *model) onGutterPointer(event gfx.PointerEvent) (gfx.EventResult, bo
 			state.gutter.dragFromByte = from
 			state.gutter.dragSnapshot = snapshot
 			state.gutter.dragSource = current.Text()
-			state.gutter.dragLabel = renderedPlain(&state.parsed, idx)
+			state.gutter.dragLabel = markdownview.Plain(&state.parsed, idx)
 			return gfx.EventResult{}, false
 		}
 	case gfx.PointerMove:
@@ -480,9 +481,9 @@ func (state *model) onGutterPointer(event gfx.PointerEvent) (gfx.EventResult, bo
 				state.gutter.dragTarget = best
 				midY := originY + state.preview.blocks[best].top + state.preview.blocks[best].height*0.5
 				state.gutter.dragAfter = event.Y >= midY
-				source, sourceOK := gutterUnitAt(state.gutter.dragSnapshot, state.gutter.dragFromByte)
-				target, targetOK := gutterUnitAt(state.gutter.dragSnapshot, state.parsed.Blocks[best].Start)
-				if !sourceOK || !targetOK || target.node.Span.Start > source.node.Span.Start && target.node.Span.End <= source.node.Span.End {
+				source, sourceOK := command.GutterUnitAt(state.gutter.dragSnapshot, state.gutter.dragFromByte)
+				target, targetOK := command.GutterUnitAt(state.gutter.dragSnapshot, state.parsed.Blocks[best].Start)
+				if !sourceOK || !targetOK || target.Node.Span.Start > source.Node.Span.Start && target.Node.Span.End <= source.Node.Span.End {
 					state.gutter.dragTarget = -1
 				}
 				return gfx.EventResult{Handled: true, Repaint: true}, true
@@ -522,10 +523,10 @@ func (state *model) onGutterPointer(event gfx.PointerEvent) (gfx.EventResult, bo
 				state.gutter.cancelGutterDrag()
 				current := state.session.Current()
 				if current != nil && current.ID == documentID && current.Text() == source && toIdx >= 0 && toIdx < len(state.parsed.Blocks) {
-					unit, unitOK := gutterUnitAt(snapshot, from)
-					target, targetOK := gutterUnitAt(snapshot, state.parsed.Blocks[toIdx].Start)
+					unit, unitOK := command.GutterUnitAt(snapshot, from)
+					target, targetOK := command.GutterUnitAt(snapshot, state.parsed.Blocks[toIdx].Start)
 					if unitOK && targetOK {
-						drop, valid := gutterDropTarget(snapshot, unit, target, after)
+						drop, valid := command.GutterDropTarget(snapshot, unit, target, after)
 						if valid {
 							// A code/table draft can be committed after pointer-down
 							// without changing Document.Text yet. Flush it first, then

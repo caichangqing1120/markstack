@@ -6,8 +6,11 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
+	"markstack/internal/editorcore"
 	"markstack/internal/icons"
 	"markstack/internal/markdownedit"
+	mdcommand "markstack/internal/markdownedit/command"
 )
 
 func slashMenuWheel(state *model, event gfx.ScrollEvent) (gfx.EventResult, bool) {
@@ -45,7 +48,7 @@ func (state *model) paintSlashMenu(canvas *gfx.Canvas, palette colors, bounds ui
 	menu := &state.slash
 	effectiveQuery := strings.TrimSpace(menu.query)
 	if menu.typed {
-		if _, parsedQ, found := extractSlashTypedQuery(state.rich.input.CommittedString()); found {
+		if _, parsedQ, found := editorcore.SlashQuery(state.rich.input.CommittedString()); found {
 			effectiveQuery = strings.TrimSpace(parsedQ)
 		}
 	}
@@ -92,7 +95,7 @@ func (state *model) paintSlashMenu(canvas *gfx.Canvas, palette colors, bounds ui
 	if showSections {
 		for slot := range windowEnd - windowStart {
 			row := windowStart + slot
-			if slot == 0 || slashSectionOfCommand(matches[row]) != slashSectionOfCommand(matches[row-1]) {
+			if slot == 0 || mdcommand.SlashAt(matches[row]).Section != mdcommand.SlashAt(matches[row-1]).Section {
 				sectionHeaders++
 			}
 		}
@@ -145,8 +148,8 @@ func (state *model) paintSlashMenu(canvas *gfx.Canvas, palette colors, bounds ui
 	curY := box.Y + pad
 	for slot, command := range matches[windowStart:windowEnd] {
 		row := windowStart + slot
-		if showSections && (slot == 0 || slashSectionOfCommand(command) != slashSectionOfCommand(matches[row-1])) {
-			secTitle := slashSectionTitle(state, slashSectionOfCommand(command))
+		if showSections && (slot == 0 || mdcommand.SlashAt(command).Section != mdcommand.SlashAt(matches[row-1]).Section) {
+			secTitle := mdcommand.SlashAt(command).Section.Title(state.effectiveLocale())
 			secRect := ui.Rect{X: box.X + pad + 6, Y: curY + 2, Width: width - 2*(pad+6), Height: sectionH - 2}
 			canvas.Label(secTitle, secRect, gfx.TextStyle{Size: palette.textSize(11), Weight: gfx.WeightMedium, Color: palette.muted})
 			curY += sectionH
@@ -154,13 +157,13 @@ func (state *model) paintSlashMenu(canvas *gfx.Canvas, palette colors, bounds ui
 
 		label, syntax := state.local("AI 助手", "AI assistant"), "/ai"
 		if command != slashCommandAI {
-			cmd := slashCommands[command]
-			label, syntax = state.local(cmd.label, cmd.en), cmd.syntax
+			cmd := mdcommand.SlashAt(command)
+			label, syntax = state.local(cmd.Label, cmd.EN), cmd.Syntax
 		}
 		icon := slashIconForCommand(command)
 		idIdx := command
 		if command == slashCommandAI {
-			idIdx = len(slashCommands)
+			idIdx = mdcommand.SlashCount
 		}
 		id := slashItems.At(idIdx)
 		rect := ui.Rect{X: box.X + pad, Y: curY, Width: width - 2*pad, Height: rowH - 2}
@@ -257,26 +260,4 @@ func slashRawPrefix(source string, rich *renderedEditor, start int, committed, b
 		return "", false
 	}
 	return source[start:slashStart] + source[slashEnd:rich.block.End], true
-}
-func nextFootnoteNumber(source string) int {
-	maxNum := 0
-	for i := 0; i+3 < len(source); i++ {
-		if source[i] != '[' || source[i+1] != '^' {
-			continue
-		}
-		j := i + 2
-		if j >= len(source) || source[j] < '1' || source[j] > '9' {
-			continue
-		}
-		for j < len(source) && source[j] >= '0' && source[j] <= '9' {
-			j++
-		}
-		if j < len(source) && source[j] == ']' {
-			if n, err := strconv.Atoi(source[i+2 : j]); err == nil && n > maxNum {
-				maxNum = n
-			}
-			i = j
-		}
-	}
-	return maxNum + 1
 }

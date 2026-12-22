@@ -8,20 +8,17 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/icons"
 	"markstack/internal/markdownsyntax"
+	"markstack/internal/markdownview"
 )
 
 const (
-	calloutCardInfo    = "markstack:callout:"
 	markdownCardInset  = 15
 	markdownCardHeader = 34
 	markdownCardBottom = 10
 )
-
-func markdownCard(block *markdown.Block) bool {
-	return block.Kind == markdown.Paragraph && (block.Info == metadataCardInfo || strings.HasPrefix(block.Info, calloutCardInfo) || isExtendedMarkdownCardInfo(block.Info))
-}
 
 type markdownCardLayout struct {
 	kind              string
@@ -56,7 +53,7 @@ func (view *previewView) layoutCard(canvas *gfx.Canvas, index int, layout *previ
 	if h, handled := view.layoutExtendedCard(canvas, index, layout, style, document, block, width); handled {
 		return h
 	}
-	card.metadata = block.Info == metadataCardInfo
+	card.metadata = block.Info == markdownview.MetadataCardInfo
 	card.accent = view.appearance.palette.muted
 	if card.metadata {
 		card.label = view.localText("Properties · 文档属性", "Properties")
@@ -78,7 +75,7 @@ func (view *previewView) layoutCard(canvas *gfx.Canvas, index int, layout *previ
 			return card.layoutMetadata(canvas, style, block.Text, width)
 		}
 	}
-	kind, title, _ := strings.Cut(strings.TrimPrefix(block.Info, calloutCardInfo), ":")
+	kind, title, _ := strings.Cut(strings.TrimPrefix(block.Info, markdownview.CalloutCardInfo), ":")
 	alert, _ := markdownsyntax.AlertType(kind)
 	card.label, card.glyph = alert.Label(), alert.Glyph
 	if title != "" {
@@ -98,7 +95,7 @@ func (card *markdownCardLayout) layoutNestedMarkdown(view *previewView, canvas *
 		card.content = &previewView{}
 	}
 	var body markdown.Document
-	card.content.formulas, card.content.displayMath = parseTechnicalProjection(&body, bodyMarkdown, true, false)
+	card.content.formulas, card.content.displayMath = markdownview.ParseProjection(&body, bodyMarkdown, true, false)
 	card.content.appearance, card.content.night, card.content.editingInline = view.appearance, view.night, -1
 	card.content.mode = view.mode
 	card.content.documentID = view.documentID

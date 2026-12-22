@@ -590,7 +590,7 @@ func TestSidebarRecentLabelsDisambiguateDuplicateBasenames(t *testing.T) {
 	wsAlpha := filepath.Join(base, "alpha", "workspace")
 	wsBeta := filepath.Join(base, "beta", "workspace")
 	wsUnique := filepath.Join(base, "gamma")
-	got := sidebarRecentLabels([]string{wsAlpha, wsBeta, wsUnique})
+	got := session.RecentLabels([]string{wsAlpha, wsBeta, wsUnique})
 	want := []string{"alpha/workspace", "beta/workspace", "gamma"}
 	for i := range want {
 		if got[i] != want[i] {
@@ -600,12 +600,12 @@ func TestSidebarRecentLabelsDisambiguateDuplicateBasenames(t *testing.T) {
 
 	deepA := filepath.Join(base, "one", "sub", "workspace")
 	deepB := filepath.Join(base, "two", "sub", "workspace")
-	deepGot := sidebarRecentLabels([]string{deepA, deepB})
+	deepGot := session.RecentLabels([]string{deepA, deepB})
 	if deepGot[0] != "one/sub/workspace" || deepGot[1] != "two/sub/workspace" {
 		t.Fatalf("deep labels=%q", deepGot)
 	}
 
-	sameGot := sidebarRecentLabels([]string{wsAlpha, wsAlpha})
+	sameGot := session.RecentLabels([]string{wsAlpha, wsAlpha})
 	if len(sameGot) != 2 || sameGot[0] == "" {
 		t.Fatalf("identical path fallback failed: %q", sameGot)
 	}

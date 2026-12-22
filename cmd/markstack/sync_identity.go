@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"markstack/internal/syncbackup"
+	"markstack/internal/workspace"
 )
 
 func syncTargetKey(root string, cfg syncbackup.Config) string {
@@ -16,7 +17,7 @@ func syncTargetKey(root string, cfg syncbackup.Config) string {
 	data, _ := json.Marshal(struct {
 		Root   string
 		Config syncbackup.Config
-	}{evalPathClean(root), cfg})
+	}{workspace.CleanResolvedPath(root), cfg})
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:])
 }

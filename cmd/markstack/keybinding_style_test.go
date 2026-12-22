@@ -92,18 +92,18 @@ func TestTyporaStyleViewAndFindKeysDispatch(t *testing.T) {
 	onOtherPlatform(t)
 	state, driver := testDriver(t)
 	withStyle(t, state, keybindings.StyleTypora)
-	sidebar := state.sidebar
+	sidebar := state.panes.Sidebar
 	if _, err := driver.ShortcutChord(ctrl|gfx.ModifierShift, 'l'); err != nil {
 		t.Fatal(err)
 	}
-	if state.sidebar == sidebar {
+	if state.panes.Sidebar == sidebar {
 		t.Fatal("Ctrl+Shift+L did not toggle the sidebar")
 	}
-	outline := state.outline
+	outline := state.panes.Outline
 	if _, err := driver.ShortcutChord(ctrl|gfx.ModifierShift, '1'); err != nil {
 		t.Fatal(err)
 	}
-	if state.outline == outline {
+	if state.panes.Outline == outline {
 		t.Fatal("Ctrl+Shift+1 did not toggle the outline")
 	}
 	if _, err := driver.ShortcutChord(ctrl, 'f'); err != nil {
@@ -605,14 +605,14 @@ func TestKeybindingStyleDefaultSearchAndV4MigrationDispatch(t *testing.T) {
 	if _, err := driver.ShortcutChord(primaryModifier()|gfx.ModifierAlt, 'f'); err != nil {
 		t.Fatal(err)
 	}
-	if !state.sidebar || driver.Snapshot().Focused != searchID {
-		t.Fatalf("StyleDefault Primary+Alt+F did not focus filename search: sidebar=%v focus=%v", state.sidebar, driver.Snapshot().Focused)
+	if !state.panes.Sidebar || driver.Snapshot().Focused != searchID {
+		t.Fatalf("StyleDefault Primary+Alt+F did not focus filename search: sidebar=%v focus=%v", state.panes.Sidebar, driver.Snapshot().Focused)
 	}
-	outline := state.outline
+	outline := state.panes.Outline
 	if _, err := driver.ShortcutChord(primaryModifier()|gfx.ModifierShift, 'o'); err != nil {
 		t.Fatal(err)
 	}
-	if state.outline == outline {
+	if state.panes.Outline == outline {
 		t.Fatal("StyleDefault Primary+Shift+O did not toggle outline")
 	}
 

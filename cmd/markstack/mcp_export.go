@@ -12,6 +12,7 @@ import (
 	"markstack/internal/exportpdf"
 	"markstack/internal/exporttemplate"
 	"markstack/internal/mcpbridge"
+	"markstack/internal/publication"
 	"markstack/internal/workspace"
 )
 
@@ -99,7 +100,7 @@ func (c mcpCoordinator) confirmExport(rootPath string, rootInfo os.FileInfo, req
 	if err := mcpbridge.CheckExportDestination(root, parts, false); err != nil {
 		return err
 	}
-	if err := checkTemplateOutput(state, filepath.Join(rootPath, request.RelativePath)); err != nil {
+	if err := publication.ProtectTemplates(state.preferences.ExportTemplates, state.effectiveLocale()).Check(filepath.Join(rootPath, request.RelativePath)); err != nil {
 		return mcpbridge.ErrExportPath
 	}
 	loadImage := func(relative string) ([]byte, error) {
@@ -108,21 +109,21 @@ func (c mcpCoordinator) confirmExport(rootPath string, rootInfo os.FileInfo, req
 		}
 		return workspace.ReadAsset(rootPath, current.Path, current.SavedLocation(), relative)
 	}
-	source := state.expandDocumentBytesForExport(current, []byte(current.Editor.CommittedString()))
+	source := state.session.ExpandDocumentBytesForExport(current, []byte(current.Editor.CommittedString()))
 	bibPreset := state.preferences.PDFPreset
 	if request.Format == "pdf" && request.Preset != "" {
 		bibPreset = request.Preset
 	}
-	source = expandWorkspaceBibTeXWithPreset(state, current, source, bibPreset)
+	source = publication.ExpandBibliography(state.session.Root, state.effectiveLocale(), current, source, bibPreset)
 	var data []byte
 	profile := state.preferences.ExportTemplates.Set(request.Format).Current()
 	switch request.Format {
 	case "pdf":
-		font, fontErr := loadPDFFont()
+		font, fontErr := publication.LoadPDFFont()
 		if fontErr != nil {
 			return errors.New("pdf_font_unavailable")
 		}
-		options, _ := buildPDFExportOptions(state.preferences, current.Title, request.IncludeTOC, request.ShowHeader, request.FooterPageNumbers, request.Preset)
+		options, _ := publication.BuildPDFExportOptions(state.preferences, current.Title, request.IncludeTOC, request.ShowHeader, request.FooterPageNumbers, request.Preset)
 		options.Template, err = exporttemplate.LoadPDFTemplate(profile)
 		if err != nil {
 			return errors.New("export_template_unavailable")

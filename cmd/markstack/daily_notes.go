@@ -4,8 +4,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 	"time"
 
 	"markstack/internal/editorcore"
@@ -20,56 +18,8 @@ func (state *studioAux) currentDailyClock() time.Time {
 	return time.Now()
 }
 
-func globalDailyTemplateDir(state *model) (string, bool) {
-	var (
-		store session.PreferencesStore
-		err   error
-	)
-	if state.settingsStore != nil {
-		store = *state.settingsStore
-	} else {
-		store, err = defaultPreferencesStore()
-	}
-	if err != nil {
-		return "", false
-	}
-	dir, err := store.Directory()
-	if err != nil || strings.TrimSpace(dir) == "" {
-		return "", false
-	}
-	return dir, true
-}
-
-func workspaceDailyTemplateFile(root string) (string, string, bool) {
-	if strings.TrimSpace(root) == "" {
-		return "", "", false
-	}
-	templates, err := session.LoadWorkspaceTemplates(root)
-	if err != nil {
-		return "", "", false
-	}
-	for _, tpl := range templates {
-		if strings.EqualFold(tpl.Name, "daily") {
-			return tpl.Filename, tpl.Body, true
-		}
-	}
-	return "", "", false
-}
-
-func activeDailyTemplateState(state *model) (hasWorkspace, hasGlobal bool) {
-	if _, _, ok := workspaceDailyTemplateFile(state.session.Root); ok {
-		hasWorkspace = true
-	}
-	if dir, ok := globalDailyTemplateDir(state); ok {
-		if _, found, err := session.LoadDailyTemplateFile(dir, session.GlobalDailyTemplateName); err == nil && found {
-			hasGlobal = true
-		}
-	}
-	return hasWorkspace, hasGlobal
-}
-
 func openDailyTemplateForEdit(state *model, global bool) {
-	zh := state.chineseUI()
+	zh := state.effectiveLocale().Chinese()
 	seed := editorcore.NormalizeMarkdownNewlines(session.DefaultDailyNoteTemplate(zh), state.preferences.NewlineForNewFiles())
 	var (
 		path    string
@@ -77,13 +27,13 @@ func openDailyTemplateForEdit(state *model, global bool) {
 		err     error
 	)
 	if !global && state.session.Root != "" {
-		if existingName, _, ok := workspaceDailyTemplateFile(state.session.Root); ok {
+		if existingName, _, ok := session.WorkspaceDailyTemplateFile(state.session.Root); ok {
 			path = filepath.Join(state.session.Root, filepath.FromSlash(session.TemplatesRelDir), existingName)
 		} else {
 			path, created, err = session.EnsureWorkspaceDailyTemplate(state.session.Root, seed)
 		}
 	} else {
-		dir, ok := globalDailyTemplateDir(state)
+		dir, ok := session.GlobalDailyTemplateDir(state.settingsStore)
 		if !ok {
 			err = errors.New("configuration directory unavailable")
 		} else {
@@ -123,11 +73,11 @@ func resetDailyTemplate(state *model, global bool) {
 	if !global && state.session.Root != "" {
 		tplDir := filepath.Join(state.session.Root, filepath.FromSlash(session.TemplatesRelDir))
 		name := "daily.md"
-		if existingName, _, ok := workspaceDailyTemplateFile(state.session.Root); ok {
+		if existingName, _, ok := session.WorkspaceDailyTemplateFile(state.session.Root); ok {
 			name = existingName
 		}
 		removed, err = session.RemoveDailyTemplateFile(tplDir, name)
-	} else if dir, ok := globalDailyTemplateDir(state); ok {
+	} else if dir, ok := session.GlobalDailyTemplateDir(state.settingsStore); ok {
 		removed, err = session.RemoveDailyTemplateFile(dir, session.GlobalDailyTemplateName)
 	} else {
 		err = errors.New("configuration directory unavailable")
@@ -148,24 +98,6 @@ func resetDailyTemplate(state *model, global bool) {
 	state.invalidator.Invalidate()
 }
 
-func (state *model) renderDailyNoteInitialBody(now time.Time) string {
-	zh := state.chineseUI()
-	vars := session.TemplateVars{
-		Title: now.Format("2006-01-02"),
-		Now:   now,
-		ZH:    zh,
-	}
-	if _, body, ok := workspaceDailyTemplateFile(state.session.Root); ok {
-		return session.ExpandTemplateVariables(body, vars)
-	}
-	if dir, ok := globalDailyTemplateDir(state); ok {
-		if body, found, err := session.LoadDailyTemplateFile(dir, session.GlobalDailyTemplateName); err == nil && found {
-			return session.ExpandTemplateVariables(body, vars)
-		}
-	}
-	return session.DefaultDailyNoteMarkdown(now, zh)
-}
-
 func (state *model) openDailyNote() {
 	if !state.prepareDocumentNavigation() {
 		return
@@ -184,7 +116,7 @@ func (state *model) openDailyNote() {
 				return
 			}
 		}
-		body := state.renderDailyNoteInitialBody(now)
+		body := session.DailyNoteBody(state.session.Root, state.settingsStore, now, state.effectiveLocale().Chinese())
 		doc, err := state.session.NewFromExpandedTemplate(now.Format("2006-01-02"), body)
 		if err != nil {
 			state.message = err.Error()
@@ -210,7 +142,7 @@ func (state *model) openDailyNote() {
 			_ = wsRoot.Mkdir(session.DailyNotesDir, 0755)
 			_ = wsRoot.Close()
 		}
-		body := editorcore.NormalizeMarkdownNewlines(state.renderDailyNoteInitialBody(now), state.preferences.NewlineForNewFiles())
+		body := editorcore.NormalizeMarkdownNewlines(session.DailyNoteBody(state.session.Root, state.settingsStore, now, state.effectiveLocale().Chinese()), state.preferences.NewlineForNewFiles())
 		snapshot, createErr := workspace.CreateMarkdown(state.session.Root, rel, []byte(body))
 		if createErr != nil {
 			state.message = createErr.Error()
@@ -233,25 +165,12 @@ func (state *model) openDailyNote() {
 	state.invalidator.Invalidate()
 }
 
-func (state *model) workspaceCustomTemplates() []session.WorkspaceTemplate {
-	if state.session.Root == "" {
-		return nil
-	}
-	list, err := session.LoadWorkspaceTemplates(state.session.Root)
-	if err != nil {
-		return nil
-	}
-	return slices.DeleteFunc(list, func(t session.WorkspaceTemplate) bool {
-		return strings.EqualFold(t.Name, "daily")
-	})
-}
-
 func (state *model) newFromWorkspaceTemplate(tpl session.WorkspaceTemplate) {
 	if !state.prepareDocumentNavigation() {
 		return
 	}
 	now := state.aux.currentDailyClock()
-	zh := state.chineseUI()
+	zh := state.effectiveLocale().Chinese()
 	expanded := session.ExpandTemplateVariables(tpl.Body, session.TemplateVars{
 		Title: tpl.Name,
 		Now:   now,

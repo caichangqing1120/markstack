@@ -132,7 +132,7 @@ func TestNewFileNewlinePreferenceReachesWorkspaceFiles(t *testing.T) {
 			switch creation {
 			case "tree":
 				state.beginFileAction(fileActionCreateFile)
-				state.tree.name.Insert("created.md")
+				state.tree.nameInput.Editor.Insert("created.md")
 				state.applyFileAction()
 				path = filepath.Join(root, "created.md")
 				if doc := state.session.Current(); doc.Path != path || doc.Dirty() || doc.Newline() != "\r\n" {

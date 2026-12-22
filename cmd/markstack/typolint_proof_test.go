@@ -1,13 +1,14 @@
 package main
 
 import (
-	"markstack/internal/typolint"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"markstack/internal/editproposal"
+	"markstack/internal/typolint"
+	"markstack/internal/workspace"
 )
 
 func TestH49TypoLintPanguDefaultOffWorkspaceTermsAndQuotes(t *testing.T) {
@@ -25,7 +26,7 @@ func TestH49TypoLintPanguDefaultOffWorkspaceTermsAndQuotes(t *testing.T) {
 	}
 
 	// Workspace with overriding .markstack/writing-terms.md
-	wsRoot := evalPathClean(t.TempDir())
+	wsRoot := workspace.CleanResolvedPath(t.TempDir())
 	if err := os.MkdirAll(filepath.Join(wsRoot, ".markstack"), 0755); err != nil {
 		t.Fatal(err)
 	}

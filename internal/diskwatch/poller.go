@@ -42,6 +42,7 @@ type Observation struct {
 	Path     string
 	Baseline workspace.DiskRevision
 	Observed workspace.DiskRevision
+	version  uint64
 }
 
 // Stats exposes atomic counters for diagnostics and testing.
@@ -73,6 +74,7 @@ type Config struct {
 type trackedTarget struct {
 	target       Target
 	lastObserved workspace.DiskRevision
+	version      uint64
 }
 
 // Poller periodically checks tracked files on a single background goroutine and
@@ -84,6 +86,7 @@ type Poller struct {
 
 	mu               sync.Mutex
 	targets          []trackedTarget
+	version          uint64 // assigned under mu, including when the same target is reopened
 	byDocID          map[int]int
 	hasOSWatcher     bool
 	treeRoot         string
@@ -133,7 +136,7 @@ func (p *Poller) Sync(targets []Target, hasOSWatcher bool) {
 		p.mu.Unlock()
 		return
 	}
-	if p.hasOSWatcher == hasOSWatcher && p.sameTargetSetLocked(targets) {
+	if p.hasOSWatcher == hasOSWatcher && p.sameTargetsLocked(targets) {
 		p.mu.Unlock()
 		return
 	}
@@ -147,18 +150,18 @@ func (p *Poller) Sync(targets []Target, hasOSWatcher bool) {
 		if _, dup := nextByID[t.DocID]; dup {
 			continue
 		}
-		obs := t.Baseline
+		item := trackedTarget{target: t}
 		if oldIdx, ok := p.byDocID[t.DocID]; ok {
 			prev := p.targets[oldIdx]
 			if prev.target.Path == t.Path && prev.target.Baseline.Same(t.Baseline) {
-				obs = prev.lastObserved
+				item.lastObserved, item.version = prev.lastObserved, prev.version
 			}
 		}
+		if item.version == 0 {
+			p.observeLocked(&item, t.Baseline)
+		}
 		nextByID[t.DocID] = len(next)
-		next = append(next, trackedTarget{
-			target:       t,
-			lastObserved: obs,
-		})
+		next = append(next, item)
 	}
 	p.targets = next
 	p.byDocID = nextByID
@@ -196,6 +199,32 @@ func (p *Poller) SyncTreeFallback(root string, enabled bool) {
 	p.mu.Unlock()
 }
 
+// Even when the revision is unchanged, an explicit observation supersedes
+// any read already in flight for this target.
+func (p *Poller) observeLocked(item *trackedTarget, observed workspace.DiskRevision) {
+	p.version++
+	item.version = p.version
+	item.lastObserved = observed
+}
+
+// IsCurrent reports whether a queued observation still represents this
+// file. A later poll, a synchronous check or a reopen can supersede it
+// before the UI consumes the callback.
+func (p *Poller) IsCurrent(obs Observation) bool {
+	if p == nil {
+		return false
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	idx, ok := p.byDocID[obs.DocID]
+	if p.stopped || !ok {
+		return false
+	}
+	item := &p.targets[idx]
+	return item.version == obs.version && item.target.Path == obs.Path &&
+		item.target.Baseline.Same(obs.Baseline) && item.lastObserved.Same(obs.Observed)
+}
+
 // RecordObserved updates the poller's cached lastObserved revision for a
 // matching target (for example after a synchronous UI-thread revision check),
 // preventing redundant callbacks on the next background poll.
@@ -208,7 +237,7 @@ func (p *Poller) RecordObserved(docID int, path string, baseline, observed works
 		if idx, ok := p.byDocID[docID]; ok {
 			cur := &p.targets[idx]
 			if cur.target.Path == path && cur.target.Baseline.Same(baseline) {
-				cur.lastObserved = observed
+				p.observeLocked(cur, observed)
 			}
 		}
 	}
@@ -280,23 +309,24 @@ func (p *Poller) Stop() {
 	p.wg.Wait()
 }
 
-func (p *Poller) sameTargetSetLocked(targets []Target) bool {
-	validCount := 0
+// Compare the ordered, already-deduplicated snapshot. Counting map hits
+// would consider [A,A] unchanged from [A,B] and keep polling B.
+func (p *Poller) sameTargetsLocked(targets []Target) bool {
+	i := 0
 	for _, t := range targets {
 		if t.Path == "" {
 			continue
 		}
-		validCount++
-		idx, ok := p.byDocID[t.DocID]
-		if !ok {
+		if i >= len(p.targets) {
 			return false
 		}
-		cur := p.targets[idx].target
-		if cur.Path != t.Path || !cur.Baseline.Same(t.Baseline) {
+		cur := p.targets[i].target
+		if cur.DocID != t.DocID || cur.Path != t.Path || !cur.Baseline.Same(t.Baseline) {
 			return false
 		}
+		i++
 	}
-	return validCount == len(p.targets)
+	return i == len(p.targets)
 }
 
 func (p *Poller) hasWorkLocked() bool {
@@ -441,47 +471,38 @@ func (p *Poller) pollOnce(ctx context.Context) {
 }
 
 func (p *Poller) pollTargets(ctx context.Context, snap []trackedTarget) []Observation {
-	type readResult struct {
-		target   Target
-		observed workspace.DiskRevision
-	}
-	results := make([]readResult, 0, len(snap))
-	for _, item := range snap {
+	// Read outside mu. The snapshot is private to this poll. Keep the version
+	// from before the read so a concurrent RecordObserved always wins.
+	for i := range snap {
 		if ctx.Err() != nil {
 			return nil
 		}
-		obs := p.cfg.ReadRevision(item.target.Path)
-		results = append(results, readResult{
-			target:   item.target,
-			observed: obs,
+		snap[i].lastObserved = p.cfg.ReadRevision(snap[i].target.Path)
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.stopped || ctx.Err() != nil {
+		return nil
+	}
+	var changed []Observation
+	for _, item := range snap {
+		idx, ok := p.byDocID[item.target.DocID]
+		if !ok {
+			continue
+		}
+		cur := &p.targets[idx]
+		if cur.version != item.version || cur.lastObserved.Same(item.lastObserved) {
+			continue
+		}
+		p.observeLocked(cur, item.lastObserved)
+		changed = append(changed, Observation{
+			DocID:    cur.target.DocID,
+			Path:     cur.target.Path,
+			Baseline: cur.target.Baseline,
+			Observed: cur.lastObserved,
+			version:  cur.version,
 		})
 	}
-
-	var changed []Observation
-	p.mu.Lock()
-	if !p.stopped {
-		for _, res := range results {
-			idx, ok := p.byDocID[res.target.DocID]
-			if !ok {
-				continue
-			}
-			cur := &p.targets[idx]
-			if cur.target.Path != res.target.Path || !cur.target.Baseline.Same(res.target.Baseline) {
-				continue
-			}
-			if res.observed.Same(cur.lastObserved) {
-				continue
-			}
-			cur.lastObserved = res.observed
-			changed = append(changed, Observation{
-				DocID:    res.target.DocID,
-				Path:     res.target.Path,
-				Baseline: res.target.Baseline,
-				Observed: res.observed,
-			})
-		}
-	}
-	p.mu.Unlock()
 	return changed
 }
 

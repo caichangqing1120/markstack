@@ -9,6 +9,7 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/aiclient"
 	"markstack/internal/icons"
 )
@@ -230,7 +231,7 @@ func aiSwitcherProviderTag(profile aiclient.AIProviderProfile) string {
 		return "CLI"
 	}
 	cfg := aiclient.Config{Provider: profile.Provider, APIProtocol: profile.APIProtocol}
-	return aiProtocolShortLabel(cfg.EffectiveAPIProtocol())
+	return aiclient.ProtocolShortLabel(cfg.EffectiveAPIProtocol())
 }
 
 func (ctrl aiController) paintAISwitcherTrigger(canvas *gfx.Canvas, palette colors, id, returnFocus gfx.ID, bounds ui.Rect) {

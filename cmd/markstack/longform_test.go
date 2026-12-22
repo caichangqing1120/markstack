@@ -10,7 +10,9 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+
 	"markstack/internal/editorcore"
+	"markstack/internal/markdownview"
 	"markstack/internal/publication"
 	"markstack/internal/session"
 )
@@ -147,7 +149,7 @@ func TestExperienceOutlineFoldSelectionAndSearch(t *testing.T) {
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
-	s.find.editor = text.NewEditor("隐字")
+	s.find.input.Editor = text.NewEditor("隐字")
 	openDocumentFind(s)
 	syncDocumentFind(s)
 	if len(syncLongDocument(s).position.Folded) != 0 || d.Editor.ByteOffset(d.Editor.Selection().Start) != at {
@@ -268,7 +270,7 @@ func TestExperienceOutlineFold(t *testing.T) {
 	if s.preview.blocks[3].folded || !s.rich.active || s.rich.index != 3 || d.Text() != src || d.Dirty() {
 		t.Fatal("jump did not reveal hidden source unchanged")
 	}
-	s.outlines = outlineOf(src)
+	s.outlines = markdownview.OutlineOf(src)
 	initial, _ := s.captureNavPoint()
 	if !s.onKey(gfx.KeyEvent{Key: gfx.KeySpace, Target: outlineRows.At(2)}).Handled {
 		t.Fatal("hold preview")
@@ -290,7 +292,7 @@ func TestExperienceOutlineFoldPointerAndScroll(t *testing.T) {
 	d.Editor.SetSelection(text.Range{Start: 2, End: 4})
 	s.resetDocumentView()
 	s.mode = editMode
-	s.outline = true
+	s.panes.Outline = true
 	if err := driver.Resize(1200, 720); err != nil {
 		t.Fatal(err)
 	}

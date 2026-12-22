@@ -1,69 +1,14 @@
 package main
 
 import (
-	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
-	"strings"
+
+	"markstack/internal/desktopintegration"
 )
 
-func resolveAbsoluteCLIArgs(args []string) []string {
-	paths, newWindow := windowCLIArgs(args)
-	resolved := make([]string, 0, len(paths)+1)
-	if newWindow {
-		resolved = append(resolved, "--new-window")
-	}
-	for _, arg := range paths {
-		if abs, err := filepath.Abs(arg); err == nil {
-			resolved = append(resolved, abs)
-		} else {
-			resolved = append(resolved, arg)
-		}
-	}
-	return resolved
-}
-func windowCLIArgs(args []string) (paths []string, newWindow bool) {
-	pathsOnly := false
-	for _, arg := range args {
-		if !pathsOnly {
-			switch arg {
-			case "--":
-				pathsOnly = true
-				continue
-			case "--new-window":
-				newWindow = true
-				continue
-			}
-		}
-		if strings.HasPrefix(strings.ToLower(arg), "file:") {
-			hostname, _ := os.Hostname()
-			if uri, err := url.Parse(arg); err == nil && strings.EqualFold(uri.Scheme, "file") && uri.Opaque == "" && uri.User == nil && strings.HasPrefix(uri.Path, "/") && (uri.Host == "" || strings.EqualFold(uri.Host, "localhost") || hostname != "" && strings.EqualFold(uri.Host, hostname)) && uri.RawQuery == "" && uri.Fragment == "" && !strings.Contains(strings.ToLower(uri.EscapedPath()), "%2f") && !strings.Contains(strings.ToLower(uri.EscapedPath()), "%5c") {
-				arg = filepath.FromSlash(uri.Path)
-				if runtime.GOOS == "windows" && len(arg) > 2 && arg[0] == '\\' && arg[2] == ':' {
-					arg = arg[1:]
-				}
-			}
-		}
-		paths = append(paths, arg)
-	}
-	return paths, newWindow
-}
-func cliArgsHasDirectory(args []string) bool {
-	paths, _ := windowCLIArgs(args)
-	for _, arg := range paths {
-		target, err := filepath.Abs(arg)
-		if err != nil {
-			continue
-		}
-		if info, statErr := os.Stat(target); statErr == nil && info.IsDir() {
-			return true
-		}
-	}
-	return false
-}
 func openStartupCLIArgs(state *model, args []string) error {
-	paths, newWindow := windowCLIArgs(args)
+	paths, newWindow := desktopintegration.WindowCLIArgs(args)
 	var files []string
 	var workspaceDir string
 	for _, arg := range paths {
@@ -114,7 +59,7 @@ func openStartupCLIArgs(state *model, args []string) error {
 }
 func openForwardedCLIArgs(state *model, args []string) {
 	state = activeWindowModel(state)
-	paths, newWindow := windowCLIArgs(args)
+	paths, newWindow := desktopintegration.WindowCLIArgs(args)
 	var files []string
 	for _, arg := range paths {
 		target, err := filepath.Abs(arg)

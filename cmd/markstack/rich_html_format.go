@@ -3,6 +3,7 @@ package main
 import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+
 	"markstack/internal/keybindings"
 	htmlcommand "markstack/internal/richedit/command"
 	"markstack/internal/workspace"
@@ -36,7 +37,7 @@ func (state *model) runHTMLFormat(command formatCommand) {
 		return
 	}
 	if command == cmdUndo || command == cmdRedo {
-		state.stepHTMLHistory(command == cmdUndo)
+		state.html.stepHistory(state.session.Current(), command == cmdUndo)
 		return
 	}
 	if command == cmdSave {

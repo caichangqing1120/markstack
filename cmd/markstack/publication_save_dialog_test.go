@@ -8,6 +8,7 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+
 	"markstack/internal/publication"
 )
 
@@ -45,7 +46,7 @@ func TestPublicationSaveDialogRunsAfterClickPass(t *testing.T) {
 	if p.err != nil {
 		t.Fatal(p.err)
 	}
-	expected := bytes.Clone(p.result.data)
+	expected := bytes.Clone(p.result.Data)
 	out := filepath.Join(t.TempDir(), "preview.html")
 	if err := driver.QueueSaveFile(out, nil); err != nil {
 		t.Fatal(err)

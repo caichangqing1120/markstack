@@ -7,6 +7,8 @@ import (
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/gfx"
+
+	"markstack/internal/markdownview"
 )
 
 func TestRenderedOutlineCollisionUsesHeadingSourceInterval(test *testing.T) {
@@ -23,7 +25,7 @@ func TestRenderedOutlineCollisionUsesHeadingSourceInterval(test *testing.T) {
 			for _, width := range []int{1100, 1605} {
 				test.Run(fmt.Sprintf("%s/dark-%v/width-%d", scenario.name, dark, width), func(context *testing.T) {
 					state, driver, filename, original := renderedSourceCollisionFixture(context, scenario.source, dark, width)
-					state.outline = true
+					state.panes.Outline = true
 					if err := driver.Resize(width, 780); err != nil {
 						context.Fatal(err)
 					}
@@ -75,7 +77,7 @@ func TestOutlineSkipsHeadingsInsideQuotedFences(test *testing.T) {
 		"# Before\r\n\r\n> ~~~md\r\n> ## Code\r\n> ~~~\r\n\r\n## After\r\n",
 		"# Before\n\n> > ```md\n> > ## Code\n> > ```\n\n## After\n",
 	} {
-		entries := outlineOf(source)
+		entries := markdownview.OutlineOf(source)
 		if len(entries) != 2 || entries[0].Title != "Before" || entries[1].Title != "After" {
 			test.Errorf("quoted code became an outline heading: %+v", entries)
 		}
@@ -85,7 +87,7 @@ func TestOutlineSkipsHeadingsInsideQuotedFences(test *testing.T) {
 func TestReadOutlineCollisionScrollsToHeadingSourceInterval(test *testing.T) {
 	source := "# \u524d\u8a00\n\n> ```md\n> ## Repeat\n> ```\n\n## Repeat\n\n" + strings.Repeat("Body\n\n", 40) + "## Repeat\n"
 	state, driver, filename, original := renderedSourceCollisionFixture(test, source, false, 1200)
-	state.outline = true
+	state.panes.Outline = true
 	state.mode = readMode
 	if err := driver.Resize(1200, 780); err != nil {
 		test.Fatal(err)

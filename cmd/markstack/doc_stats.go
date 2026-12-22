@@ -2,191 +2,19 @@ package main
 
 import (
 	"fmt"
-	"markstack/internal/editorcore"
-	"markstack/internal/markdownedit"
-	"sort"
 	"strconv"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
 	"markstack/cmd/markstack/editoradapter"
+	"markstack/internal/editorcore"
+	"markstack/internal/markdownedit"
+	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
-
-const (
-	statsStride                 = 256
-	largeDocumentStatsThreshold = 256 << 10
-)
-
-type documentStats struct {
-	source                 string
-	characters, lines, cjk int
-	wordCount              int
-	offsetsValid           bool
-	wordsStale             bool
-	docInfoValid           bool
-	docInfoNonSpace        int
-	docInfoParagraphs      int
-	docInfoProseWords      int
-	offsets                []int
-	lineStarts             []int
-}
-
-func (stats *documentStats) update(source string) {
-	stats.updateSummary(source)
-}
-
-func (stats *documentStats) updateSummary(source string) {
-	if stats.lines != 0 && stats.source == source {
-		return
-	}
-	stats.source = source
-	stats.characters, stats.lines, stats.cjk, stats.wordCount = 0, 1, 0, 0
-	stats.offsetsValid = true
-	stats.wordsStale = false
-	stats.docInfoValid = false
-	stats.offsets = stats.offsets[:0]
-	stats.lineStarts = append(stats.lineStarts[:0], 0)
-	start := -1
-	for offset, character := range source {
-		if stats.characters%statsStride == 0 {
-			stats.offsets = append(stats.offsets, offset)
-		}
-		stats.characters++
-		if character == '\n' || character == '\r' && (offset+1 == len(source) || source[offset+1] != '\n') {
-			stats.lines++
-			stats.lineStarts = append(stats.lineStarts, offset+1)
-		}
-		if editorcore.CJKLetter(character) {
-			if start >= 0 {
-				stats.wordCount++
-				start = -1
-			}
-			stats.cjk++
-			stats.wordCount++
-		} else if editorcore.WordLetter(character) || start >= 0 && unicode.IsMark(character) {
-			if start < 0 {
-				start = offset
-			}
-		} else if start >= 0 {
-			if character == '\'' || character == '’' {
-				next, _ := utf8.DecodeRuneInString(source[offset+utf8.RuneLen(character):])
-				if editorcore.WordLetter(next) && !editorcore.CJKLetter(next) {
-					continue
-				}
-			}
-			stats.wordCount++
-			start = -1
-		}
-	}
-	if start >= 0 {
-		stats.wordCount++
-	}
-}
-
-func (stats *documentStats) ensureOffsets() {
-	if stats.offsetsValid && len(stats.offsets) > 0 {
-		return
-	}
-	stats.offsets = stats.offsets[:0]
-	count := 0
-	for offset := range stats.source {
-		if count%statsStride == 0 {
-			stats.offsets = append(stats.offsets, offset)
-		}
-		count++
-	}
-	stats.offsetsValid = true
-}
-
-func (stats *documentStats) applyLocalLineEdit(before, nextSource string, editStart, oldEnd, newEnd int) bool {
-	if stats.lines == 0 || len(stats.lineStarts) == 0 || stats.source == "" || len(nextSource) < localIncrementalThreshold || stats.source != before {
-		return false
-	}
-	if editStart < 0 || oldEnd < editStart || oldEnd > len(stats.source) || newEnd < editStart || newEnd > len(nextSource) {
-		return false
-	}
-	delta := newEnd - oldEnd
-	if len(nextSource) != len(stats.source)+delta || strings.ContainsAny(stats.source[editStart:oldEnd], "\r\n") || strings.ContainsAny(nextSource[editStart:newEnd], "\r\n") {
-		return false
-	}
-	// Removing text between a bare CR and LF joins two line endings.
-	if editStart > 0 && before[editStart-1] == '\r' && oldEnd < len(before) && before[oldEnd] == '\n' {
-		return false
-	}
-	line := stats.lineAt(editStart)
-	if line < 0 || line >= len(stats.lineStarts) {
-		return false
-	}
-	// The first ordinary rune on each side establishes the word boundary.
-	// Apostrophes and combining marks may depend on the preceding letter.
-	from, to := editStart, oldEnd
-	for from > 0 {
-		r, size := utf8.DecodeLastRuneInString(stats.source[:from])
-		from -= size
-		if r != '\'' && r != '’' && !unicode.IsMark(r) {
-			break
-		}
-	}
-	for to < len(stats.source) {
-		r, size := utf8.DecodeRuneInString(stats.source[to:])
-		to += size
-		if r != '\'' && r != '’' && !unicode.IsMark(r) {
-			break
-		}
-	}
-	var old, next documentStats
-	old.updateSummary(stats.source[from:to])
-	next.updateSummary(nextSource[from : to+delta])
-	for i := line + 1; i < len(stats.lineStarts); i++ {
-		stats.lineStarts[i] += delta
-	}
-	stats.characters += next.characters - old.characters
-	stats.wordCount += next.wordCount - old.wordCount
-	stats.cjk += next.cjk - old.cjk
-	stats.source = nextSource
-	stats.offsetsValid = false
-	stats.wordsStale = true
-	stats.docInfoValid = false
-	return true
-}
-
-func (stats *documentStats) ensureDocInfo(source string) (nonSpace, paragraphs int) {
-	stats.updateSummary(source)
-	if stats.docInfoValid && stats.source == source {
-		return stats.docInfoNonSpace, stats.docInfoParagraphs
-	}
-	nonSpace, paragraphs = editorcore.ComputeDocInfo(source)
-	stats.docInfoNonSpace = nonSpace
-	stats.docInfoParagraphs = paragraphs
-	stats.docInfoProseWords = editorcore.CountProseWords(source).Words
-	stats.docInfoValid = true
-	return nonSpace, paragraphs
-}
-
-func (stats *documentStats) ensureProseWords(source string) int {
-	stats.ensureDocInfo(source)
-	return stats.docInfoProseWords
-}
-
-func (stats *documentStats) lineAt(offset int) int {
-	return sort.Search(len(stats.lineStarts), func(index int) bool { return stats.lineStarts[index] > offset }) - 1
-}
-
-func (stats *documentStats) caretLocation(offset int) (line, column int) {
-	offset = max(0, min(offset, len(stats.source)))
-	line = stats.lineAt(offset)
-	end := offset
-	if end > 0 && end < len(stats.source) && stats.source[end-1] == '\r' && stats.source[end] == '\n' {
-		end--
-	}
-	return line + 1, utf8.RuneCountInString(stats.source[stats.lineStarts[line]:end]) + 1
-}
 
 func (state *model) statusCaret(target gfx.ID) (line, column int) {
 	current := state.session.Current()
@@ -200,14 +28,14 @@ func (state *model) statusCaret(target gfx.ID) (line, column int) {
 		}
 	}
 	source := current.CommittedText()
-	state.stats.updateSummary(source)
+	state.stats.Update(source)
 	offset := 0
 	if editor != nil && editor != editoradapter.Native(current.Editor) {
 		visibleOffset := byteOffsetOfRune(editor.CommittedString(), committedCaret(editor))
 		switch target {
 		case richInputID:
 			if state.rich.source == source {
-				if state.virtualParagraphNeedsPlaceholder() {
+				if state.rich.needsPlaceholder(&state.parsed) {
 					offset = state.rich.virtualBlock.start
 				} else {
 					offset = state.rich.block.CaretSourceOffsetIn(source, visibleOffset)
@@ -226,7 +54,7 @@ func (state *model) statusCaret(target gfx.ID) (line, column int) {
 	} else {
 		offset = min(len(source), current.Editor.ByteOffset(committedCaret(editoradapter.Native(current.Editor))))
 	}
-	return state.stats.caretLocation(offset)
+	return state.stats.CaretLocation(offset)
 }
 
 func committedCaret(editor *text.Editor) int {
@@ -252,87 +80,13 @@ func normalizedCodeByte(raw string, visibleOffset int) int {
 func (state *model) statusDocumentStats(showSelection bool) string {
 	current := state.session.Current()
 	stats := &state.stats
-	stats.updateSummary(current.CommittedText())
+	stats.Update(current.CommittedText())
 	if showSelection {
 		if selected := state.selectedWordCount(stats); selected >= 0 {
-			return fmt.Sprintf(state.local("选中 %d / %d 字", "Sel %d / %d words"), selected, stats.wordCount)
+			return fmt.Sprintf(state.local("选中 %d / %d 字", "Sel %d / %d words"), selected, stats.WordCount)
 		}
 	}
-	return fmt.Sprintf(state.local("%d 字", "%d words"), stats.wordCount)
-}
-
-func (stats *documentStats) byteAt(index int) int {
-	index = max(0, index)
-	if index >= stats.characters {
-		return len(stats.source)
-	}
-	stats.ensureOffsets()
-	base := stats.offsets[index/statsStride]
-	return base + byteOffsetOfRune(stats.source[base:], index%statsStride)
-}
-
-func (stats *documentStats) selected(start, end int) int {
-	source := stats.source
-	start = max(0, min(start, len(source)))
-	end = max(0, min(end, len(source)))
-	if start >= end {
-		return 0
-	}
-	// Walk backward to a guaranteed non-word / post-CJK boundary so streaming scan
-	// matches full-document word segmentation with zero allocations.
-	scanFrom := start
-	for scanFrom > 0 && !utf8.RuneStart(source[scanFrom]) {
-		scanFrom--
-	}
-	for scanFrom > 0 {
-		r, size := utf8.DecodeLastRuneInString(source[:scanFrom])
-		if editorcore.CJKLetter(r) || (!editorcore.WordLetter(r) && !unicode.IsMark(r) && r != '\'' && r != '’') {
-			break
-		}
-		scanFrom -= size
-	}
-	count := 0
-	wordStart := -1
-	lastEnd := 0
-	for offset := scanFrom; offset < len(source); {
-		if wordStart < 0 && offset >= end {
-			break
-		}
-		character, size := utf8.DecodeRuneInString(source[offset:])
-		if editorcore.CJKLetter(character) {
-			if wordStart >= 0 {
-				if lastEnd > start && wordStart < end {
-					count++
-				}
-				wordStart = -1
-			}
-			if offset+size > start && offset < end {
-				count++
-			}
-		} else if editorcore.WordLetter(character) || wordStart >= 0 && unicode.IsMark(character) {
-			if wordStart < 0 {
-				wordStart = offset
-			}
-			lastEnd = offset + size
-		} else if wordStart >= 0 {
-			if character == '\'' || character == '’' {
-				next, _ := utf8.DecodeRuneInString(source[offset+size:])
-				if editorcore.WordLetter(next) && !editorcore.CJKLetter(next) {
-					offset += size
-					continue
-				}
-			}
-			if lastEnd > start && wordStart < end {
-				count++
-			}
-			wordStart = -1
-		}
-		offset += size
-	}
-	if wordStart >= 0 && lastEnd > start && wordStart < end {
-		count++
-	}
-	return count
+	return fmt.Sprintf(state.local("%d 字", "%d words"), stats.WordCount)
 }
 
 func (state *model) statisticsLabel() string {
@@ -341,27 +95,27 @@ func (state *model) statisticsLabel() string {
 		return ""
 	}
 	stats := &state.stats
-	stats.updateSummary(current.CommittedText())
-	if stats.wordsStale && state.chrome.statsOpen {
-		stats.source = ""
-		stats.updateSummary(current.CommittedText())
+	stats.Update(current.CommittedText())
+	if stats.WordsStale && state.chrome.statsOpen {
+		stats.Source = ""
+		stats.Update(current.CommittedText())
 	}
-	words := fmt.Sprintf("%d 字", stats.wordCount)
+	words := fmt.Sprintf("%d 字", stats.WordCount)
 	if selected := state.selectedWordCount(stats); selected >= 0 {
 		words = fmt.Sprintf("选中 %d / %s", selected, words)
 	}
 	reading := "0 分钟"
-	if stats.wordCount > 0 {
-		if editorcore.ReadingDuration(stats.cjk, stats.wordCount-stats.cjk) < 1 {
+	if stats.WordCount > 0 {
+		if editorcore.ReadingDuration(stats.Cjk, stats.WordCount-stats.Cjk) < 1 {
 			reading = "<1 分钟"
 		} else {
-			reading = fmt.Sprintf("约 %d 分钟", editorcore.ReadingMinutes(stats.cjk, stats.wordCount-stats.cjk))
+			reading = fmt.Sprintf("约 %d 分钟", editorcore.ReadingMinutes(stats.Cjk, stats.WordCount-stats.Cjk))
 		}
 	}
-	return fmt.Sprintf("%s  ·  %d 字符  ·  %d 行  ·  %s", words, stats.characters, stats.lines, reading)
+	return fmt.Sprintf("%s  ·  %d 字符  ·  %d 行  ·  %s", words, stats.Characters, stats.Lines, reading)
 }
 
-func (state *model) selectedWordCount(stats *documentStats) int {
+func (state *model) selectedWordCount(stats *editorcore.DocumentStats) int {
 	current := state.session.Current()
 	selected := -1
 	if state.mode == renderedMode {
@@ -373,13 +127,12 @@ func (state *model) selectedWordCount(stats *documentStats) int {
 				state.selection.documentID == current.ID &&
 				state.selection.source == current.CommittedText() &&
 				startByte >= 0 && startByte < endByte && endByte <= len(state.selection.source) {
-				if stats.source != state.selection.source {
-					stats.updateSummary(state.selection.source)
+				if stats.Source != state.selection.source {
+					stats.Update(state.selection.source)
 				}
-				selected = stats.selected(startByte, endByte)
+				selected = stats.Selected(startByte, endByte)
 			} else {
-				state.selectionStats.updateSummary(state.selection.visible)
-				selected = state.selectionStats.wordCount
+				selected = editorcore.SelectedWords(state.selection.visible, 0, len(state.selection.visible))
 			}
 		case state.codeBlock.active:
 			editor = state.codeBlock.input
@@ -391,8 +144,7 @@ func (state *model) selectedWordCount(stats *documentStats) int {
 		if editor != nil && !editor.CompositionActive() {
 			selection := editor.Selection()
 			if selection.Start < selection.End {
-				state.selectionStats.update(editor.CommittedString())
-				selected = state.selectionStats.selected(state.selectionStats.byteAt(selection.Start), state.selectionStats.byteAt(selection.End))
+				selected = editorcore.SelectedWords(editor.CommittedString(), editor.ByteOffset(selection.Start), editor.ByteOffset(selection.End))
 			}
 		}
 	} else if state.mode != readMode && !current.Composing() {
@@ -400,7 +152,7 @@ func (state *model) selectedWordCount(stats *documentStats) int {
 		if selection.Start < selection.End {
 			startByte := current.Editor.ByteOffset(selection.Start)
 			endByte := current.Editor.ByteOffset(selection.End)
-			selected = stats.selected(startByte, endByte)
+			selected = stats.Selected(startByte, endByte)
 		}
 	}
 	return selected
@@ -419,16 +171,16 @@ func paintDocInfoCard(state *model, canvas *gfx.Canvas, palette colors, viewport
 	}
 	source := current.CommittedText()
 	stats := &state.stats
-	nonSpaceChars, paragraphs := stats.ensureDocInfo(source)
-	proseWords := stats.docInfoProseWords
-	dailyNet := observeDailyProgress(state.settingsStore, current, proseWords, state.aux.currentDailyClock())
+	nonSpaceChars, paragraphs := stats.EnsureDocInfo(source)
+	proseWords := stats.DocInfoProseWords
+	dailyNet := session.ObserveDailyProgress(state.settingsStore, current, proseWords, state.aux.currentDailyClock())
 	local := state.local
 	reading := local("0 分钟", "0 min")
-	if stats.wordCount > 0 {
-		if editorcore.ReadingDuration(stats.cjk, stats.wordCount-stats.cjk) < 1 {
+	if stats.WordCount > 0 {
+		if editorcore.ReadingDuration(stats.Cjk, stats.WordCount-stats.Cjk) < 1 {
 			reading = local("< 1 分钟", "< 1 min")
 		} else {
-			mins := editorcore.ReadingMinutes(stats.cjk, stats.wordCount-stats.cjk)
+			mins := editorcore.ReadingMinutes(stats.Cjk, stats.WordCount-stats.Cjk)
 			reading = fmt.Sprintf(local("约 %d 分钟", "~%d min"), mins)
 		}
 	}
@@ -441,13 +193,13 @@ func paintDocInfoCard(state *model, canvas *gfx.Canvas, palette colors, viewport
 
 	type infoRow struct{ label, value string }
 	rows := []infoRow{
-		{local("总字数", "Words"), strconv.Itoa(stats.wordCount)},
+		{local("总字数", "Words"), strconv.Itoa(stats.WordCount)},
 		{local("净字数", "Net words"), strconv.Itoa(proseWords)},
-		{local("今日净增", "Today's net"), formatSignedWordDelta(dailyNet)},
-		{local("中文字数", "CJK characters"), strconv.Itoa(stats.cjk)},
-		{local("字符数", "Characters"), strconv.Itoa(stats.characters)},
+		{local("今日净增", "Today's net"), session.FormatSignedWordDelta(dailyNet)},
+		{local("中文字数", "CJK characters"), strconv.Itoa(stats.Cjk)},
+		{local("字符数", "Characters"), strconv.Itoa(stats.Characters)},
 		{local("不含空白", "No spaces"), strconv.Itoa(nonSpaceChars)},
-		{local("段落 / 行", "Paragraphs / Lines"), fmt.Sprintf("%d / %d", paragraphs, stats.lines)},
+		{local("段落 / 行", "Paragraphs / Lines"), fmt.Sprintf("%d / %d", paragraphs, stats.Lines)},
 		{local("预计阅读", "Reading time"), reading},
 		{local("编码", "Encoding"), encoding},
 		{local("换行符", "Line ending"), eol},
@@ -521,7 +273,7 @@ func paintDocInfoCard(state *model, canvas *gfx.Canvas, palette colors, viewport
 			Color:  palette.ink,
 		})
 	}
-	goalWords := stats.wordCount
+	goalWords := stats.WordCount
 	if state.preferences.WritingGoalMode == "daily" {
 		goalWords = max(0, dailyNet)
 	}

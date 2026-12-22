@@ -1,18 +1,22 @@
 package main
 
 import (
+	"strings"
+	"unicode/utf8"
+
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
+	"markstack/internal/i18n"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 	"markstack/internal/session"
-	"strings"
-	"unicode/utf8"
 )
 
 const tableCellCaretWidth = 2
@@ -253,11 +257,11 @@ func navigateTableCell(state *model, backward bool) gfx.EventResult {
 		return gfx.EventResult{Handled: true}
 	}
 	if grid, ok := state.csvGridFor(current); ok {
-		index := state.table.row*grid.columns + state.table.column + 1
+		index := state.table.row*grid.Columns + state.table.column + 1
 		if backward {
 			index -= 2
 		}
-		if index == len(grid.rows)*grid.columns {
+		if index == len(grid.Rows)*grid.Columns {
 			return applyTableAction(state, markdownedit.RowBelow, true)
 		}
 		return activateTableCell(state, index)
@@ -321,14 +325,14 @@ func activateTableCell(state *model, hitIndex int) gfx.EventResult {
 	}
 	blocks := markdownedit.Parse([]byte(current.Text()))
 	rendered := &state.parsed.Blocks[renderedIndex]
-	sourceIndex := specialSourceBlockIndex(current.Text(), &state.parsed, renderedIndex, blocks)
+	sourceIndex := markdownview.SpecialSourceIndex(current.Text(), &state.parsed, renderedIndex, blocks)
 	if sourceIndex < 0 {
 		start, end := tableRawRowRange(current.Text(), rendered.Start, cellIndex/max(1, rendered.Columns))
 		return tableCellEditUnavailable(state, start, end)
 	}
 	block := blocks[sourceIndex]
 	cell := block.Cells[cellIndex]
-	if (cell.Start != 0 || cell.End != 0 || cell.Editable) && !renderedTableCellSourceMatches(current.Text(), rendered, cell) {
+	if (cell.Start != 0 || cell.End != 0 || cell.Editable) && !markdownview.TableCellMatches(current.Text(), rendered, cell) {
 		if cell.End <= cell.Start {
 			start, end := tableRawRowRange(current.Text(), rendered.Start, cellIndex/max(1, rendered.Columns))
 			return tableCellEditUnavailable(state, start, end)
@@ -415,7 +419,7 @@ func finishTablePatch(state *model, current *session.Document, patch markdownedi
 	source := table.source
 	next := source[:patch.Start] + patch.Text + source[patch.End:]
 	before := directedCodeSelection(table.input)
-	before = sourceRuneRange(source, tableSourceSelection(source, table.cell, before))
+	before = editing.SourceRuneRange(source, tableSourceSelection(source, table.cell, before))
 	position := patch.Start
 	if patch.Text != "" {
 		position = markdownedit.CellSourceOffset(next, patch.Cell, byteOffsetOfRune(patch.Cell.Visible, min(table.input.Caret(), utf8.RuneCountInString(patch.Cell.Visible))))
@@ -441,8 +445,8 @@ func focusMarkdownGap(state *model, current *session.Document, position int) gfx
 	state.table = tableEditor{}
 	state.parseEditableMarkdown(current.Text())
 	blocks := markdownedit.Parse([]byte(current.Text()))
-	normalizeRenderedTasks(&state.parsed, blocks)
-	mapping := renderedMapping(&state.parsed, blocks)
+	markdownview.NormalizeTasks(&state.parsed, blocks)
+	mapping := markdownview.Mapping(&state.parsed, blocks)
 	index := 0
 	for index < len(state.parsed.Blocks) && state.parsed.Blocks[index].Start < position {
 		index++
@@ -455,11 +459,11 @@ func focusMarkdownGap(state *model, current *session.Document, position int) gfx
 		return result
 	}
 	if position == len(current.Text()) || strings.HasPrefix(current.Text()[position:], "\n") || strings.HasPrefix(current.Text()[position:], "\r\n") {
-		end := sourceLineEnd(current.Text(), position)
+		end := markdownedit.SourceLineEnd(current.Text(), position)
 		if end < len(current.Text()) {
 			end++
 		}
-		virtual := &renderedVirtualState{kind: markdownedit.Paragraph, start: position, end: end, suffix: current.Text()[position:end]}
+		virtual := &markdownview.VirtualBlock{Kind: markdownedit.Paragraph, Start: position, End: end, Suffix: current.Text()[position:end]}
 		if state.restoreRenderedStructureView(index, 0, virtual) {
 			state.historyReveal = true
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}
@@ -471,47 +475,6 @@ func focusMarkdownGap(state *model, current *session.Document, position int) gfx
 	state.revealSourceLocation(position, position, "已定位表格后的原文位置")
 	state.focusRequest = renderedModeID
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
-}
-
-func tableActionShortcut(state *model, action markdownedit.TableAction) string {
-	switch action {
-	case markdownedit.TableFormat, markdownedit.RowDuplicate, markdownedit.RowMoveUp, markdownedit.RowMoveDown,
-		markdownedit.ColumnSortAsc, markdownedit.ColumnSortDesc, markdownedit.TableAppendSumRow, markdownedit.TableAppendAvgRow:
-		return ""
-	}
-	return state.keybindingLabel(keybindings.TableRowAbove + keybindings.Action(action))
-}
-
-func tableActionLabel(state *model, action markdownedit.TableAction) string {
-	switch action {
-	case markdownedit.TableFormat:
-		return state.local("格式化表格", "Format table")
-	case markdownedit.RowDuplicate:
-		return state.local("复制当前行", "Duplicate row")
-	case markdownedit.RowMoveUp:
-		return state.local("上移当前行", "Move row up")
-	case markdownedit.RowMoveDown:
-		return state.local("下移当前行", "Move row down")
-	case markdownedit.ColumnSortAsc:
-		return state.local("按当前列升序排序", "Sort column ascending")
-	case markdownedit.ColumnSortDesc:
-		return state.local("按当前列降序排序", "Sort column descending")
-	case markdownedit.TableAppendSumRow:
-		return state.local("插入数值合计行 (SUM)", "Append SUM summary row")
-	case markdownedit.TableAppendAvgRow:
-		return state.local("插入数值均值行 (AVG)", "Append AVG summary row")
-	}
-	zh, en, _ := (keybindings.TableRowAbove + keybindings.Action(action)).Labels()
-	return state.local(zh, en)
-}
-
-func tableActionHint(state *model, action markdownedit.TableAction) string {
-	switch action {
-	case markdownedit.TableFormat, markdownedit.RowDuplicate, markdownedit.RowMoveUp, markdownedit.RowMoveDown,
-		markdownedit.ColumnSortAsc, markdownedit.ColumnSortDesc, markdownedit.TableAppendSumRow, markdownedit.TableAppendAvgRow:
-		return tableActionLabel(state, action)
-	}
-	return state.keybindingHint(tableActionLabel(state, action), keybindings.TableRowAbove+keybindings.Action(action))
 }
 
 func (table *tableEditor) actionVisible(action markdownedit.TableAction) bool {
@@ -651,4 +614,45 @@ func (state *tableEditor) onTableMenuScrollPointer(event gfx.PointerEvent) gfx.E
 		return gfx.EventResult{}
 	}
 	return gfx.EventResult{Handled: true, Repaint: scroll.Drag(event)}
+}
+
+func tableActionLabel(locale i18n.Locale, action markdownedit.TableAction) string {
+	switch action {
+	case markdownedit.TableFormat:
+		return i18n.Legacy(locale, "格式化表格", "Format table")
+	case markdownedit.RowDuplicate:
+		return i18n.Legacy(locale, "复制当前行", "Duplicate row")
+	case markdownedit.RowMoveUp:
+		return i18n.Legacy(locale, "上移当前行", "Move row up")
+	case markdownedit.RowMoveDown:
+		return i18n.Legacy(locale, "下移当前行", "Move row down")
+	case markdownedit.ColumnSortAsc:
+		return i18n.Legacy(locale, "按当前列升序排序", "Sort column ascending")
+	case markdownedit.ColumnSortDesc:
+		return i18n.Legacy(locale, "按当前列降序排序", "Sort column descending")
+	case markdownedit.TableAppendSumRow:
+		return i18n.Legacy(locale, "插入数值合计行 (SUM)", "Append SUM summary row")
+	case markdownedit.TableAppendAvgRow:
+		return i18n.Legacy(locale, "插入数值均值行 (AVG)", "Append AVG summary row")
+	}
+	zh, en, _ := (keybindings.TableRowAbove + keybindings.Action(action)).Labels()
+	return i18n.Legacy(locale, zh, en)
+}
+
+func tableActionHint(locale i18n.Locale, bindings *keybindings.Overrides, action markdownedit.TableAction) string {
+	switch action {
+	case markdownedit.TableFormat, markdownedit.RowDuplicate, markdownedit.RowMoveUp, markdownedit.RowMoveDown,
+		markdownedit.ColumnSortAsc, markdownedit.ColumnSortDesc, markdownedit.TableAppendSumRow, markdownedit.TableAppendAvgRow:
+		return tableActionLabel(locale, action)
+	}
+	return bindings.Hint(tableActionLabel(locale, action), keybindings.TableRowAbove+keybindings.Action(action))
+}
+
+func tableActionShortcut(bindings *keybindings.Overrides, action markdownedit.TableAction) string {
+	switch action {
+	case markdownedit.TableFormat, markdownedit.RowDuplicate, markdownedit.RowMoveUp, markdownedit.RowMoveDown,
+		markdownedit.ColumnSortAsc, markdownedit.ColumnSortDesc, markdownedit.TableAppendSumRow, markdownedit.TableAppendAvgRow:
+		return ""
+	}
+	return bindings.Label(keybindings.TableRowAbove + keybindings.Action(action))
 }

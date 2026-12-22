@@ -9,6 +9,10 @@ import (
 	"markstack/internal/grapheme"
 )
 
+// RuneRange stores native editor rune indices. Source selections and
+// Markdown patches continue to use byte offsets.
+type RuneRange = struct{ Start, End int }
+
 type Affinity uint8
 
 const (
@@ -181,4 +185,9 @@ func GapCursor(source string, start, end int, kind GapKind) (Selection, error) {
 		return Selection{}, err
 	}
 	return s, nil
+}
+
+// SourceRuneRange converts a validated directed selection to editor runes.
+func SourceRuneRange(src string, s Selection) RuneRange {
+	return RuneRange{Start: utf8.RuneCountInString(src[:s.Anchor]), End: utf8.RuneCountInString(src[:s.Head])}
 }

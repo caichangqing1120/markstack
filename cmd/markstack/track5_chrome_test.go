@@ -42,7 +42,7 @@ func TestRecoveryWarningNotOccludedByStatusBar(t *testing.T) {
 }
 
 func TestTabDisplayLabelsDisambiguationAndTooltips(t *testing.T) {
-	root := evalPathClean(t.TempDir())
+	root := workspace.CleanResolvedPath(t.TempDir())
 	dirA := filepath.Join(root, "alpha")
 	dirB := filepath.Join(root, "beta")
 	for _, d := range []string{dirA, dirB} {
@@ -66,7 +66,7 @@ func TestTabDisplayLabelsDisambiguationAndTooltips(t *testing.T) {
 	if !state.openFile(diskUntitled) || !state.openFile(pathA) || !state.openFile(pathB) {
 		t.Fatalf("failed to open fixture docs: %s", state.message)
 	}
-	labels := tabDisplayLabels(state.session.Tabs, state.local)
+	labels := session.TabDisplayLabels(state.session.Tabs, state.local)
 	if labels[0] != "未命名-1.md (未保存)" {
 		t.Fatalf("untitled collision label = %q, want %q", labels[0], "未命名-1.md (未保存)")
 	}
@@ -108,7 +108,7 @@ func TestSidebarFilterTooltipSideClearButtonEscapeAndShortcut(t *testing.T) {
 		}
 	}
 
-	ws := evalPathClean(t.TempDir())
+	ws := workspace.CleanResolvedPath(t.TempDir())
 	if err := os.WriteFile(filepath.Join(ws, "alpha.md"), []byte("# A"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -143,8 +143,8 @@ func TestSidebarFilterTooltipSideClearButtonEscapeAndShortcut(t *testing.T) {
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
 		t.Fatal(err)
 	}
-	if state.search.String() != "" {
-		t.Fatalf("Escape did not clear searchID: %q", state.search.String())
+	if state.searchInput.Editor.String() != "" {
+		t.Fatalf("Escape did not clear searchID: %q", state.searchInput.Editor.String())
 	}
 
 	// Clicking clearSearchID also clears query.
@@ -152,8 +152,8 @@ func TestSidebarFilterTooltipSideClearButtonEscapeAndShortcut(t *testing.T) {
 		t.Fatal(err)
 	}
 	clickID(t, driver, clearSearchID)
-	if state.search.String() != "" {
-		t.Fatalf("clearSearchID did not clear searchID: %q", state.search.String())
+	if state.searchInput.Editor.String() != "" {
+		t.Fatalf("clearSearchID did not clear searchID: %q", state.searchInput.Editor.String())
 	}
 }
 
@@ -161,7 +161,7 @@ func TestContextMenuGhostFixDeadZonesEmptyTreeF2AndInlineError(t *testing.T) {
 	if !workspace.RenameAvailable() {
 		t.Skip("native rename unavailable")
 	}
-	ws := evalPathClean(t.TempDir())
+	ws := workspace.CleanResolvedPath(t.TempDir())
 	note := filepath.Join(ws, "hello.md")
 	other := filepath.Join(ws, "taken.md")
 	for _, p := range []string{note, other} {
@@ -209,7 +209,7 @@ func TestContextMenuGhostFixDeadZonesEmptyTreeF2AndInlineError(t *testing.T) {
 	if !state.tree.itemMenu.open || state.tree.itemMenu.kind != fileContextTab {
 		t.Fatalf("right-click tabClose failed: %+v", state.tree.itemMenu)
 	}
-	dismissFileContextMenu(state)
+	state.tree.dismissMenu()
 
 	// Dead zones: right-click treeRenameID routes to tree node context menu.
 	if err := driver.Pump(); err != nil {
@@ -220,7 +220,7 @@ func TestContextMenuGhostFixDeadZonesEmptyTreeF2AndInlineError(t *testing.T) {
 	if !state.tree.itemMenu.open || state.tree.itemMenu.kind != fileContextTreeNode {
 		t.Fatalf("right-click treeRenameID failed: %+v", state.tree.itemMenu)
 	}
-	dismissFileContextMenu(state)
+	state.tree.dismissMenu()
 
 	// Blank sidebar tree area right-click opens fileContextTreeEmpty.
 	if err := driver.Pump(); err != nil {
@@ -236,7 +236,7 @@ func TestContextMenuGhostFixDeadZonesEmptyTreeF2AndInlineError(t *testing.T) {
 			t.Fatalf("empty tree menu missing %v", id)
 		}
 	}
-	dismissFileContextMenu(state)
+	state.tree.dismissMenu()
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
@@ -258,16 +258,16 @@ func TestContextMenuGhostFixDeadZonesEmptyTreeF2AndInlineError(t *testing.T) {
 	if !f2Res.Handled || state.tree.fileAction != fileActionRename {
 		t.Fatalf("F2 did not start inline rename: res=%+v action=%v", f2Res, state.tree.fileAction)
 	}
-	if sel := state.tree.name.Selection(); sel.Start != 0 || sel.End != 5 {
+	if sel := state.tree.nameInput.Editor.Selection(); sel.Start != 0 || sel.End != 5 {
 		t.Fatalf("inline rename stem selection = %+v, want {0 5} for hello.md", sel)
 	}
 	// Inline rename Enter is ignored during IME composition.
-	(app.TextEvent{Kind: app.TextSetMarked, Text: "pin", MarkedSelection: app.TextRange{Start: 0, End: 3}}).Apply(state.tree.name)
+	(app.TextEvent{Kind: app.TextSetMarked, Text: "pin", MarkedSelection: app.TextRange{Start: 0, End: 3}}).Apply(state.tree.nameInput.Editor)
 	state.applyFileAction()
 	if state.tree.fileAction != fileActionRename {
 		t.Fatal("applyFileAction committed while tree name editor was composing")
 	}
-	state.tree.name.CancelComposition()
+	state.tree.nameInput.Editor.CancelComposition()
 	state.cancelFileAction()
 
 	// Tab rename modal renders inline conflict error and Invalid input state.
@@ -291,7 +291,7 @@ func TestContextMenuGhostFixDeadZonesEmptyTreeF2AndInlineError(t *testing.T) {
 }
 
 func TestNonMarkdownModeMemoryOutlineAndMenus(t *testing.T) {
-	dir := evalPathClean(t.TempDir())
+	dir := workspace.CleanResolvedPath(t.TempDir())
 	mdPath := filepath.Join(dir, "doc.md")
 	txtPath := filepath.Join(dir, "notes.txt")
 	if err := os.WriteFile(mdPath, []byte("# Title\n\nBody\n"), 0o600); err != nil {
@@ -319,7 +319,7 @@ func TestNonMarkdownModeMemoryOutlineAndMenus(t *testing.T) {
 	if !state.openFile(txtPath) {
 		t.Fatal("open txt failed")
 	}
-	state.outline = true
+	state.panes.Outline = true
 	state.invalidator.Invalidate()
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
@@ -362,14 +362,14 @@ func TestTabBarNoOverflowCliffPanningWheelAndMiddleClick(t *testing.T) {
 		t.Fatal(err)
 	}
 	initialActive := state.session.Active
-	initialStart := state.tabStart
+	initialStart := state.chrome.view.TabStart
 	if initialStart <= 0 {
 		t.Fatalf("expected overflowing tabStart > 0, got %d (cap=%d)", initialStart, state.chrome.view.TabVisibleCap)
 	}
 	// Clicking ‹ pans tabStart without changing Active.
 	clickID(t, driver, tabPreviousID)
-	if state.session.Active != initialActive || state.tabStart != initialStart-1 {
-		t.Fatalf("tabPreviousID: active=%d (want %d) tabStart=%d (want %d)", state.session.Active, initialActive, state.tabStart, initialStart-1)
+	if state.session.Active != initialActive || state.chrome.view.TabStart != initialStart-1 {
+		t.Fatalf("tabPreviousID: active=%d (want %d) tabStart=%d (want %d)", state.session.Active, initialActive, state.chrome.view.TabStart, initialStart-1)
 	}
 	// Next button disabled once panned to right boundary.
 	clickID(t, driver, tabNextID)
@@ -380,15 +380,15 @@ func TestTabBarNoOverflowCliffPanningWheelAndMiddleClick(t *testing.T) {
 	// Horizontal wheel over tabBarRect pans tabStart left.
 	bar := state.chrome.tabBarRect
 	wRes := state.onScroll(gfx.ScrollEvent{X: bar.X + 40, Y: bar.Y + 10, DeltaX: -12})
-	if !wRes.Handled || !wRes.Repaint || state.tabStart != initialStart-1 {
-		t.Fatalf("tab bar wheel pan failed: res=%+v start=%d", wRes, state.tabStart)
+	if !wRes.Handled || !wRes.Repaint || state.chrome.view.TabStart != initialStart-1 {
+		t.Fatalf("tab bar wheel pan failed: res=%+v start=%d", wRes, state.chrome.view.TabStart)
 	}
 
 	// Unhovered inactive clean tab does NOT expose tabClose hit box.
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
-	inactiveIdx := state.tabStart
+	inactiveIdx := state.chrome.view.TabStart
 	if inactiveIdx == state.session.Active {
 		inactiveIdx++
 	}
@@ -409,7 +409,7 @@ func TestTabBarNoOverflowCliffPanningWheelAndMiddleClick(t *testing.T) {
 }
 
 func TestStatusBarBOMTruncationHintAndVisibleNodesCache(t *testing.T) {
-	ws := evalPathClean(t.TempDir())
+	ws := workspace.CleanResolvedPath(t.TempDir())
 	bomPath := filepath.Join(ws, "bom.md")
 	if err := os.WriteFile(bomPath, []byte("\xef\xbb\xbf# BOM\r\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -472,7 +472,7 @@ func TestMultiWindowQuitGuardCLIStartupCSVDelimiterAndPlainNewlines(t *testing.T
 	}
 
 	// 2) openActiveTabInNewWindow aborts if dirty save fails (e.g. composing).
-	dir := evalPathClean(t.TempDir())
+	dir := workspace.CleanResolvedPath(t.TempDir())
 	p := filepath.Join(dir, "doc.md")
 	if err := os.WriteFile(p, []byte("disk"), 0o600); err != nil {
 		t.Fatal(err)
@@ -593,11 +593,11 @@ func TestCrossOSHelpersPortablePathPrefixAndBlockingOverlay(t *testing.T) {
 	sep := string(filepath.Separator)
 	rootPrefix := sep
 	childPath := sep + "notes" + sep + "a.md"
-	if !hasPathPrefix(childPath, rootPrefix) {
-		t.Fatalf("hasPathPrefix(%q, %q) = false, want true", childPath, rootPrefix)
+	if !workspace.HasPathPrefix(childPath, rootPrefix) {
+		t.Fatalf("workspace.HasPathPrefix(%q, %q) = false, want true", childPath, rootPrefix)
 	}
-	if rebased := rebasePrefixedPath(childPath, rootPrefix, sep+"vault"); rebased != sep+"vault"+sep+"notes"+sep+"a.md" {
-		t.Fatalf("rebasePrefixedPath = %q", rebased)
+	if rebased := workspace.RebasePath(childPath, rootPrefix, sep+"vault"); rebased != sep+"vault"+sep+"notes"+sep+"a.md" {
+		t.Fatalf("workspace.RebasePath = %q", rebased)
 	}
 
 	state := newModel()
@@ -620,14 +620,14 @@ func TestCrossOSHelpersPortablePathPrefixAndBlockingOverlay(t *testing.T) {
 		t.Fatal("hasBlockingOverlay missed ai.mention.open")
 	}
 	state.ai.mention.open = false
-	state.updates.prompt = true
+	state.updates.Prompt = true
 	if !hasBlockingOverlay(state) {
 		t.Fatal("hasBlockingOverlay missed updates.prompt")
 	}
 
 	// Verify brand mark paints inside workspace search panel when leading inset == 0.
-	state.updates.prompt = false
-	state.sidebar = true
+	state.updates.Prompt = false
+	state.panes.Sidebar = true
 	state.workspaceSearch.open = true
 	var canvas gfx.Canvas
 	cfg := newConfig(state)
@@ -655,7 +655,7 @@ func TestCrossOSHelpersPortablePathPrefixAndBlockingOverlay(t *testing.T) {
 }
 
 func TestClosedDetachedWindowDoesNotLockQuitOrPinDaemon(t *testing.T) {
-	rootA := evalPathClean(t.TempDir())
+	rootA := workspace.CleanResolvedPath(t.TempDir())
 	t.Cleanup(func() { workspace.CloseVaultDaemon(rootA) })
 	daemonA, err := workspace.GetVaultDaemon(rootA)
 	if err != nil || daemonA == nil {
@@ -721,7 +721,7 @@ func TestClosedDetachedWindowDoesNotLockQuitOrPinDaemon(t *testing.T) {
 }
 
 func TestCSVDelimiterCacheDetectsEqualLengthReplacement(t *testing.T) {
-	dir := evalPathClean(t.TempDir())
+	dir := workspace.CleanResolvedPath(t.TempDir())
 	p := filepath.Join(dir, "plain.csv")
 	if err := os.WriteFile(p, []byte("abc"), 0o600); err != nil {
 		t.Fatal(err)

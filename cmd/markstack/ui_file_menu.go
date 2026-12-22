@@ -4,6 +4,7 @@ import (
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/icons"
 	"markstack/internal/workspace"
 )
@@ -257,7 +258,7 @@ func paintDocTitleActionMenu(state *model, canvas *gfx.Canvas, theme ui.Theme, p
 		},
 	)
 	const bottomPadH = float32(4)
-	theme.Metrics.FontSizeM = state.uiSize(12.5)
+	theme.Metrics.FontSizeM = state.preferences.UISize(12.5)
 	availH := max(100, viewport.Height-topBarHeight-12)
 	width, height, rowH := measureFileMenuWithExtra(canvas, theme, entries, palette, 208, max(208, min(280, viewport.Width-8)), 26, 22, availH, bottomPadH, true)
 	anchor := state.chrome.docTitleMenuAnchor
@@ -351,15 +352,12 @@ func (m menuBarController) buildFileSubmenuEntries(trigger gfx.ID) []fileMenuEnt
 func (m menuBarController) firstFileSubmenuItemID(trigger gfx.ID) gfx.ID {
 	return gfx.ID{}
 }
-func onFileMenuPointer(state *model, event gfx.PointerEvent) gfx.EventResult {
-	return gfx.EventResult{}
-}
 func (m menuBarController) paintFileMenu(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
 	state := m.state
 	reg := m.registry()
 	local := state.local
 	theme, _ := state.look()
-	theme.Metrics.FontSizeM = state.uiSize(12.5)
+	theme.Metrics.FontSizeM = state.preferences.UISize(12.5)
 	entries := m.buildFileMenuEntries()
 	const (
 		templateStripH = float32(28)

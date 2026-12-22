@@ -10,7 +10,9 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
+	"markstack/internal/markdownmedia"
 	"markstack/internal/workspace"
 )
 
@@ -20,12 +22,12 @@ func paintDocumentAssets(state *model, canvas *gfx.Canvas, palette colors, box u
 	a := state.media.manager.documentAssets
 	locked := state.mode == readMode || a.document.ReadOnly()
 	label := func(value string, y float32) {
-		canvas.Label(ellipsize(canvas, value, box.Width-48, state.uiSize(13)), ui.Rect{X: box.X + 22, Y: box.Y + y, Width: box.Width - 44, Height: 28}, gfx.TextStyle{Size: state.uiSize(13), Color: palette.ink})
+		canvas.Label(ellipsize(canvas, value, box.Width-48, state.preferences.UISize(13)), ui.Rect{X: box.X + 22, Y: box.Y + y, Width: box.Width - 44, Height: 28}, gfx.TextStyle{Size: state.preferences.UISize(13), Color: palette.ink})
 	}
 	button := func(id int, caption string, x, y, w float32, disabled bool, action func() error) {
 		paintStyledButton(canvas, assetControls.At(id), caption, "", gfx.Icon{}, ui.Rect{X: box.X + x, Y: box.Y + y, Width: w, Height: 30}, btnSecondary, false, disabled, palette, func() {
 			if err := action(); err != nil && !errors.Is(err, vivaapp.ErrCanceled) {
-				a.status = assetErrorText(state, err)
+				a.status = markdownmedia.AssetErrorText(state.effectiveLocale(), err)
 			}
 		})
 	}
@@ -51,25 +53,25 @@ func paintDocumentAssets(state *model, canvas *gfx.Canvas, palette colors, box u
 		canvas.SetEscapeTarget(assetControls.At(5))
 		label(fmt.Sprintf(state.local("确认修改当前文档 · %d/%d", "Review changes to this article · %d/%d"), a.previewIndex+1, len(a.changes)), 65)
 		change := &a.changes[a.previewIndex]
-		if change.candidate != "" {
+		if change.Candidate != "" {
 			selected := 0
 			for _, item := range a.changes {
-				if !item.excluded {
+				if !item.Excluded {
 					selected++
 				}
 			}
-			thumb := change.thumbnail
+			thumb := previewBitmap(change.Thumbnail)
 			area := ui.Rect{X: box.X + 22, Y: box.Y + 108, Width: 142, Height: 128}
 			canvas.Rounded(area, radiusSM, palette.hover)
 			canvas.DrawBitmap(thumb, fitRectContain(area.Inset(gfx.All(4)), thumb.Width, thumb.Height))
 			for n, item := range []struct{ label, value string }{
-				{state.local("原路径", "Original path"), change.from},
-				{state.local("匹配图片", "Match"), change.candidate},
-				{state.local("复制到", "Copy to"), change.target},
+				{state.local("原路径", "Original path"), change.From},
+				{state.local("匹配图片", "Match"), change.Candidate},
+				{state.local("复制到", "Copy to"), change.Target},
 			} {
 				r := ui.Rect{X: box.X + 180, Y: area.Y + float32(n)*44, Width: box.Width - 202, Height: 34}
 				value := item.label + "   " + item.value
-				size := state.uiSize(13)
+				size := state.preferences.UISize(13)
 				if canvas.TextWidth(value, size) > r.Width {
 					runes := []rune(item.value)
 					cut := max(0, len(runes)-24)
@@ -83,20 +85,20 @@ func paintDocumentAssets(state *model, canvas *gfx.Canvas, palette colors, box u
 			button(2, "‹", 22, 300, 48, a.previewIndex == 0, func() error { a.previewIndex--; return nil })
 			button(3, "›", 78, 300, 48, a.previewIndex+1 >= len(a.changes), func() error { a.previewIndex++; return nil })
 			toggle := state.local("跳过此项", "Skip this")
-			if change.excluded {
+			if change.Excluded {
 				toggle = state.local("重新选中", "Include")
 			}
-			button(14, toggle, 142, 300, 122, false, func() error { change.excluded = !change.excluded; return nil })
+			button(14, toggle, 142, 300, 122, false, func() error { change.Excluded = !change.Excluded; return nil })
 			button(5, state.local("取消", "Cancel"), box.Width-270, 300, 84, false, cancel)
 			paintStyledButton(canvas, assetControls.At(4), fmt.Sprintf(state.local("确认修复 · %d", "Repair · %d"), selected), "", gfx.Icon{}, ui.Rect{X: box.Right() - 176, Y: box.Y + 300, Width: 154, Height: 30}, btnPrimary, false, locked || selected == 0, palette, func() {
 				if err := a.apply(state); err != nil {
-					a.status = assetErrorText(state, err)
+					a.status = markdownmedia.AssetErrorText(state.effectiveLocale(), err)
 				}
 			})
 			return
 		}
-		label(change.from, 108)
-		label("→ "+change.target, 145)
+		label(change.From, 108)
+		label("→ "+change.Target, 145)
 		button(2, "‹", 22, 192, 48, a.previewIndex == 0, func() error { a.previewIndex--; return nil })
 		button(3, "›", 82, 192, 48, a.previewIndex+1 >= len(a.changes), func() error { a.previewIndex++; return nil })
 		button(4, state.local("确认", "Confirm"), 150, 192, 96, locked, func() error { return a.apply(state) })
@@ -152,7 +154,7 @@ func paintDocumentAssets(state *model, canvas *gfx.Canvas, palette colors, box u
 		}
 		return nil
 	})
-	button(9, state.local("重选图片", "Choose image"), 22, 222, 128, empty || isRemoteImage(a.refs[a.index].Destination) || locked, func() error {
+	button(9, state.local("重选图片", "Choose image"), 22, 222, 128, empty || markdownmedia.IsRemoteImage(a.refs[a.index].Destination) || locked, func() error {
 		files, err := vivaapp.OpenFiles(vivaapp.OpenFileOptions{Title: state.local("重选图片", "Choose image")})
 		if err != nil || len(files) != 1 {
 			return err
@@ -167,10 +169,10 @@ func paintDocumentAssets(state *model, canvas *gfx.Canvas, palette colors, box u
 		access := a.currentAccess(state)
 		picks := map[string]string{}
 		for _, r := range a.refs {
-			if isRemoteImage(r.Destination) {
+			if markdownmedia.IsRemoteImage(r.Destination) {
 				continue
 			}
-			if _, _, _, err := access.read(r.Destination); err == nil {
+			if _, _, _, err := access.Read(r.Destination); err == nil {
 				continue
 			}
 			decoded, err := url.PathUnescape(r.Destination)
@@ -182,7 +184,7 @@ func paintDocumentAssets(state *model, canvas *gfx.Canvas, palette colors, box u
 				continue
 			}
 			picked := filepath.Join(directory, name)
-			if _, _, _, err := readMarkdownImageAsset(picked); err == nil {
+			if _, _, _, err := markdownmedia.ReadImageAsset(picked); err == nil {
 				picks[r.Destination] = picked
 			}
 		}
@@ -203,7 +205,7 @@ func paintDocumentAssets(state *model, canvas *gfx.Canvas, palette colors, box u
 		for i := start; i < min(len(a.refs), start+rows); i++ {
 			row := a.refs[i]
 			caption := fmt.Sprintf("%d   %s   %s", i+1, row.Alt, row.Destination)
-			button(20+i-start, ellipsize(canvas, caption, box.Width-74, state.uiSize(12)), 22, 314+float32(i-start)*32, box.Width-44, false, func() error { a.index = i; a.inspect(state); return nil })
+			button(20+i-start, ellipsize(canvas, caption, box.Width-74, state.preferences.UISize(12)), 22, 314+float32(i-start)*32, box.Width-44, false, func() error { a.index = i; a.inspect(state); return nil })
 		}
 	}
 

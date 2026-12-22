@@ -28,6 +28,7 @@ import (
 	"markstack/internal/mcpserver"
 	"markstack/internal/session"
 	"markstack/internal/syncbackup"
+	"markstack/internal/workspace"
 )
 
 func openV05HeadlessSession(t *testing.T, width, height int) (*model, *headless.Session, *app.Driver, string) {
@@ -99,7 +100,7 @@ func snapshotContainsText(hs *headless.Session, needle string) bool {
 func TestV05HeadlessOptimizationsAndSystems(t *testing.T) {
 	t.Run("5MiB_Keystroke_Latency_ZeroFullCopy_And_Lossless_BOM_CRLF", func(t *testing.T) {
 		state, hs, driver, _ := openV05HeadlessSession(t, 1280, 820)
-		wsRoot := evalPathClean(t.TempDir())
+		wsRoot := workspace.CleanResolvedPath(t.TempDir())
 
 		// Build a ~5.2 MiB Markdown file with UTF-8 BOM and Windows CRLF line endings.
 		var sb strings.Builder
@@ -233,7 +234,7 @@ func TestV05HeadlessOptimizationsAndSystems(t *testing.T) {
 		defer s3Srv.Close()
 
 		state, hs, driver, privDir := openV05HeadlessSession(t, 1280, 820)
-		wsRoot := evalPathClean(t.TempDir())
+		wsRoot := workspace.CleanResolvedPath(t.TempDir())
 		notesDir := filepath.Join(wsRoot, "notes")
 		assetsDir := filepath.Join(wsRoot, "assets")
 		if err := os.MkdirAll(notesDir, 0o755); err != nil {
@@ -364,7 +365,7 @@ func TestV05HeadlessOptimizationsAndSystems(t *testing.T) {
 
 		// Round 3: Launch a SECOND headless MarkStack session (Device B) syncing against the same S3 server!
 		stateB, _, driverB, _ := openV05HeadlessSession(t, 1024, 700)
-		wsB := evalPathClean(t.TempDir())
+		wsB := workspace.CleanResolvedPath(t.TempDir())
 		m5OpenWorkspace(t, driverB, wsB)
 		cfgB := baseCfg
 		cfgB.DeviceID = "dev-workstation"
@@ -457,7 +458,7 @@ func TestV05HeadlessOptimizationsAndSystems(t *testing.T) {
 
 	t.Run("Live_Workspace_Filesystem_Watcher_And_FullWorkspace_MCP_Gate", func(t *testing.T) {
 		state, hs, driver, privDir := openV05HeadlessSession(t, 1280, 820)
-		wsRoot := evalPathClean(t.TempDir())
+		wsRoot := workspace.CleanResolvedPath(t.TempDir())
 		targetPath := filepath.Join(wsRoot, "architecture.md")
 		inactivePath := filepath.Join(wsRoot, "inactive-spec.md")
 		if err := os.WriteFile(targetPath, []byte("# Architecture\n\nCore specification.\n"), 0o644); err != nil {
@@ -469,8 +470,8 @@ func TestV05HeadlessOptimizationsAndSystems(t *testing.T) {
 
 		m5OpenWorkspace(t, driver, wsRoot)
 		m5OpenFile(t, driver, targetPath)
-		state.sidebar = true
-		state.outline = true
+		state.panes.Sidebar = true
+		state.panes.Outline = true
 		state.aiCtrl().selectRightPane("backlinks")
 		assertV05LayoutClean(t, hs, driver, state, "watcher-initial")
 
@@ -703,7 +704,7 @@ func TestV05HeadlessUIAndVisualAudit(t *testing.T) {
 	state.aux.dailyNoteClock = time.Date(2026, 12, 5, 9, 30, 0, 0, time.Local)
 	state.preferences.Language = "zh-CN"
 
-	wsRoot := evalPathClean(t.TempDir())
+	wsRoot := workspace.CleanResolvedPath(t.TempDir())
 	for rel, content := range map[string]string{
 		".markstack/templates/daily.md": "---\ntitle: \"{{title}}\"\ntags: [daily, journal]\n---\n\n# {{date}} ({{weekday}})\n\n- [ ] 晨间复盘\n",
 		".markstack/templates/adr.md":   "---\ntitle: \"ADR: {{title}}\"\ntags: [architecture, adr]\n---\n\n# 架构决策记录 ({{date}})\n\n## 背景与决策\n\n采用本地优先 + 分块加密同步架构。\n",
@@ -761,8 +762,8 @@ func TestV05HeadlessUIAndVisualAudit(t *testing.T) {
 	// 1. Single-File Zen Launch (no workspace bound yet -> sidebar=false, outline=false, HideFormatBar=true)
 	showcasePath := filepath.Join(wsRoot, "notes", "editorial-showcase.md")
 	m5OpenFile(t, driver, showcasePath)
-	state.sidebar = false
-	state.outline = false
+	state.panes.Sidebar = false
+	state.panes.Outline = false
 	state.preferences.HideFormatBar = true
 	state.cmdReg().setViewMode(renderedMode)
 	capture("01-zen-editorial-math-mermaid-light", 1280, 820, false)
@@ -778,7 +779,7 @@ func TestV05HeadlessUIAndVisualAudit(t *testing.T) {
 	// 2. Warm Paper ("soft"), Parchment & Academic Themes in Rendered & Read Modes
 	m5OpenWorkspace(t, driver, wsRoot)
 	m5OpenFile(t, driver, showcasePath)
-	state.sidebar = true
+	state.panes.Sidebar = true
 	state.preferences.ReadingTheme = "soft"
 	state.cmdReg().setViewMode(renderedMode)
 	capture("03-soft-paper-serif-workspace-light", 1280, 820, false)
@@ -934,7 +935,7 @@ func TestV05HeadlessUIAndVisualAudit(t *testing.T) {
 		Model:    "gpt-5.4",
 	}
 
-	state.outline = true
+	state.panes.Outline = true
 	state.aiCtrl().selectRightPane("ai")
 	assertV05LayoutClean(t, hs, driver, state, "ai-chat-open")
 	clickID(t, driver, aiChatInputID)

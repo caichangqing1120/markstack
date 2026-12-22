@@ -86,7 +86,7 @@ func TestV20TopTierFiveBattlesHeadlessSuite(t *testing.T) {
 	state.preferences.Labs.CSVGrid = true
 	state.preferences.Labs.FocusTimer = true
 	state.preferences.Labs.MCPServer = true
-	wsRoot := evalPathClean(t.TempDir())
+	wsRoot := workspace.CleanResolvedPath(t.TempDir())
 
 	capture := func(name string, width, height int, dark bool) {
 		t.Helper()
@@ -270,8 +270,8 @@ func TestV20TopTierFiveBattlesHeadlessSuite(t *testing.T) {
 	state.cmdReg().setViewMode(editMode)
 	openDocumentFind(state)
 	state.find.regex = true
-	setEditorAllText(state.find.editor, `v([0-9]+)`)
-	setEditorAllText(state.find.replaceEditor, `milestone-$1`)
+	setEditorAllText(state.find.input.Editor, `v([0-9]+)`)
+	setEditorAllText(state.find.replaceInput.Editor, `milestone-$1`)
 	syncDocumentFind(state)
 	replaceDocumentMatches(state, true)
 	if got := state.session.Current().Text(); !strings.Contains(got, "milestone-10") || !strings.Contains(got, "milestone-20") {
@@ -308,7 +308,7 @@ func TestV20TopTierFiveBattlesHeadlessSuite(t *testing.T) {
 	if !foundPinyinArch {
 		t.Fatalf("[[jgsj did not match 架构设计方案.md across 600+ vault notes: %+v", state.wikiLink.matches)
 	}
-	state.closeWikiLink()
+	state.wikiLink.close()
 	state.saveActive(false)
 
 	// 2B. Real HTTP Neural Embedding `/api/embed` + BM25F RRF Hybrid Retrieval
@@ -758,7 +758,7 @@ func TestLinuxCrossPlatformTopbarAndWordGhostAccept(t *testing.T) {
 	}
 	state := newModel()
 	t.Cleanup(state.shutdownBackground)
-	state.chrome.sidebarWidth = 240
+	state.panes.SidebarWidth = 240
 	state.chrome.nativeMenuActive = false
 	state.session.Current().Replace("# Head\n\nBody\n")
 	var canvas gfx.Canvas

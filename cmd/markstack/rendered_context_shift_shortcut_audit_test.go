@@ -25,7 +25,7 @@ func TestRenderedTableContextShiftArrowBindingDoesNotBecomeMenuNavigation(t *tes
 	if err := driver.Key(gfx.KeyRight, 0); err != nil {
 		t.Fatal(err)
 	}
-	if label := tableActionShortcut(state, markdownedit.RowBelow); label == "" {
+	if label := tableActionShortcut(&state.preferences.Shortcuts, markdownedit.RowBelow); label == "" {
 		t.Fatal("table submenu did not advertise the custom Shift+Down binding")
 	}
 	if err := driver.Key(gfx.KeyDown, gfx.ModifierShift); err != nil {

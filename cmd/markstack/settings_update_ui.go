@@ -8,6 +8,7 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/buildinfo"
@@ -39,17 +40,8 @@ func shortVivaVersion(version string) string {
 	return version
 }
 
-func (state *model) activeOfferHighlights(maxItems int) []string {
-	if state.updates.offer == nil || state.updates.offer.Notes == "" {
-		return nil
-	}
-	preferEn := !state.chineseUI()
-	return updater.ExtractReleaseHighlights(state.updates.offer.Notes, preferEn, maxItems)
-}
-
-func (state *model) onUpdatePromptScroll(event gfx.ScrollEvent) gfx.EventResult {
-	panel := &state.updates
-	if !panel.prompt || state.session.Pending() != nil || panel.installing {
+func (panel *updatePanel) onScroll(blocked bool, event gfx.ScrollEvent) gfx.EventResult {
+	if !panel.Prompt || blocked || panel.installing {
 		return gfx.EventResult{}
 	}
 	if contains(panel.notesRect, ui.Point{X: event.X, Y: event.Y}) && panel.notesExtent > 0 {
@@ -63,7 +55,7 @@ func (state *model) onUpdatePromptScroll(event gfx.ScrollEvent) gfx.EventResult 
 
 func (state *model) paintUpdatePrompt(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
 	panel := &state.updates
-	if !panel.prompt || state.session.Pending() != nil || panel.installing || panel.offer == nil {
+	if !panel.Prompt || state.session.Pending() != nil || panel.installing || panel.Offer == nil {
 		panel.notesRect = ui.Rect{}
 		return
 	}
@@ -78,7 +70,7 @@ func (state *model) paintUpdatePrompt(canvas *gfx.Canvas, palette colors, viewpo
 		canvas.PopLayer()
 	}()
 
-	highlights := state.activeOfferHighlights(12)
+	highlights := state.updates.Highlights(state.effectiveLocale(), 12)
 	width := min(float32(488), viewport.Width-40)
 	height := float32(196)
 	if len(highlights) > 0 {
@@ -93,35 +85,35 @@ func (state *model) paintUpdatePrompt(canvas *gfx.Canvas, palette colors, viewpo
 
 	canvas.Label(local("更新已准备好", "Update ready to install"), ui.Rect{
 		X: box.X + 24, Y: box.Y + 20, Width: width - 48, Height: 26,
-	}, gfx.TextStyle{Size: state.uiSize(16), Weight: gfx.WeightSemibold, Color: palette.ink})
+	}, gfx.TextStyle{Size: state.preferences.UISize(16), Weight: gfx.WeightSemibold, Color: palette.ink})
 
-	promptSrc := updatecoord.EffectiveUpdateSource(state.preferences.UpdateSource, !state.chineseUI())
+	promptSrc := updatecoord.EffectiveUpdateSource(state.preferences.UpdateSource, !state.effectiveLocale().Chinese())
 	promptFallback := false
-	if panel.prepared != nil && panel.prepared.SourceUsed != "" {
-		promptSrc = panel.prepared.SourceUsed
-		promptFallback = panel.prepared.FallbackUsed
-	} else if panel.offer.SourceUsed != "" {
-		promptSrc = panel.offer.SourceUsed
-		promptFallback = panel.offer.FallbackUsed
+	if panel.Prepared != nil && panel.Prepared.SourceUsed != "" {
+		promptSrc = panel.Prepared.SourceUsed
+		promptFallback = panel.Prepared.FallbackUsed
+	} else if panel.Offer.SourceUsed != "" {
+		promptSrc = panel.Offer.SourceUsed
+		promptFallback = panel.Offer.FallbackUsed
 	}
 	_, shortPromptSrc := updatecoord.UpdateSourceLabels(promptSrc, local)
 	if promptFallback {
 		shortPromptSrc += local("（自动回退）", " (fallback)")
 	}
-	verLine := local("版本 ", "Version ") + panel.offer.Version + " · " + updatecoord.SelectedUpdateChannel(state.preferences.UpdateChannel, buildinfo.Channel) + " · " + shortPromptSrc
-	verW := canvas.TextWidthWeight(verLine, state.uiSize(12), gfx.WeightMedium)
+	verLine := local("版本 ", "Version ") + panel.Offer.Version + " · " + updatecoord.SelectedUpdateChannel(state.preferences.UpdateChannel, buildinfo.Channel) + " · " + shortPromptSrc
+	verW := canvas.TextWidthWeight(verLine, state.preferences.UISize(12), gfx.WeightMedium)
 	canvas.Label(verLine, ui.Rect{
 		X: box.X + 24, Y: box.Y + 50, Width: min(width-48, verW+8), Height: 22,
-	}, gfx.TextStyle{Size: state.uiSize(12), Weight: gfx.WeightMedium, Color: palette.inkSecondary})
+	}, gfx.TextStyle{Size: state.preferences.UISize(12), Weight: gfx.WeightMedium, Color: palette.inkSecondary})
 
-	if panel.offer.PatchSize > 0 {
-		deltaText := local("增量补丁 ", "Delta ") + updateSize(panel.offer.PatchSize)
-		deltaW := canvas.TextWidthWeight(deltaText, state.uiSize(10.5), gfx.WeightMedium) + 14
+	if panel.Offer.PatchSize > 0 {
+		deltaText := local("增量补丁 ", "Delta ") + updateSize(panel.Offer.PatchSize)
+		deltaW := canvas.TextWidthWeight(deltaText, state.preferences.UISize(10.5), gfx.WeightMedium) + 14
 		pillX := box.X + 24 + verW + 10
 		if pillX+deltaW <= box.Right()-24 {
 			pill := ui.Rect{X: pillX, Y: box.Y + 52, Width: deltaW, Height: 18}
 			canvas.Rounded(pill, radiusSM, palette.selected)
-			canvas.LabelCenter(deltaText, pill, gfx.TextStyle{Size: state.uiSize(10.5), Weight: gfx.WeightMedium, Color: palette.accent})
+			canvas.LabelCenter(deltaText, pill, gfx.TextStyle{Size: state.preferences.UISize(10.5), Weight: gfx.WeightMedium, Color: palette.accent})
 		}
 	}
 
@@ -131,19 +123,19 @@ func (state *model) paintUpdatePrompt(canvas *gfx.Canvas, palette colors, viewpo
 		notesHeaderY := box.Y + 78
 		canvas.Label(local("本次更新内容", "What's new"), ui.Rect{
 			X: box.X + 24, Y: notesHeaderY, Width: width - 150, Height: 18,
-		}, gfx.TextStyle{Size: state.uiSize(11.5), Weight: gfx.WeightSemibold, Color: palette.inkSecondary})
+		}, gfx.TextStyle{Size: state.preferences.UISize(11.5), Weight: gfx.WeightSemibold, Color: palette.inkSecondary})
 
-		if panel.offer.NotesURL != "" {
+		if panel.Offer.NotesURL != "" {
 			linkLabel := local("完整说明 ↗", "Full notes ↗")
-			linkW := canvas.TextWidthWeight(linkLabel, state.uiSize(11), gfx.WeightMedium) + 12
+			linkW := canvas.TextWidthWeight(linkLabel, state.preferences.UISize(11), gfx.WeightMedium) + 12
 			linkRect := ui.Rect{X: box.Right() - 24 - linkW, Y: notesHeaderY - 2, Width: linkW, Height: 22}
 			if canvas.Hovered() == updateNotesLinkID {
 				canvas.Rounded(linkRect, radiusSM, palette.hover)
 			}
-			canvas.LabelCenter(linkLabel, linkRect, gfx.TextStyle{Size: state.uiSize(11), Weight: gfx.WeightMedium, Color: palette.accent})
+			canvas.LabelCenter(linkLabel, linkRect, gfx.TextStyle{Size: state.preferences.UISize(11), Weight: gfx.WeightMedium, Color: palette.accent})
 			canvas.HitWithOptions(updateNotesLinkID, linkRect, linkLabel, gfx.HitOptions{Role: gfx.RoleButton})
 			if canvas.Clicked(updateNotesLinkID) {
-				_ = vivaapp.OpenURL(panel.offer.NotesURL)
+				_ = vivaapp.OpenURL(panel.Offer.NotesURL)
 			}
 		}
 
@@ -154,8 +146,8 @@ func (state *model) paintUpdatePrompt(canvas *gfx.Canvas, palette colors, viewpo
 		canvas.RoundedBorder(notesBox, radiusMD, 1, palette.border, palette.bar)
 
 		innerW := max(80, notesBox.Width-24)
-		fontSize := state.uiSize(11.5)
-		lineH := state.uiSize(17.5)
+		fontSize := state.preferences.UISize(11.5)
+		lineH := state.preferences.UISize(17.5)
 
 		type wrappedBullet struct {
 			item string
@@ -198,7 +190,7 @@ func (state *model) paintUpdatePrompt(canvas *gfx.Canvas, palette colors, viewpo
 
 	message := local("保存未完成的文档后安装并重启。", "Save your open documents before installing and restarting.")
 	canvas.Label(message, ui.Rect{X: box.X + 24, Y: msgY, Width: width - 48, Height: 20}, gfx.TextStyle{
-		Size: state.uiSize(12), Color: palette.muted,
+		Size: state.preferences.UISize(12), Color: palette.muted,
 	})
 	paintStyledButton(canvas, updateLaterID, local("稍后", "Later"), "", gfx.Icon{}, ui.Rect{
 		X: box.X + width - 256, Y: btnY, Width: 96, Height: 32,
@@ -209,7 +201,7 @@ func (state *model) paintUpdatePrompt(canvas *gfx.Canvas, palette colors, viewpo
 }
 
 func (view settingsView) aboutUpdateNotesPreviewH() float32 {
-	items := view.state.activeOfferHighlights(5)
+	items := view.state.updates.Highlights(view.state.effectiveLocale(), 5)
 	if len(items) == 0 {
 		return 0
 	}
@@ -245,9 +237,9 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 	titleTop := colophon.Y + (upperH-view.palette.scaled(42))/2
 	verText := "v" + strings.TrimPrefix(buildinfo.Version, "v") + " · " + buildinfo.Channel
 	titleStr := "墨栈 MarkStack"
-	titleW := min(textW, view.canvas.TextWidthWeight(titleStr, state.uiSize(16.5), gfx.WeightSemibold)+2)
+	titleW := min(textW, view.canvas.TextWidthWeight(titleStr, state.preferences.UISize(16.5), gfx.WeightSemibold)+2)
 	view.label(titleStr, ui.Rect{X: textX, Y: titleTop, Width: titleW, Height: view.palette.scaled(22)}, 16.5, gfx.WeightSemibold, view.palette.ink)
-	verSize := state.uiSize(11)
+	verSize := state.preferences.UISize(11)
 	verStyle := gfx.TextStyle{Size: verSize, Weight: gfx.WeightSemibold, Color: view.palette.inkSecondary, Mono: true}
 	verX := textX + titleW + 10
 	if availVer := textX + textW - verX; availVer > 40 {
@@ -287,7 +279,7 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 		cellW := max(30, colW-padLeft-10)
 		cellTop := stripY + (stripH-view.palette.scaled(34))/2
 		view.label(col.label, ui.Rect{X: cx + padLeft, Y: cellTop, Width: cellW, Height: view.palette.scaled(14)}, 10.5, gfx.WeightMedium, view.palette.muted)
-		valStyle := gfx.TextStyle{Size: state.uiSize(12), Weight: gfx.WeightSemibold, Color: view.palette.ink, Mono: true}
+		valStyle := gfx.TextStyle{Size: state.preferences.UISize(12), Weight: gfx.WeightSemibold, Color: view.palette.ink, Mono: true}
 		view.canvas.Label(ellipsizeStyle(view.canvas, col.val, cellW, valStyle), ui.Rect{X: cx + padLeft, Y: cellTop + view.palette.scaled(16), Width: cellW, Height: view.palette.scaled(18)}, valStyle)
 		cx += colW
 	}
@@ -311,11 +303,11 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 	view.segments(view.rowAt(card, y, rowH, true, local("更新通道", "Update channel"), "", settingsShortControl), updatecoord.SelectedUpdateChannel(state.preferences.UpdateChannel, buildinfo.Channel), []settingOption{
 		{updateStableID, "stable", local("正式版", "Stable"), local("使用正式版更新", "Use stable updates")},
 		{updateBetaID, "beta", "Beta", local("使用 Beta 更新", "Use beta updates")},
-	}, !panel.busy() && panel.refreshCancel == nil, func(value string) {
+	}, !panel.busy() && panel.RefreshCancel == nil, func(value string) {
 		view.change(func(next *session.Preferences) { next.UpdateChannel = value })
 	})
 	y += rowH
-	view.segments(view.rowAt(card, y, rowH, true, local("下载源", "Download source"), "", 216), updatecoord.EffectiveUpdateSource(state.preferences.UpdateSource, !state.chineseUI()), []settingOption{
+	view.segments(view.rowAt(card, y, rowH, true, local("下载源", "Download source"), "", 216), updatecoord.EffectiveUpdateSource(state.preferences.UpdateSource, !state.effectiveLocale().Chinese()), []settingOption{
 		{updateSourceCNBID, updater.SourceCNB, local("CNB 国内源", "CNB Mirror"), local("优先走 CNB 国内镜像，失败自动回退 GitHub", "Prefer CNB mirror; auto-fallback to GitHub")},
 		{updateSourceGitHubID, updater.SourceGitHub, local("GitHub 官方", "GitHub"), local("优先走 GitHub 官方源，失败自动回退 CNB", "Prefer GitHub; auto-fallback to CNB")},
 	}, !panel.busy(), func(value string) {
@@ -324,14 +316,14 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 	y += rowH
 
 	statusRow := view.cardRowAt(card, y, statusH, true)
-	hasError := panel.err != nil && !errors.Is(panel.err, updater.ErrNotConfigured)
-	hasAction := panel.cancel != nil || panel.prepared != nil || panel.offer != nil
+	hasError := panel.Err != nil && !errors.Is(panel.Err, updater.ErrNotConfigured)
+	hasAction := panel.Cancel != nil || panel.Prepared != nil || panel.Offer != nil
 	actionBtnW := float32(110)
 	if hasAction {
 		actionBtnW = 114
 	}
 	secondaryW := float32(0)
-	if hasAction && panel.cancel == nil {
+	if hasAction && panel.Cancel == nil {
 		secondaryW = 74
 	}
 	rightReserve := actionBtnW + 12
@@ -344,9 +336,9 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 		view.canvas.RoundedBorder(bannerRect, radiusMD, 1, view.palette.elevated.Mix(view.palette.danger, 0.35), view.palette.elevated.Mix(view.palette.danger, 0.09))
 		retryW := float32(96)
 		retryRect := ui.Rect{X: bannerRect.X + bannerRect.Width - retryW - 10, Y: bannerRect.Y + (bannerRect.Height-view.btnH())/2, Width: retryW, Height: view.btnH()}
-		if panel.prepared != nil {
+		if panel.Prepared != nil {
 			view.buttonVariant(installUpdateID, local("重试安装", "Retry install"), icons.RefreshCw, retryRect, btnPrimary, !panel.busy() && panel.quit != nil, state.requestUpdateInstall)
-		} else if panel.offer != nil {
+		} else if panel.Offer != nil {
 			view.buttonVariant(downloadUpdateID, local("重试", "Retry"), icons.RefreshCw, retryRect, btnSecondary, !panel.busy() && panel.service != nil, func() {
 				state.updates.startDownload(&state.preferences, &state.chrome.locale, state.runtime.delivery.Post, state.invalidator.Invalidate)
 			})
@@ -354,7 +346,7 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 			view.buttonVariant(checkUpdatesID, local("重试", "Retry"), icons.RefreshCw, retryRect, btnSecondary, !panel.busy() && panel.service != nil, state.startUpdateCheck)
 		}
 		view.canvas.DrawIcon(icons.TriangleAlert, ui.Rect{X: bannerRect.X + 12, Y: bannerRect.Y + (bannerRect.Height-16)/2, Width: 16, Height: 16}, view.palette.danger)
-		errTitle, errDetail := state.updateErrorSummary()
+		errTitle, errDetail := state.updates.ErrorSummary(state.effectiveLocale())
 		msgX := bannerRect.X + 36
 		msgW := max(0, retryRect.X-msgX-10)
 		if errDetail != "" {
@@ -368,38 +360,38 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 		leftW := max(0, statusRow.Width-rightReserve)
 		btnY := statusRow.Y + (statusRow.Height-view.btnH())/2
 		switch {
-		case panel.phase == updateDownloading:
+		case panel.Phase == updateDownloading:
 			top := statusRow.Y + (statusRow.Height-view.palette.scaled(36))/2
-			view.label(state.updateStatusText(), ui.Rect{X: statusRow.X, Y: top, Width: leftW, Height: view.palette.scaled(18)}, 12, gfx.WeightMedium, view.palette.ink)
+			view.label(state.updates.statusText(state.effectiveLocale(), &state.preferences), ui.Rect{X: statusRow.X, Y: top, Width: leftW, Height: view.palette.scaled(18)}, 12, gfx.WeightMedium, view.palette.ink)
 			track := ui.Rect{X: statusRow.X, Y: top + view.palette.scaled(24), Width: max(0, leftW-44), Height: 6}
 			view.canvas.Rounded(track, 3, view.palette.well)
-			if panel.progress.Total > 0 {
-				fraction := min(float32(1), max(float32(0), float32(panel.progress.Done)/float32(panel.progress.Total)))
+			if panel.Progress.Total > 0 {
+				fraction := min(float32(1), max(float32(0), float32(panel.Progress.Done)/float32(panel.Progress.Total)))
 				fill := track
 				fill.Width *= fraction
 				view.canvas.Rounded(fill, 3, view.palette.accentFill)
 				view.value(ui.Rect{X: statusRow.X + leftW - 40, Y: top + view.palette.scaled(17), Width: 40, Height: 18}, fmt.Sprintf("%.0f%%", fraction*100))
 			}
-		case panel.offer != nil:
-			offer := panel.offer
+		case panel.Offer != nil:
+			offer := panel.Offer
 			if offer.PatchSize > 0 {
 				top := statusRow.Y + (statusRow.Height-view.palette.scaled(40))/2
-				view.label(state.updateStatusText(), ui.Rect{X: statusRow.X, Y: top, Width: leftW, Height: view.palette.scaled(18)}, 12, gfx.WeightSemibold, view.palette.ink)
+				view.label(state.updates.statusText(state.effectiveLocale(), &state.preferences), ui.Rect{X: statusRow.X, Y: top, Width: leftW, Height: view.palette.scaled(18)}, 12, gfx.WeightSemibold, view.palette.ink)
 				badgeText := local("增量补丁 ", "Delta ") + updateSize(offer.PatchSize)
-				badgeW := min(leftW, view.canvas.TextWidthWeight(badgeText, state.uiSize(11), gfx.WeightMedium)+18)
+				badgeW := min(leftW, view.canvas.TextWidthWeight(badgeText, state.preferences.UISize(11), gfx.WeightMedium)+18)
 				rect := ui.Rect{X: statusRow.X, Y: top + view.palette.scaled(21), Width: badgeW, Height: view.palette.scaled(18)}
 				view.canvas.Rounded(rect, radiusSM, view.palette.selected)
 				view.label(badgeText, rect.Inset(gfx.Insets{Left: 7, Right: 7}), 11, gfx.WeightMedium, view.palette.accent)
 			} else {
-				view.label(state.updateStatusText(), ui.Rect{X: statusRow.X, Y: statusRow.Y, Width: leftW, Height: statusRow.Height}, 12, gfx.WeightSemibold, view.palette.ink)
+				view.label(state.updates.statusText(state.effectiveLocale(), &state.preferences), ui.Rect{X: statusRow.X, Y: statusRow.Y, Width: leftW, Height: statusRow.Height}, 12, gfx.WeightSemibold, view.palette.ink)
 			}
 		default:
 			msgX := statusRow.X
-			if panel.phase == updateCurrent {
+			if panel.Phase == updateCurrent {
 				view.canvas.DrawIcon(icons.CircleCheck, ui.Rect{X: statusRow.X, Y: statusRow.Y + (statusRow.Height-15)/2, Width: 15, Height: 15}, view.palette.success)
 				msgX += 21
 			}
-			view.label(state.updateStatusText(), ui.Rect{X: msgX, Y: statusRow.Y, Width: max(0, statusRow.X+leftW-msgX), Height: statusRow.Height}, 12, gfx.WeightMedium, view.palette.inkSecondary)
+			view.label(state.updates.statusText(state.effectiveLocale(), &state.preferences), ui.Rect{X: msgX, Y: statusRow.Y, Width: max(0, statusRow.X+leftW-msgX), Height: statusRow.Height}, 12, gfx.WeightMedium, view.palette.inkSecondary)
 		}
 
 		actionRect := ui.Rect{X: statusRow.X + statusRow.Width - actionBtnW, Y: btnY, Width: actionBtnW, Height: view.btnH()}
@@ -408,11 +400,11 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 			view.button(checkUpdatesID, local("重新检查", "Recheck"), recheckRect, false, !panel.busy() && panel.service != nil, state.startUpdateCheck)
 		}
 		switch {
-		case panel.cancel != nil:
-			view.button(cancelUpdateID, local("取消", "Cancel"), actionRect, false, true, panel.cancel)
-		case panel.prepared != nil:
+		case panel.Cancel != nil:
+			view.button(cancelUpdateID, local("取消", "Cancel"), actionRect, false, true, panel.Cancel)
+		case panel.Prepared != nil:
 			view.button(installUpdateID, local("安装并重启", "Install & restart"), actionRect, true, !panel.busy() && panel.quit != nil, state.requestUpdateInstall)
-		case panel.offer != nil:
+		case panel.Offer != nil:
 			view.button(downloadUpdateID, local("下载更新", "Download"), actionRect, true, !panel.busy(), func() {
 				state.updates.startDownload(&state.preferences, &state.chrome.locale, state.runtime.delivery.Post, state.invalidator.Invalidate)
 			})
@@ -422,7 +414,7 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 	}
 
 	if notesPreviewH > 0 {
-		items := state.activeOfferHighlights(5)
+		items := state.updates.Highlights(state.effectiveLocale(), 5)
 		notesArea := ui.Rect{
 			X:      card.X + settingsInset,
 			Y:      y + statusH + 2,
@@ -438,7 +430,7 @@ func (view settingsView) paintAbout(bounds ui.Rect) {
 		itemH := view.palette.scaled(19)
 		for _, item := range items {
 			line := "• " + item
-			view.label(ellipsize(view.canvas, line, notesArea.Width-24, state.uiSize(11.5)), ui.Rect{
+			view.label(ellipsize(view.canvas, line, notesArea.Width-24, state.preferences.UISize(11.5)), ui.Rect{
 				X: notesArea.X + 12, Y: ny, Width: notesArea.Width - 24, Height: itemH,
 			}, 11.5, gfx.WeightRegular, view.palette.ink)
 			ny += itemH

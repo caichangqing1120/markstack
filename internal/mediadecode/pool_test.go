@@ -8,7 +8,6 @@ import (
 	"image"
 	"image/png"
 	"sync"
-
 	"sync/atomic"
 	"testing"
 	"time"
@@ -37,6 +36,7 @@ func TestH80PriorityPromotionDedupAndBounds(t *testing.T) {
 		return append(b.Bytes(), []byte("\n"+k.CleanPath)...), nil
 	}})
 	defer p.Close()
+	defer close(gate)
 	var callbacks atomic.Int32
 	cb := func(Result) { callbacks.Add(1) }
 	p.Submit(JobKey{CleanPath: "a"}, PriorityViewport, 0, cb)
@@ -54,10 +54,13 @@ func TestH80PriorityPromotionDedupAndBounds(t *testing.T) {
 	if p.WaitIdle(time.Millisecond) {
 		t.Fatal("busy pool reported idle")
 	}
-	close(gate)
+	// Release just one worker. Two concurrent decoders can start out of
+	// order even when they acquired their jobs in the correct order.
+	gate <- struct{}{}
 	if got := <-started; got != "promote" {
 		t.Fatalf("promotion started %q", got)
 	}
+	gate <- struct{}{}
 	if !p.WaitIdle(time.Second) {
 		t.Fatal("not idle")
 	}
@@ -259,5 +262,75 @@ func TestH80ConcurrentSubmitAndClose(t *testing.T) {
 	p.Close()
 	if !p.WaitIdle(time.Second) {
 		t.Fatal("closed pool busy")
+	}
+}
+
+func TestViewportOvertakesPrefetchWaitingForReaderOrBudget(t *testing.T) {
+	for _, blocking := range []string{"reader", "budget"} {
+		t.Run(blocking, func(t *testing.T) {
+			var encoded bytes.Buffer
+			if err := png.Encode(&encoded, image.NewNRGBA(image.Rect(0, 0, 1, 1))); err != nil {
+				t.Fatal(err)
+			}
+			busy := make(chan struct{})
+			release := make(chan struct{})
+			order := make(chan string, 3)
+			block := func() {
+				close(busy)
+				<-release
+			}
+			opts := Options{Workers: 2, MaxQueue: 2,
+				ReadFile: func(key JobKey) ([]byte, error) {
+					order <- key.CleanPath
+					if blocking == "reader" && key.CleanPath == "busy" {
+						block()
+					}
+					return append(append([]byte(nil), encoded.Bytes()...), key.CleanPath...), nil
+				},
+				Decode: func(data []byte) (imagecodec.Pixels, error) {
+					if blocking == "budget" && bytes.HasSuffix(data, []byte("busy")) {
+						block()
+					}
+					return imagecodec.Pixels{}, nil
+				},
+			}
+			if blocking == "budget" {
+				opts.MaxInFlightBytes = 1 << 20
+			}
+			p := New(opts)
+			defer p.Close()
+			unblock := sync.OnceFunc(func() { close(release) })
+			defer unblock()
+			p.Submit(JobKey{CleanPath: "busy"}, PriorityViewport, 0, nil)
+			select {
+			case <-busy:
+			case <-time.After(time.Second):
+				t.Fatal("first reader did not start")
+			}
+			<-order
+			p.Submit(JobKey{CleanPath: "prefetch"}, PriorityPrefetch, 1, nil)
+			// Give the other worker a chance to run. Until it can actually read,
+			// its job must remain queued for eviction, promotion, or overtaking.
+			if p.WaitIdle(10 * time.Millisecond) {
+				t.Fatal("pool reported idle with one blocked reader")
+			}
+			if stats := p.Stats(); stats.Running != 1 || stats.Queued != 1 {
+				t.Errorf("prefetch claimed a worker before its read could start: %+v", stats)
+			}
+			p.Submit(JobKey{CleanPath: "visible"}, PriorityViewport, 2, nil)
+			unblock()
+			if !p.WaitIdle(time.Second) {
+				t.Fatal("pool did not drain")
+			}
+			if len(order) != 2 {
+				t.Fatalf("got %d additional reads", len(order))
+			}
+			if first, second := <-order, <-order; first != "visible" || second != "prefetch" {
+				t.Fatalf("read order %q then %q", first, second)
+			}
+			if stats := p.Stats(); stats.InFlightBytes != 0 || stats.Running != 0 {
+				t.Fatalf("worker leaked its reservation: %+v", stats)
+			}
+		})
 	}
 }

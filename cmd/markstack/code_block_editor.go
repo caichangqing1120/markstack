@@ -1,19 +1,23 @@
 package main
 
 import (
+	"strings"
+	"unicode/utf8"
+
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
+	"markstack/internal/i18n"
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
-	"strings"
-	"unicode/utf8"
 )
 
 type codeBlockEditor struct {
@@ -104,7 +108,7 @@ func (state *model) activateCodeBlock(index int) gfx.EventResult {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 	}
 	blocks := markdownedit.Parse([]byte(current.Text()))
-	sourceIndex := specialSourceBlockIndex(current.Text(), &state.parsed, index, blocks)
+	sourceIndex := markdownview.SpecialSourceIndex(current.Text(), &state.parsed, index, blocks)
 	if sourceIndex < 0 {
 		state.rich.virtualBlock.emptyTarget = nil
 		state.explainMarkdownRawBlock(state.parsed.Blocks[index].Start, state.parsed.Blocks[index].End)
@@ -125,56 +129,6 @@ func (state *model) refuseCodeBlockInput(beforeSelection *text.Range) {
 	state.message = state.local("此输入会改变卡片边界；原文未改，输入已保留在卡片中，按 Esc 放弃本次草稿", "This input would change the card boundary. The source is unchanged and the input stays in the card; press Esc to discard this draft")
 	state.focusRequest = codeInputID
 	state.invalidator.Invalidate()
-}
-
-func (state *model) onCodeBlockTextEvent(event vivaapp.TextEvent) (vivaapp.TextState, error) {
-	state.viewport.Stop()
-	if event.Kind == vivaapp.TextPaste {
-		event.Text = normalizeRenderedClipboard(event.Text)
-	}
-	input := state.codeBlock.input
-	if input == nil {
-		return vivaapp.TextState{}, nil
-	}
-	if event.Kind == vivaapp.TextCommandEvent && event.Command == vivaapp.TextSelectAll {
-		state.selectFencedCode()
-		return vivaapp.TextStateOf(input), nil
-	}
-	state.codeBlock.emptySelected = false
-	if event.Kind == vivaapp.TextCommandEvent && (event.Command == vivaapp.TextUndo || event.Command == vivaapp.TextRedo) {
-		if _, composing := input.Composition(); composing {
-			return vivaapp.TextStateOf(input), nil
-		}
-		state.historyReveal = true
-		return state.stepCodeBlockHistory(event.Command), nil
-	}
-	if event.Kind == vivaapp.TextCommandEvent && !state.codeBlock.codeBlockComposing() {
-		if next, handled := state.handleCodeBlockHorizontalTextCommand(event.Command); handled {
-			return next, nil
-		}
-		switch event.Command {
-		case vivaapp.TextInsertNewline:
-			state.insertCodeNewline()
-			return renderedInputState(state.codeBlock.input), nil
-		case vivaapp.TextDeleteBackward, vivaapp.TextDeleteForward,
-			vivaapp.TextDeleteWordBackward, vivaapp.TextDeleteWordForward,
-			vivaapp.TextDeleteToLineStart, vivaapp.TextDeleteToLineEnd:
-			if result := state.deleteCodeBlockOnDelete(); result.Handled {
-				next := renderedInputState(state.codeBlock.input)
-				next.Redraw = result.Repaint
-				return next, nil
-			}
-		}
-	}
-	if _, composing := input.Composition(); !composing && input.CommittedString() == state.codeBlock.block.Code.Visible {
-		before := directedCodeSelection(input)
-		if event.HasReplacement && event.Replacement != (vivaapp.TextRange{Start: input.Selection().Start, End: input.Selection().End}) {
-			before = text.Range{Start: event.Replacement.Start, End: event.Replacement.End}
-		}
-		state.codeBlock.pendingBefore = &before
-	}
-	event.Apply(input)
-	return vivaapp.TextStateOf(input), nil
 }
 
 func (state *model) selectFencedCode() gfx.EventResult {
@@ -206,10 +160,10 @@ func (state *model) selectFencedCode() gfx.EventResult {
 	blocks := markdownedit.Parse([]byte(current.Text()))
 	selection := renderedSelection{
 		active: true, documentID: current.ID, source: current.Text(),
-		first: 0, last: last, firstOffset: 0, lastOffset: len(renderedPlain(&state.parsed, last)),
-		anchorIndex: code.renderedIndex, anchorOffset: len(renderedPlain(&state.parsed, code.renderedIndex)), extentIndex: last,
+		first: 0, last: last, firstOffset: 0, lastOffset: len(markdownview.Plain(&state.parsed, last)),
+		anchorIndex: code.renderedIndex, anchorOffset: len(markdownview.Plain(&state.parsed, code.renderedIndex)), extentIndex: last,
 	}
-	selection.refresh(&state.parsed, blocks, renderedMapping(&state.parsed, blocks))
+	selection.refresh(&state.parsed, blocks, markdownview.Mapping(&state.parsed, blocks))
 	selection.editable = false
 	state.deactivateRenderedView(current)
 	state.codeBlock = codeBlockEditor{}
@@ -477,9 +431,9 @@ func (state *model) paintCodeControls(canvas *gfx.Canvas, theme ui.Theme, palett
 			}
 		}
 		control(copyID, copyWidth, caption, copyLabel, gfx.Icon{}, false, copied, !blockHovered && !copied)
-		editable := state.mode == renderedMode && !state.preview.displayMath[index] && specialSourceBlockIndex(source, &state.parsed, index, blocks) >= 0
+		editable := state.mode == renderedMode && !state.preview.displayMath[index] && markdownview.SpecialSourceIndex(source, &state.parsed, index, blocks) >= 0
 		if editable && active && layout.width >= 260 {
-			control(codeAIButtons.At(index), 28, "", state.keybindingHint(state.local("唤醒 AI 助手", "Open AI Assistant"), keybindings.AIQuickPrompt), icons.Sparkles, true, state.aiCtrl().visibleAIBar() != nil, false)
+			control(codeAIButtons.At(index), 28, "", state.preferences.Shortcuts.Hint(state.local("唤醒 AI 助手", "Open AI Assistant"), keybindings.AIQuickPrompt), icons.Sparkles, true, state.aiCtrl().visibleAIBar() != nil, false)
 		}
 		if active {
 			if layout.width >= 380 {
@@ -501,7 +455,7 @@ func (state *model) paintCodeControls(canvas *gfx.Canvas, theme ui.Theme, palett
 		}
 
 		tag := markdownedit.FenceLanguage(state.parsed.Blocks[index].Info)
-		language := state.codeLanguageName(tag)
+		language := workspace.CodeLanguageLabel(state.effectiveLocale(), tag)
 		if editable {
 			if active && tag == "" {
 				language = state.local("选择语言…", "Choose language…")
@@ -553,22 +507,14 @@ func (state *model) paintCodeControls(canvas *gfx.Canvas, theme ui.Theme, palett
 		}
 	}
 	state.paintTechnicalViewportControls(canvas, theme, palette, clip)
-	state.paintCodeLanguagePopover(canvas, theme, palette, anchor, clip)
+	state.codeBlock.paintLanguagePopover(state.effectiveLocale(), canvas, theme, palette, anchor, clip)
 }
 
-func (state *model) codeLanguageName(tag string) string {
-	if tag == "" || workspace.NormalizeCodeLanguage(tag) == "plaintext" {
-		return state.local("纯文本", "Plain text")
-	}
-	return workspace.CodeLanguageDisplayName(tag)
-}
-
-func (state *model) paintCodeLanguagePopover(canvas *gfx.Canvas, theme ui.Theme, palette colors, anchor, clip ui.Rect) {
-	code := &state.codeBlock
+func (code *codeBlockEditor) paintLanguagePopover(locale i18n.Locale, canvas *gfx.Canvas, theme ui.Theme, palette colors, anchor, clip ui.Rect) {
 	if code.languageInput == nil || clip.Height < codeLanguageSearchHeight || clip.Width < 16 {
 		return
 	}
-	options := state.codeBlock.fenceLanguageSuggestions()
+	options := code.fenceLanguageSuggestions()
 	const gap = 5
 	width := min(float32(248), clip.Width-2*gap)
 	below := max(clip.Y+gap, min(anchor.Y+anchor.Height+gap, clip.Y+clip.Height-gap))
@@ -594,7 +540,7 @@ func (state *model) paintCodeLanguagePopover(canvas *gfx.Canvas, theme ui.Theme,
 	paintPopoverSurface(canvas, palette, box)
 	field := ui.Rect{X: box.X + gap, Y: box.Y + gap, Width: box.Width - 2*gap, Height: codeLanguageSearchHeight - 2*gap}
 	theme.Metrics.FontSizeM = palette.textSize(12)
-	components.PaintInput(canvas, theme, field, components.InputSnapshot{ID: codeLanguageInputID, Label: state.local("代码语言", "Code language"), Value: code.languageInput.String(), Placeholder: state.local("搜索 48+ 种语言…", "Search 48+ languages…"), Focused: canvas.Focused() == codeLanguageInputID, PlatformEditing: true, NavigationKeys: true})
+	components.PaintInput(canvas, theme, field, components.InputSnapshot{ID: codeLanguageInputID, Label: i18n.Legacy(locale, "代码语言", "Code language"), Value: code.languageInput.String(), Placeholder: i18n.Legacy(locale, "搜索 48+ 种语言…", "Search 48+ languages…"), Focused: canvas.Focused() == codeLanguageInputID, PlatformEditing: true, NavigationKeys: true})
 	list := ui.Rect{X: field.X, Y: box.Y + codeLanguageSearchHeight, Width: field.Width, Height: max(0, box.Height-codeLanguageSearchHeight-gap)}
 	code.suggestionViewport = list
 	if list.Height == 0 || len(options) == 0 {
@@ -620,7 +566,7 @@ func (state *model) paintCodeLanguagePopover(canvas *gfx.Canvas, theme ui.Theme,
 		} else if canvas.Hovered() == id || canvas.Focused() == id {
 			canvas.Rounded(bounds, radiusSM, palette.hover)
 		}
-		name := state.codeLanguageName(option)
+		name := workspace.CodeLanguageLabel(locale, option)
 		ink := palette.ink
 		if selected {
 			ink = palette.accent

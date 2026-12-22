@@ -10,7 +10,9 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/aiclient"
+	"markstack/internal/aicontext"
 	"markstack/internal/mcpbridge"
 	"markstack/internal/workspace"
 )
@@ -39,7 +41,7 @@ type aiChatAttachment struct {
 type aiChatContextSeed struct {
 	prompt, root, activePath string
 	local                    []aiChatAttachment
-	vault                    []aiVaultCapsule
+	vault                    []aicontext.VaultCapsule
 	resources                []mcpResourceRef
 	recall                   bool
 }
@@ -77,7 +79,7 @@ func (ctrl aiController) chatContextSeed(prompt string) aiChatContextSeed {
 			}
 		}
 	}
-	for _, capsule := range vaultCapsulesForPrompt(seed.root, panel.vaultRefs, prompt, maxAIChatAttachments) {
+	for _, capsule := range aicontext.VaultCapsulesForPrompt(seed.root, panel.vaultRefs, prompt, maxAIChatAttachments) {
 		if capsule.DocumentID == 0 {
 			seed.vault = append(seed.vault, capsule)
 			continue
@@ -136,7 +138,7 @@ func (ctrl aiController) prepareAIChatContext(prompt string) {
 			if err == nil {
 				item.body = snapshot.Text
 				if capsule.Heading != "" {
-					item.body = extractMarkdownSectionByHeading(item.body, capsule.Heading)
+					item.body = aicontext.ExtractMarkdownSectionByHeading(item.body, capsule.Heading)
 					if item.body == "" {
 						item.errText = missingHeading
 					}

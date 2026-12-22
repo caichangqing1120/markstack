@@ -10,7 +10,9 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+
 	"markstack/internal/session"
+	"markstack/internal/workspace"
 )
 
 type desktopTestHost struct {
@@ -119,7 +121,7 @@ func withDesktopRuntime(t *testing.T, state *model, check func(*desktopTestHost)
 }
 
 func TestWindowIdentityTracksLiveDirtySaveAsRenameAndUntitled(t *testing.T) {
-	root := evalPathClean(t.TempDir())
+	root := workspace.CleanResolvedPath(t.TempDir())
 	path := filepath.Join(root, "first.md")
 	if err := os.WriteFile(path, []byte("# Saved"), 0o600); err != nil {
 		t.Fatal(err)
@@ -204,7 +206,7 @@ func TestNativeDesktopActionsUseSurvivingFocusedWindow(t *testing.T) {
 	state := newModel()
 	t.Cleanup(state.shutdownBackground)
 	state.preferences.OpenExternalInReadMode = true
-	path := filepath.Join(evalPathClean(t.TempDir()), "external.md")
+	path := filepath.Join(workspace.CleanResolvedPath(t.TempDir()), "external.md")
 	if err := os.WriteFile(path, []byte("# External"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -307,7 +309,7 @@ func TestNativeQuitProtectsOtherWindowsAndFocusesTheirDrafts(t *testing.T) {
 }
 
 func TestOSRecentRemoveOnlyUpdatesHistory(t *testing.T) {
-	path := filepath.Join(evalPathClean(t.TempDir()), "recent.md")
+	path := filepath.Join(workspace.CleanResolvedPath(t.TempDir()), "recent.md")
 	if err := os.WriteFile(path, []byte("keep file bytes"), 0o600); err != nil {
 		t.Fatal(err)
 	}

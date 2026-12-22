@@ -49,8 +49,8 @@ func TestFindShortcutRestoresHiddenSidebar(t *testing.T) {
 	if _, err := driver.ShortcutChord(primaryModifier()|gfx.ModifierAlt, 'f'); err != nil {
 		t.Fatal(err)
 	}
-	if !state.sidebar || driver.Snapshot().Focused != searchID {
-		t.Fatalf("find did not expose and focus search: sidebar=%v focus=%v", state.sidebar, driver.Snapshot().Focused)
+	if !state.panes.Sidebar || driver.Snapshot().Focused != searchID {
+		t.Fatalf("find did not expose and focus search: sidebar=%v focus=%v", state.panes.Sidebar, driver.Snapshot().Focused)
 	}
 }
 
@@ -76,13 +76,15 @@ func TestDocumentNavigationClearsStaleSaveStatus(t *testing.T) {
 }
 
 func TestDirtyDocumentDoesNotDisplaySavedStatus(t *testing.T) {
-	state, driver := testDriver(t)
-	state.message = "已保存 edited.md"
+	state, driver, _, status := saveFeedbackFixture(t, "zh-CN")
+	if !hasText(driver, status) {
+		t.Fatal("save status missing before the edit")
+	}
 	state.session.Current().Replace("new unsaved content")
 	if err := driver.Resize(1100, 740); err != nil {
 		t.Fatal(err)
 	}
-	if hasText(driver, "已保存 edited.md") {
+	if hasText(driver, status) {
 		t.Fatal("dirty document still claims its latest content was saved")
 	}
 }
@@ -163,7 +165,7 @@ func TestTemplateMenuCreatesFocusedUnsavedDraftsAtNarrowWidth(t *testing.T) {
 func TestAccessibilityActivationNavigatesAndCreatesDocuments(t *testing.T) {
 	state := newModel()
 	state.session.Current().Replace("# First\n\n## Second")
-	state.outline = true
+	state.panes.Outline = true
 	var canvas gfx.Canvas
 	size := ui.Size{Width: 1200, Height: 780}
 	driver, err := app.NewDriver(newConfig(state), &canvas)
@@ -224,7 +226,7 @@ func TestManyTabsKeepActiveDocumentReachable(t *testing.T) {
 			t.Fatalf("active tab is outside the window: %+v", hit.Bounds)
 		}
 	}
-	for state.tabStart > 0 {
+	for state.chrome.view.TabStart > 0 {
 		clickID(t, driver, tabPreviousID)
 	}
 	clickID(t, driver, tabRows.At(0))

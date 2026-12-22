@@ -81,7 +81,7 @@ func TestSyncScopesDistinguishKindsAndResumeOldBaseline(t *testing.T) {
 	cfg.SyncMediaAndRich = false
 	cfg.DeviceID, cfg.DeviceName = "local", "Local"
 	note, image, unknown := "workspace/note.mdx", "workspace/photo.png", "future/settings.json"
-	base := map[string]string{note: sha256Hex([]byte("base")), image: sha256Hex([]byte("old image"))}
+	base := map[string]string{note: ContentHash([]byte("base")), image: ContentHash([]byte("old image"))}
 	remote := map[string][]byte{note: []byte("base"), image: []byte("remote image"), unknown: []byte("keep")}
 	meta := RemoteTreeMeta{Tombstones: map[string]string{"workspace/deleted.png": "previous"}}
 	now := time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC)

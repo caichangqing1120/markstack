@@ -10,8 +10,10 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/editorcore"
 	"markstack/internal/icons"
+	"markstack/internal/markdownview"
 	"markstack/internal/workspace"
 )
 
@@ -21,6 +23,7 @@ var (
 )
 
 type sectionPreview struct {
+	visible                bool // The preview already provides the hover hint for this frame.
 	held, hovered, blocked gfx.ID
 	pressing               gfx.ID
 	pressDue               time.Duration
@@ -145,7 +148,7 @@ func paintRecentParagraphs(s *model, c *gfx.Canvas, p colors, bounds ui.Rect, v 
 		if label == "" {
 			label = s.local("空行", "Empty line")
 		}
-		line := s.stats.lineAt(at) + 1
+		line := s.stats.LineAt(at) + 1
 		caption := fmt.Sprintf("%d   %s", line, label)
 		id := outlineRecentRows.At(i)
 		if c.Hovered() == id || c.FocusVisible() == id {
@@ -205,10 +208,10 @@ func paintSectionPeek(s *model, c *gfx.Canvas, p colors, bounds ui.Rect) {
 		}
 	}
 	i, ok := target.In(outlineRows)
-	if !ok || i >= len(panel.entries) || hasBlockingOverlay(s) || !s.pendingCompositionFocus().IsZero() {
+	if !ok || i >= len(panel.Entries) || hasBlockingOverlay(s) || !s.pendingCompositionFocus().IsZero() {
 		return
 	}
-	row, visible := slices.BinarySearch(panel.rows, i)
+	row, visible := slices.BinarySearch(panel.Rows, i)
 	if !visible {
 		return
 	}
@@ -221,8 +224,8 @@ func paintSectionPeek(s *model, c *gfx.Canvas, p colors, bounds ui.Rect) {
 		return
 	}
 	if peek.summary == "" || peek.index != i {
-		span := panel.section(i)
-		body := panel.source[span.body:span.end]
+		span := panel.Section(i)
+		body := panel.Source[span.Body:span.End]
 		peek.index = i
 		peek.summary = sectionReadingSummary(s, body)
 		end := min(2048, len(body))
@@ -244,13 +247,14 @@ func paintSectionPeek(s *model, c *gfx.Canvas, p colors, bounds ui.Rect) {
 	rows := c.WrapRows(nil, peek.excerpt, bodySize, gfx.WeightRegular, w-28)
 	maxRows = min(maxRows, len(rows), max(0, int((bounds.Height-84)/lineHeight)))
 	height := float32(66) + float32(maxRows)*lineHeight
+	peek.visible = true
 	card := ui.Rect{X: bounds.X - w - 10, Y: max(bounds.Y+4, min(y-5, bounds.Bottom()-height-4)), Width: w, Height: height}
 	c.PushLayer(layerInlinePopover)
 	defer c.PopLayer()
 	paintPopoverSurface(c, p, card)
 	text := ui.Rect{X: card.X + 14, Y: card.Y + 9, Width: w - 28, Height: 21}
 	titleSize := p.textSize(14)
-	title := ellipsizeWeight(c, panel.entries[i].Title, text.Width, titleSize, gfx.WeightSemibold)
+	title := ellipsizeWeight(c, panel.Entries[i].Title, text.Width, titleSize, gfx.WeightSemibold)
 	c.Label(title, text, gfx.TextStyle{Size: titleSize, Weight: gfx.WeightSemibold, Color: p.ink})
 	text.Y += 21
 	detail := peek.summary
@@ -266,18 +270,18 @@ func paintSectionPeek(s *model, c *gfx.Canvas, p colors, bounds ui.Rect) {
 	}
 }
 
-func paintSectionDisclosure(s *model, c *gfx.Canvas, p colors, row ui.Rect, index int, entry outlineEntry, showReorder bool) float32 {
+func paintSectionDisclosure(s *model, c *gfx.Canvas, p colors, row ui.Rect, index int, entry markdownview.Entry, showReorder bool) float32 {
 	v := s.navHistory.views[s.session.Current()]
 	if v == nil {
 		return 0
 	}
-	_, folded := slices.BinarySearch(v.position.Folded, entry.start)
+	_, folded := slices.BinarySearch(v.position.Folded, entry.Start)
 	id := outlineBodyFolds.At(index)
 	if !folded && !showReorder && c.Hovered() != id && c.Focused() != outlineRows.At(index) && c.Focused() != id {
 		return 0
 	}
-	span := s.outlinePanel.section(index)
-	if span.end <= span.body || strings.TrimSpace(s.outlinePanel.source[span.body:span.end]) == "" {
+	span := s.outlinePanel.Section(index)
+	if span.End <= span.Body || strings.TrimSpace(s.outlinePanel.Source[span.Body:span.End]) == "" {
 		return 0
 	}
 	edge := row.Right() - 17
@@ -306,7 +310,7 @@ func paintFoldBadges(s *model, c *gfx.Canvas, p colors, bounds ui.Rect, x, width
 	}
 	panel := &s.outlinePanel
 	for _, span := range s.preview.folds {
-		heading := s.preview.embeds.PreviewOffset(span.heading)
+		heading := s.preview.embeds.PreviewOffset(span.Heading)
 		index := sort.Search(len(s.parsed.Blocks), func(i int) bool { return s.parsed.Blocks[i].Start >= heading })
 		if index >= len(s.preview.blocks) || s.preview.blocks[index].folded {
 			continue
@@ -316,7 +320,7 @@ func paintFoldBadges(s *model, c *gfx.Canvas, p colors, bounds ui.Rect, x, width
 		if y < bounds.Y || y+22 > bounds.Bottom() {
 			continue
 		}
-		i := sort.Search(len(panel.entries), func(i int) bool { return panel.entries[i].start >= span.heading })
+		i := sort.Search(len(panel.Entries), func(i int) bool { return panel.Entries[i].Start >= span.Heading })
 		badge := ui.Rect{X: min(bounds.Right()-28, x+width+2), Y: y, Width: 23, Height: 22}
 		id := previewFoldBadges.At(i)
 		iconButton(c, id, icons.Plus, "", s.local("展开章节正文", "Expand section body"), badge, true, false, p, func() { c.AfterPaint(func() { toggleSectionFold(s, i) }) })

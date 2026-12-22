@@ -1,9 +1,10 @@
 package main
 
 import (
+	"strings"
+
 	"markstack/internal/editing"
 	htmlcommand "markstack/internal/richedit/command"
-	"strings"
 
 	"markstack/cmd/markstack/vivaapp"
 
@@ -58,7 +59,7 @@ func (state *model) pasteHTMLClipboardImage() (vivaapp.TextState, error) {
 		state.message = state.local("无法安全插入图片；原文未改", "Could not insert the image safely; the source is unchanged")
 		return result()
 	}
-	if err := writeClipboardPNGAsset(current, image); err != nil {
+	if err := current.WriteClipboardImage(image, ".png"); err != nil {
 		state.message = err.Error()
 		return result()
 	}

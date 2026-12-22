@@ -6,11 +6,11 @@ import (
 	"slices"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/aiclient"
 	"markstack/internal/aicontext"
@@ -86,7 +86,7 @@ type aiChatPanel struct {
 	editor            *text.Editor
 	input             vivaapp.TextInput
 	resources         []mcpResourceRef
-	vaultRefs         []aiVaultCapsule
+	vaultRefs         []aicontext.VaultCapsule
 	scroll, maxScroll float32
 	autoFollow        bool
 	messagesRect      ui.Rect
@@ -100,23 +100,23 @@ type aiChatPanel struct {
 }
 
 func (ctrl aiController) aiChatVisible() bool {
-	return ctrl.state.outline && ctrl.state.aiChat.selected && !ctrl.state.settingsOpen && ctrl.state.palette.query == nil && ctrl.state.session.Pending() == nil
+	return ctrl.state.panes.Outline && ctrl.state.aiChat.selected && !ctrl.state.settingsOpen && ctrl.state.palette.query == nil && ctrl.state.session.Pending() == nil
 }
 
 func (ctrl aiController) toggleAIChatPanel() {
 	if !ctrl.state.pendingCompositionFocus().IsZero() || ctrl.state.aiChat.aiChatComposing() {
 		return
 	}
-	wasOpen := ctrl.state.outline && ctrl.state.aiChat.selected
+	wasOpen := ctrl.state.panes.Outline && ctrl.state.aiChat.selected
 	if ctrl.state.zen.active {
 		ctrl.state.toggleZen()
 	}
 	if wasOpen {
-		ctrl.state.outline = false
+		ctrl.state.panes.Outline = false
 		ctrl.restoreAIChatFocus()
 		ctrl.state.syncBacklinks()
 	} else {
-		ctrl.state.outline = true
+		ctrl.state.panes.Outline = true
 		ctrl.selectRightPane("ai")
 	}
 	ctrl.state.invalidator.Invalidate()
@@ -148,11 +148,11 @@ func (ctrl aiController) toggleOutlinePane() {
 	if ctrl.state.aiChat.aiChatComposing() {
 		return
 	}
-	if ctrl.state.outline && ctrl.state.aiChat.selected {
+	if ctrl.state.panes.Outline && ctrl.state.aiChat.selected {
 		ctrl.selectRightPane("outline")
 	} else {
-		ctrl.state.outline = !ctrl.state.outline
-		if ctrl.state.outline && ctrl.state.aiChat.selected {
+		ctrl.state.panes.Outline = !ctrl.state.panes.Outline
+		if ctrl.state.panes.Outline && ctrl.state.aiChat.selected {
 			ctrl.selectRightPane("outline")
 		}
 		ctrl.state.syncBacklinks()
@@ -183,16 +183,6 @@ func (state *aiChatPanel) aiChatComposing() bool {
 	return composing
 }
 
-func aiChatBoundedText(value string, limit int) string {
-	if len(value) <= limit {
-		return value
-	}
-	for !utf8.RuneStart(value[limit]) {
-		limit--
-	}
-	return strings.Clone(value[:limit])
-}
-
 func (panel *aiChatPanel) history() []aiclient.ChatMessage {
 	var messages []aiclient.ChatMessage
 	remaining := aiChatHistoryBytes
@@ -201,8 +191,8 @@ func (panel *aiChatPanel) history() []aiclient.ChatMessage {
 		if user.role != "user" || assistant.role != "assistant" || assistant.text == "" || assistant.streaming {
 			continue
 		}
-		prompt := aiChatBoundedText(user.text, aiChatPromptBytes)
-		reply := aiChatBoundedText(assistant.text, aiChatPromptBytes)
+		prompt := aicontext.ChatBoundedText(user.text, aiChatPromptBytes)
+		reply := aicontext.ChatBoundedText(assistant.text, aiChatPromptBytes)
 		remaining -= len(prompt) + len(reply)
 		if remaining < 0 {
 			break
@@ -449,70 +439,6 @@ const (
 	aiChatApplyReplaceDocument
 )
 
-// unwrapOuterMarkdownFence strips a single outer ```markdown / ```md fence when
-// the entire AI reply is wrapped in one (even if nested code fences like
-// ```mermaid appear inside in balanced pairs).
-func unwrapOuterMarkdownFence(raw string) string {
-	trimmed := strings.TrimSpace(raw)
-	if !strings.HasPrefix(trimmed, "```") {
-		return raw
-	}
-	nl := strings.IndexByte(trimmed, '\n')
-	if nl < 0 {
-		return raw
-	}
-	firstLine := strings.TrimSuffix(trimmed[:nl], "\r")
-	fenceLen := 0
-	for fenceLen < len(firstLine) && firstLine[fenceLen] == '`' {
-		fenceLen++
-	}
-	if fenceLen < 3 {
-		return raw
-	}
-	info := strings.ToLower(strings.TrimSpace(firstLine[fenceLen:]))
-	if info != "markdown" && info != "md" {
-		return raw
-	}
-	rest := trimmed[nl+1:]
-	lines := strings.Split(rest, "\n")
-	if len(lines) == 0 {
-		return raw
-	}
-	last := strings.TrimSpace(strings.TrimSuffix(lines[len(lines)-1], "\r"))
-	if len(last) < fenceLen || strings.Trim(last, "`") != "" {
-		return raw
-	}
-	bodyLines := lines[:len(lines)-1]
-	inNested := false
-	nestedLen := 0
-	for _, line := range bodyLines {
-		t := strings.TrimLeft(strings.TrimSuffix(line, "\r"), " \t")
-		if !strings.HasPrefix(t, "```") {
-			continue
-		}
-		n := 0
-		for n < len(t) && t[n] == '`' {
-			n++
-		}
-		tail := strings.TrimSpace(t[n:])
-		if !inNested {
-			if tail == "" && n >= fenceLen {
-				// Outer fence closed before the last line (trailing prose follows).
-				return raw
-			}
-			inNested = true
-			nestedLen = n
-		} else if tail == "" && n >= nestedLen {
-			inNested = false
-			nestedLen = 0
-		}
-	}
-	if inNested {
-		return raw
-	}
-	return strings.Join(bodyLines, "\n")
-}
-
 func aiMessageShowsFooterActions(message *aiChatMessage) bool {
 	if message.role != "assistant" || message.streaming || message.text == "" || len(message.reviews) > 0 {
 		return false
@@ -520,7 +446,7 @@ func aiMessageShowsFooterActions(message *aiChatMessage) bool {
 	if !aiMessageIsSingleCodeOnly(message) {
 		return true
 	}
-	return message.attachedDoc && unwrapOuterMarkdownFence(message.text) != message.text
+	return message.attachedDoc && aicontext.UnwrapMarkdownFence(message.text) != message.text
 }
 
 func (ctrl aiController) enqueueAIChatReplyWithMode(value string, mode aiChatApplyMode, truncated bool) {
@@ -538,7 +464,7 @@ func (ctrl aiController) enqueueAIChatReplyWithMode(value string, mode aiChatApp
 	switch mode {
 	case aiChatApplyReplaceDocument:
 		target.start, target.end = 0, len(committed)
-		proposed = unwrapOuterMarkdownFence(value)
+		proposed = aicontext.UnwrapMarkdownFence(value)
 		if strings.HasSuffix(committed, "\n") && proposed != "" && !strings.HasSuffix(proposed, "\n") {
 			proposed += "\n"
 		}

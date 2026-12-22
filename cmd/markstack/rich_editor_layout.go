@@ -9,6 +9,7 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 )
 
 func (rich *renderedEditor) paintTextRows(canvas *gfx.Canvas, bounds ui.Rect, ink, selectionColor ui.Color) {
@@ -191,27 +192,25 @@ func (rich *renderedEditor) moveVisualRow(key gfx.Key, extend bool) bool {
 	return true
 }
 
-func (state *model) activeMixedSpan() bool {
-	rich := &state.rich
-	if !rich.active || rich.revealState.active != nil || rich.revealState.live != nil || rich.virtual || rich.input == nil || rich.index < 0 || rich.index >= len(state.parsed.Blocks) || rich.index >= len(state.preview.blocks) {
+func (rich *renderedEditor) activeMixedSpan(parsed *markdown.Document, preview *previewView) bool {
+	if !rich.active || rich.revealState.active != nil || rich.revealState.live != nil || rich.virtual || rich.input == nil || rich.index < 0 || rich.index >= len(parsed.Blocks) || rich.index >= len(preview.blocks) {
 		return false
 	}
-	if _, composing := rich.input.Composition(); composing && renderedPlain(&state.parsed, rich.index) != rich.input.String() {
+	if _, composing := rich.input.Composition(); composing && markdownview.Plain(parsed, rich.index) != rich.input.String() {
 		return false
 	}
-	if state.preview.blocks[rich.index].technicalEditable {
+	if preview.blocks[rich.index].technicalEditable {
 		return true
 	}
-	spans := state.parsed.Spans(&state.parsed.Blocks[rich.index])
+	spans := parsed.Spans(&parsed.Blocks[rich.index])
 	return len(spans) > 1 || len(spans) == 1 && (spans[0].Style != 0 || spans[0].Link != "")
 }
 
-func (state *model) virtualParagraphNeedsPlaceholder() bool {
-	rich := &state.rich
-	if !rich.virtual || rich.block.Visible != "" || state.virtualListRow() {
+func (rich *renderedEditor) needsPlaceholder(parsed *markdown.Document) bool {
+	if !rich.virtual || rich.block.Visible != "" || rich.virtualListRow(parsed) {
 		return false
 	}
-	return rich.block.Kind != markdownedit.Heading || rich.index >= len(state.parsed.Blocks) || state.parsed.Blocks[rich.index].Kind != markdown.Heading
+	return rich.block.Kind != markdownedit.Heading || rich.index < 0 || rich.index >= len(parsed.Blocks) || parsed.Blocks[rich.index].Kind != markdown.Heading
 }
 
 func (state *renderedEditor) virtualParagraphDepth() int {
@@ -219,7 +218,7 @@ func (state *renderedEditor) virtualParagraphDepth() int {
 }
 
 func (state *model) virtualParagraphTop() float32 {
-	lineHeight := state.markdownBodyLineHeight(state.readingSize())
+	lineHeight := state.preferences.BodyLineHeight(float32(state.preferences.ReadingSize))
 	height := float32(max(1, len(state.rich.wrapCache.rows))) * lineHeight
 	paragraphGap := markdownParagraphGap(state.dark, 0)
 	top := state.preview.Height() - height - paragraphGap
@@ -258,7 +257,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 		if position > 0 && position < len(source) && source[position-1] == '\r' && source[position] == '\n' {
 			position--
 		}
-		virtual := &renderedVirtualState{kind: markdownedit.Paragraph, start: position, end: len(source), suffix: source[position:]}
+		virtual := &markdownview.VirtualBlock{Kind: markdownedit.Paragraph, Start: position, End: len(source), Suffix: source[position:]}
 		state.restoreRenderedStructureView(0, 0, virtual)
 	}
 	state.renderedContext.selectionHits = state.renderedContext.selectionHits[:0]
@@ -280,11 +279,11 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 	if actual := current.Text(); actual != source {
 		source = actual
 		blocks = markdownedit.Parse([]byte(source))
-		mapping = renderedMapping(&state.parsed, blocks)
+		mapping = markdownview.Mapping(&state.parsed, blocks)
 	}
 	x, width := state.markdownColumn(bounds)
-	baseSize := state.readingSize()
-	bodyLineHeight := state.markdownBodyLineHeight(baseSize)
+	baseSize := float32(state.preferences.ReadingSize)
+	bodyLineHeight := state.preferences.BodyLineHeight(baseSize)
 	y := bounds.Y + previewTopInset - state.previewScroll
 	canvas.Clip(bounds)
 	defer canvas.Unclip()
@@ -401,7 +400,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 			paintTableCellHits(state, canvas, palette, index, layout.tableCellBase, x, y, layout)
 			continue
 		}
-		_, _, sourceSelected := state.selection.projectedRange(index, len(renderedPlain(&state.parsed, index)))
+		_, _, sourceSelected := state.selection.projectedRange(index, len(markdownview.Plain(&state.parsed, index)))
 		if state.selection.active && sourceSelected && mapping[index] < 0 {
 			selectionColor := palette.accent
 			selectionColor.Alpha = 0.18
@@ -422,11 +421,11 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 				state.renderedContext.selectionHits = append(state.renderedContext.selectionHits, row)
 			}
 		}
-		if state.rich.active && state.rich.index == index && !state.virtualParagraphNeedsPlaceholder() {
+		if state.rich.active && state.rich.index == index && !state.rich.needsPlaceholder(&state.parsed) {
 			block := state.rich.block
 			inputBounds := row
 			textX, fontSize, weight := renderedTextGeometry(&state.parsed, index, row, state.dark, baseSize)
-			textX -= state.revealedTaskInset(index, row.Width, baseSize)
+			textX -= state.rich.revealedTaskInset(&state.parsed, index, row.Width, baseSize)
 			textColor := appearance.headingColor(layout.heading, state.dark)
 			if layout.quoted {
 				textColor = palette.muted
@@ -435,14 +434,14 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 			if len(spans) == 1 && spans[0].Link != "" {
 				textColor = appearance.link
 			}
-			if block.Kind == markdownedit.ListItem && !block.Task && !state.activeMixedSpan() {
+			if block.Kind == markdownedit.ListItem && !block.Task && !state.rich.activeMixedSpan(&state.parsed, &state.preview) {
 				markerColor := palette.ink
 				if layout.quoted {
 					markerColor = palette.muted
 				}
 				paintMarkdownListMarker(canvas, state.parsed.Blocks[index].Number, textX, row.Y, baseSize, lineHeight, markerColor, state.bodyFace())
 			}
-			if block.Kind == markdownedit.Quote && !state.activeMixedSpan() {
+			if block.Kind == markdownedit.Quote && !state.rich.activeMixedSpan(&state.parsed, &state.preview) {
 				canvas.Fill(ui.Rect{X: row.X + 2, Y: row.Y, Width: 3, Height: inputBounds.Height}, appearance.quoteBar)
 			}
 			inputBounds.X, inputBounds.Width = textX, inputBounds.Width-(textX-row.X)
@@ -457,7 +456,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 				inputBounds.Width += layout.centerX
 			}
 			value := state.rich.input.String()
-			state.rich.wrapCache.mixed = state.activeMixedSpan()
+			state.rich.wrapCache.mixed = state.rich.activeMixedSpan(&state.parsed, &state.preview)
 			state.rich.preview = &state.preview
 			state.rich.wrapCache.selectionPaintX, state.rich.wrapCache.selectionPaintY, state.rich.wrapCache.selectionPainted = row.X+layout.inset, row.Y, true
 			state.rich.wrapCache.inlineSpans = append(state.rich.wrapCache.inlineSpans[:0], spans...)
@@ -557,7 +556,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 			state.invalidator.Invalidate()
 		}
 	}
-	if state.rich.active && state.virtualParagraphNeedsPlaceholder() {
+	if state.rich.active && state.rich.needsPlaceholder(&state.parsed) {
 		height := float32(max(1, len(state.rich.wrapCache.rows))) * bodyLineHeight
 		top := state.virtualParagraphTop()
 		row := ui.Rect{X: x, Y: y + top, Width: width, Height: height}
@@ -597,7 +596,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 		block := state.preview.blocks[last]
 		bottomY = max(bottomY, y+block.top+block.height)
 	}
-	if state.rich.active && state.virtualParagraphNeedsPlaceholder() {
+	if state.rich.active && state.rich.needsPlaceholder(&state.parsed) {
 		height := float32(max(1, len(state.rich.wrapCache.rows))) * bodyLineHeight
 		bottomY = max(bottomY, y+state.virtualParagraphTop()+height)
 	}
@@ -642,7 +641,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 }
 
 func renderedTextGeometry(document *markdown.Document, index int, row ui.Rect, night bool, baseSize float32) (float32, float32, float32) {
-	if markdownCard(&document.Blocks[index]) {
+	if markdownview.IsCard(&document.Blocks[index]) {
 		return row.X + markdownCardInset, baseSize, gfx.WeightRegular
 	}
 	block := &document.Blocks[index]

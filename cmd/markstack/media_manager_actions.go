@@ -8,7 +8,9 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
+	"markstack/internal/markdownmedia"
 	"markstack/internal/workspace"
 )
 
@@ -75,12 +77,12 @@ func (state *model) insertMediaImage(relative string) error {
 			start, end, prefix, suffix = formatInsertion(state.formatContext())
 		}
 	}
-	if err := state.verifyMarkdownImagePaste(current, start, end); err != nil {
+	if err := state.session.VerifyMarkdownImagePaste(state.effectiveLocale(), current, start, end); err != nil {
 		return err
 	}
 	imageURL := (&url.URL{Path: filepath.ToSlash(destination)}).String()
-	markup := prefix + "![" + sanitizeMarkdownImageAlt(clean) + "](<" + imageURL + ">)" + suffix
-	if err := applyMarkdownImageCommand(current, start, end, markdownImageCommand(current, start, end, markup, rendered)); err != nil {
+	markup := prefix + "![" + markdownmedia.ImageAlt(clean) + "](<" + imageURL + ">)" + suffix
+	if err := current.ApplyImageCommand(current.ImageCommand(start, end, markup, rendered)); err != nil {
 		return err
 	}
 	state.media.closeMediaManager()

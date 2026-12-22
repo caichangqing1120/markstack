@@ -11,6 +11,7 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+
 	"markstack/internal/diskwatch"
 	"markstack/internal/workspace"
 )
@@ -242,7 +243,7 @@ func TestDiskWatchStopExitsCleanlyWithoutLeak(t *testing.T) {
 }
 
 func TestFileTreeIndexCacheDelegationAndReset(t *testing.T) {
-	root := evalPathClean(t.TempDir())
+	root := workspace.CleanResolvedPath(t.TempDir())
 	notesDir := filepath.Join(root, "notes")
 	emptyDir := filepath.Join(root, "empty")
 	if err := os.MkdirAll(notesDir, 0o755); err != nil {

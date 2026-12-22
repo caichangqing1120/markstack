@@ -8,7 +8,9 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 )
 
 func TestMBSupplementQuotePasteSplitAndHistory(t *testing.T) {
@@ -195,7 +197,7 @@ func TestMBSupplementPartialReadonlyRangeIsProtected(t *testing.T) {
 	state.selectRendered(1)
 	state.selection.lastOffset = 3
 	blocks := markdownedit.Parse([]byte(source))
-	state.selection.refresh(&state.parsed, blocks, renderedMapping(&state.parsed, blocks))
+	state.selection.refresh(&state.parsed, blocks, markdownview.Mapping(&state.parsed, blocks))
 	before := state.selection.sourceSelection
 	if state.renderedSelectionEditSafe(state.selection, "") {
 		t.Fatal("partial readonly selection allowed")

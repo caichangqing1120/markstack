@@ -6,12 +6,13 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
-	"markstack/cmd/markstack/vivaapp"
 
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
 	"markstack/internal/editorcore"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
+	"markstack/internal/markdownview"
 )
 
 // pendingCompositionFocus names the native editor that owns uncommitted
@@ -32,7 +33,7 @@ func (state *model) projectRenderedComposition() {
 		return
 	}
 	marked, composing := rich.input.Composition()
-	plain := renderedPlain(&state.parsed, rich.index)
+	plain := markdownview.Plain(&state.parsed, rich.index)
 	if !composing || plain != rich.block.Visible && plain != strings.TrimRight(rich.block.Visible, " ") {
 		return
 	}
@@ -78,7 +79,7 @@ func (state *model) projectCrossStyleComposition(from, to int, marked string) {
 	rich := &state.rich
 	var next []byte
 	var err error
-	plain := renderedPlain(&state.parsed, rich.index)
+	plain := markdownview.Plain(&state.parsed, rich.index)
 	if from >= len(plain) && len(plain) < len(rich.block.Visible) && strings.TrimRight(rich.block.Visible, " ") == plain {
 		next, err = markdownedit.Replace([]byte(rich.source), rich.block, rich.input.String())
 	} else {
@@ -87,9 +88,9 @@ func (state *model) projectCrossStyleComposition(from, to int, marked string) {
 	if err != nil {
 		return
 	}
-	projected := &state.compositionPreview
-	parseFreshMarkdown(projected, string(next))
-	if len(projected.Blocks) != len(state.parsed.Blocks) || renderedPlain(projected, rich.index) != rich.input.String() {
+	projected := &state.rich.imeState.preview
+	markdownview.ParseFresh(projected, string(next))
+	if len(projected.Blocks) != len(state.parsed.Blocks) || markdownview.Plain(projected, rich.index) != rich.input.String() {
 		return
 	}
 	for index := range projected.Blocks {
@@ -107,7 +108,7 @@ func (state *model) projectCrossStyleComposition(from, to int, marked string) {
 		}
 		after.Start, after.End = before.Start, before.End
 	}
-	state.parsed, state.compositionPreview = state.compositionPreview, state.parsed
+	state.parsed, state.rich.imeState.preview = state.rich.imeState.preview, state.parsed
 }
 
 func (state *model) onRenderedTextEvent(event vivaapp.TextEvent) (vivaapp.TextState, error) {
@@ -116,6 +117,9 @@ func (state *model) onRenderedTextEvent(event vivaapp.TextEvent) (vivaapp.TextSt
 
 func applyRenderedTextEvent(state *model, event vivaapp.TextEvent, automaticPaste bool) (vivaapp.TextState, error) {
 	state.viewport.Stop()
+	if state.rich.input != nil && state.rich.richComposing() && textSelectionEvent(event) {
+		return vivaapp.TextStateOf(state.rich.input), nil
+	}
 	if event.Kind == vivaapp.TextCommandEvent && (event.Command == vivaapp.TextMoveWordRight || event.Command == vivaapp.TextMoveLineEnd) && state.aiCtrl().ghostSuggestionValid() {
 		if state.aiCtrl().acceptAIGhost(true) {
 			return state.rich.m2TextResult(), nil
@@ -134,7 +138,7 @@ func applyRenderedTextEvent(state *model, event vivaapp.TextEvent, automaticPast
 		}
 		if rich.revealState.active != nil {
 			p := rich.revealState.active
-			event.Replacement = vivaapp.TextRange{Start: utf8.RuneCountInString(p.value[:p.viewAt(replacement.Anchor)]), End: utf8.RuneCountInString(p.value[:p.viewAt(replacement.Head)])}
+			event.Replacement = vivaapp.TextRange{Start: utf8.RuneCountInString(p.Value[:p.ViewAt(replacement.Anchor)]), End: utf8.RuneCountInString(p.Value[:p.ViewAt(replacement.Head)])}
 		}
 	}
 	if rich.revealState.live != nil {
@@ -399,7 +403,7 @@ func applyRenderedTextEvent(state *model, event vivaapp.TextEvent, automaticPast
 			trimmed := strings.TrimLeft(lineBefore, " \t")
 			hrPending := event.Text == "-" && (trimmed == "-" || trimmed == "--")
 			if !hrPending && !editorcore.SmartPunctBlockedInLine(lineBefore) && !richBlockInsideCode(rich, caretByte) {
-				res := editorcore.TransformSmartPunct(lineBefore, event.Text, state.chineseUI())
+				res := editorcore.TransformSmartPunct(lineBefore, event.Text, state.effectiveLocale().Chinese())
 				if res.Matched {
 					delRunes := utf8.RuneCountInString(lineBefore[len(lineBefore)-res.DeleteBeforeBytes:])
 					if delRunes > 0 {
@@ -526,13 +530,13 @@ func applyRenderedTextEvent(state *model, event vivaapp.TextEvent, automaticPast
 			if from <= end && end <= len(value) && strings.HasPrefix(value, before[:from]) && strings.HasSuffix(value, before[to:]) {
 				sel := *rich.imeState.compositionSelection
 				inserted := value[from:end]
-				if rich.caretState.inlineExit > 0 && sel.Head == rich.caretState.inlineExit && m2Inline.MatchString(inserted) {
-					inserted = literalMarkdown(inserted)
+				if rich.caretState.inlineExit > 0 && sel.Head == rich.caretState.inlineExit && markdownedit.MatchesTypedInline(inserted) {
+					inserted = markdownedit.LiteralMarkdown(inserted)
 				}
 				r := state.rich.validateRenderedReplacement(command.InsertText([]byte(rich.source), sel, inserted, state.session.Current().Newline()), value)
 				if r.Err != nil {
 					state.refuseRenderedInput(before, value)
-					state.message = state.commandErrorText(r.Err)
+					state.message = command.ErrorText(state.effectiveLocale(), r.Err)
 					return vivaapp.TextStateOf(state.rich.input), nil
 				}
 				applyMarkdownCommandWithSelection(state, sel, r, false)

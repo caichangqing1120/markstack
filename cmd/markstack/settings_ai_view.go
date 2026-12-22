@@ -4,6 +4,7 @@ import (
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/aiclient"
 	"markstack/internal/icons"
@@ -57,7 +58,7 @@ func (view settingsView) aiModelsCardHeight() float32 {
 			start := form.modelPage * aiModelPageSize
 			end := min(start+aiModelPageSize, len(filtered))
 			for _, item := range filtered[start:end] {
-				if _, sub := aiModelTitleSubtitle(view.state.local, item, isCLI); sub != "" {
+				if _, sub := aiclient.ModelTitleSubtitle(view.state.local, item, isCLI); sub != "" {
 					body += view.aiModelRowH()
 				} else {
 					body += view.rowH()
@@ -140,7 +141,7 @@ func (view settingsView) paintTextField(area ui.Rect, id gfx.ID, input *vivaapp.
 		value = input.Editor.CommittedString()
 	}
 	inputTheme := view.theme
-	inputTheme.Metrics.FontSizeM = view.state.uiSize(12)
+	inputTheme.Metrics.FontSizeM = view.state.preferences.UISize(12)
 	inputTheme.Input = view.palette.borderControl
 	if multiline {
 		components.PaintTextarea(view.canvas, inputTheme, area, components.TextareaSnapshot{

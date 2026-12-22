@@ -12,6 +12,8 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/ui"
+
+	"markstack/internal/themepack"
 )
 
 type markdownReferenceColors struct {
@@ -301,7 +303,7 @@ func TestMarkdownSoftAppearanceStaysReadingOnly(test *testing.T) {
 				if err := driver.Resize(1200, 780); err != nil {
 					context.Fatal(err)
 				}
-				warmSpec, _ := lookupThemeFamily("soft") // legacy alias "soft" maps to "warm"
+				warmSpec, _ := themepack.LookupFamily("soft") // legacy alias "soft" maps to "warm"
 				v := warmSpec.Variant(dark)
 				wantBg, wantInk := hexRGB(v.Paper), hexRGB(v.Ink)
 				requireMarkdownTextColor(context, driver.Snapshot(), "Body text", wantInk, state.previewRect)

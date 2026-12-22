@@ -2,11 +2,15 @@ package main
 
 import (
 	"fmt"
+	"strings"
+	"unicode/utf8"
+
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
 	"markstack/internal/icons"
@@ -14,8 +18,6 @@ import (
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
 	"markstack/internal/session"
-	"strings"
-	"unicode/utf8"
 )
 
 func paintTableToolbar(state *model, canvas *gfx.Canvas, palette colors, clip, tableBounds ui.Rect) {
@@ -28,9 +30,16 @@ func paintTableToolbar(state *model, canvas *gfx.Canvas, palette colors, clip, t
 	if !state.table.moreOpen && !focusedControl && canvas.Focused() != tableInputID {
 		return
 	}
+	// Divider actions sit above the cell hit areas, inside the text padding.
+	canvas.PushLayer(layerCardAction)
+	defer canvas.PopLayer()
 	table := &state.table
 	layout := state.preview.blocks[table.renderedIndex].table
-	const size = float32(24)
+	// Leave 4 px in each 30 px gutter for the adjacent pane resize handle.
+	const size, moreWidth = float32(24), float32(26)
+	rowGap := max(0, min(3, tableBounds.X-clip.X-4-size))
+	leftGap := max(0, min(3, tableBounds.X-clip.X-4-moreWidth))
+	rightGap := max(0, min(3, clip.Right()-tableBounds.Right()-4-moreWidth))
 	rowTop := tableBounds.Y
 	for _, height := range layout.rows[:min(table.row, len(layout.rows))] {
 		rowTop += height
@@ -40,11 +49,11 @@ func paintTableToolbar(state *model, canvas *gfx.Canvas, palette colors, clip, t
 	for _, width := range layout.columns[:min(table.column+1, len(layout.columns))] {
 		columnRight += width
 	}
-	rowControl := ui.Rect{X: tableBounds.X - size - 3, Y: rowBottom - size/2, Width: size, Height: size}
+	rowControl := ui.Rect{X: tableBounds.X - size - rowGap, Y: rowBottom - size/2, Width: size, Height: size}
 	columnControl := ui.Rect{X: columnRight - size/2, Y: tableBounds.Y - size - 3, Width: size, Height: size}
-	moreControl := ui.Rect{X: tableBounds.X + tableBounds.Width + 3, Y: max(clip.Y+2, min(rowTop+2, clip.Y+clip.Height-size-2)), Width: 26, Height: size}
+	moreControl := ui.Rect{X: tableBounds.Right() + rightGap, Y: max(clip.Y+2, min(rowTop+2, clip.Y+clip.Height-size-2)), Width: moreWidth, Height: size}
 	inside := func(bounds ui.Rect) bool {
-		return bounds.X >= clip.X+1 && bounds.X+bounds.Width <= clip.X+clip.Width-1 && bounds.Y >= clip.Y+1 && bounds.Y+bounds.Height <= clip.Y+clip.Height-1
+		return bounds.X >= clip.X+4 && bounds.Right() <= clip.Right()-4 && bounds.Y >= clip.Y+1 && bounds.Y+bounds.Height <= clip.Y+clip.Height-1
 	}
 	columnOnRow := !inside(columnControl)
 	if table.renderedIndex > 0 {
@@ -73,7 +82,7 @@ func paintTableToolbar(state *model, canvas *gfx.Canvas, palette colors, clip, t
 		paintTableEdgeButton(state, canvas, palette, id, markdownedit.ColumnRight, columnControl)
 	}
 	if layout.width > tableBounds.Width || !inside(moreControl) || columnOnRow && table.columnPlusVisible && columnControl.X < moreControl.X+moreControl.Width && columnControl.X+columnControl.Width > moreControl.X && columnControl.Y < moreControl.Y+moreControl.Height && columnControl.Y+columnControl.Height > moreControl.Y {
-		moreControl.X = tableBounds.X - moreControl.Width - 3
+		moreControl.X = tableBounds.X - moreControl.Width - leftGap
 	}
 	if inside(moreControl) {
 		iconInk := palette.inkSecondary
@@ -90,12 +99,12 @@ func paintTableToolbar(state *model, canvas *gfx.Canvas, palette colors, clip, t
 			canvas.RoundedBorder(moreControl, radiusSM, 1.5, palette.accent, ui.Color{})
 		}
 		canvas.DrawIcon(icons.Ellipsis, ui.Rect{X: moreControl.X + 5, Y: moreControl.Y + 4, Width: 16, Height: 16}, iconInk)
-		canvas.HitWithOptions(tableMoreID, moreControl, state.local("更多表格操作", "More table actions"), gfx.HitOptions{Role: gfx.RoleButton, Hint: state.keybindingHint(state.local("更多表格操作（行、列、对齐、删除）", "More table actions (rows, columns, alignment, delete)"), keybindings.TableMore), Selected: table.moreOpen, Expanded: table.moreOpen})
+		canvas.HitWithOptions(tableMoreID, moreControl, state.local("更多表格操作", "More table actions"), gfx.HitOptions{Role: gfx.RoleButton, Hint: state.preferences.Shortcuts.Hint(state.local("更多表格操作（行、列、对齐、删除）", "More table actions (rows, columns, alignment, delete)"), keybindings.TableMore), Selected: table.moreOpen, Expanded: table.moreOpen})
 	}
 	overlaps := func(a, b ui.Rect) bool {
 		return a.X < b.X+b.Width && a.X+a.Width > b.X && a.Y < b.Y+b.Height && a.Y+a.Height > b.Y
 	}
-	aiControl := ui.Rect{X: moreControl.X, Y: moreControl.Y + moreControl.Height + 3, Width: 26, Height: size}
+	aiControl := ui.Rect{X: moreControl.X, Y: moreControl.Y + moreControl.Height + 3, Width: moreWidth, Height: size}
 	if !inside(aiControl) {
 		aiControl.Y = moreControl.Y - size - 3
 	}
@@ -117,12 +126,12 @@ func paintTableToolbar(state *model, canvas *gfx.Canvas, palette colors, clip, t
 			Width:  aiIconSize,
 			Height: aiIconSize,
 		}, aiInk)
-		canvas.HitWithOptions(tableAIActionID, aiControl, state.local("AI 助手", "AI Assistant"), gfx.HitOptions{Role: gfx.RoleButton, Hint: state.keybindingHint(state.local("用 AI 改写或分析当前表格", "Ask AI to edit or explain this table"), keybindings.AIQuickPrompt)})
+		canvas.HitWithOptions(tableAIActionID, aiControl, state.local("AI 助手", "AI Assistant"), gfx.HitOptions{Role: gfx.RoleButton, Hint: state.preferences.Shortcuts.Hint(state.local("用 AI 改写或分析当前表格", "Ask AI to edit or explain this table"), keybindings.AIQuickPrompt)})
 	}
 	if !table.moreOpen {
 		paintTableReorder(state, canvas, palette, clip, tableBounds, rowTop, columnRight, columnOnRow, moreControl.X < tableBounds.X)
 		for _, top := range []float32{moreControl.Bottom() + size + 6, moreControl.Y - size - 3, moreControl.Y - 2*size - 6} {
-			button := ui.Rect{X: moreControl.X, Y: top, Width: 26, Height: size}
+			button := ui.Rect{X: moreControl.X, Y: top, Width: moreWidth, Height: size}
 			if inside(button) && !overlaps(button, aiControl) && !overlaps(button, rowControl) && !overlaps(button, columnControl) {
 				paintCopyIcon(canvas, palette, tableCopyID, state.local("复制表格（TSV）", "Copy table as TSV"), button, wasCopied(state, canvas, tableCopyID, table.renderedIndex))
 				break
@@ -131,7 +140,7 @@ func paintTableToolbar(state *model, canvas *gfx.Canvas, palette colors, clip, t
 		return
 	}
 	theme, _ := state.look()
-	theme.Metrics.FontSizeM = state.uiSize(13)
+	theme.Metrics.FontSizeM = state.preferences.UISize(13)
 	groups := [...][]markdownedit.TableAction{
 		{markdownedit.RowAbove, markdownedit.RowBelow, markdownedit.RowDelete},
 		{markdownedit.ColumnLeft, markdownedit.ColumnRight, markdownedit.ColumnDelete},
@@ -144,7 +153,7 @@ func paintTableToolbar(state *model, canvas *gfx.Canvas, palette colors, clip, t
 			count++
 			icon := tableActionIcon(action)
 			item := components.DropdownMenuItem{
-				Label: tableActionLabel(state, action), Shortcut: tableActionShortcut(state, action), Icon: icon, Inset: len(icon.Commands) == 0,
+				Label: tableActionLabel(state.effectiveLocale(), action), Shortcut: tableActionShortcut(&state.preferences.Shortcuts, action), Icon: icon, Inset: len(icon.Commands) == 0,
 			}
 			menuWidth = max(menuWidth, components.DropdownMenuItemWidth(canvas, theme, prepareDropdownItemKbd(canvas, item, palette)))
 		}
@@ -166,9 +175,9 @@ func paintTableToolbar(state *model, canvas *gfx.Canvas, palette colors, clip, t
 			icon := tableActionIcon(action)
 			opt := components.DropdownMenuItem{
 				ID:       tableActions.At(int(action)),
-				Label:    tableActionLabel(state, action),
-				Hint:     tableActionHint(state, action),
-				Shortcut: tableActionShortcut(state, action),
+				Label:    tableActionLabel(state.effectiveLocale(), action),
+				Hint:     tableActionHint(state.effectiveLocale(), &state.preferences.Shortcuts, action),
+				Shortcut: tableActionShortcut(&state.preferences.Shortcuts, action),
 				Icon:     icon,
 				Inset:    len(icon.Commands) == 0,
 			}
@@ -227,7 +236,7 @@ func paintTableEdgeButton(state *model, canvas *gfx.Canvas, palette colors, id g
 	if canvas.FocusVisible() == id {
 		canvas.RoundedBorder(bounds, radiusSM, 1.5, palette.accent, ui.Color{})
 	}
-	canvas.HitWithOptions(id, bounds, tableActionLabel(state, action), gfx.HitOptions{Role: gfx.RoleButton, Hint: tableActionHint(state, action)})
+	canvas.HitWithOptions(id, bounds, tableActionLabel(state.effectiveLocale(), action), gfx.HitOptions{Role: gfx.RoleButton, Hint: tableActionHint(state.effectiveLocale(), &state.preferences.Shortcuts, action)})
 }
 
 func tableCellEditUnavailable(state *model, start, end int) gfx.EventResult {
@@ -252,6 +261,9 @@ func rejectTableCellEdit(state *model) {
 func (state *model) onTableCellTextEvent(event vivaapp.TextEvent) (vivaapp.TextState, error) {
 	state.table.reorder = nil
 	state.viewport.Stop()
+	if state.table.tableComposing() && textSelectionEvent(event) {
+		return vivaapp.TextStateOf(state.table.input), nil
+	}
 	if grid, ok := state.csvGridFor(state.session.Current()); ok && state.table.active {
 		return editCSVCell(state, grid, event), nil
 	}
@@ -441,7 +453,7 @@ func syncTableCellChange(state *model, current *session.Document, composition *t
 	beforeTarget.InputSelection = beforeSelection
 	current.RememberViewTarget(beforeTarget, true)
 	current.RememberViewSelection(beforeSel)
-	if err = current.ApplyPatches([]session.Patch{patch}, sourceRuneRange(cell.source, beforeSel), sourceRuneRange(string(next), afterSel)); err != nil {
+	if err = current.ApplyPatches([]session.Patch{patch}, editing.SourceRuneRange(cell.source, beforeSel), editing.SourceRuneRange(string(next), afterSel)); err != nil {
 		state.message = err.Error()
 		return
 	}
@@ -538,7 +550,7 @@ func tableRawRowRange(source string, start, row int) (int, int) {
 		}
 		start += n + 1
 	}
-	end := sourceLineEnd(source, start)
+	end := markdownedit.SourceLineEnd(source, start)
 	if end > start && source[end-1] == '\r' {
 		end--
 	}

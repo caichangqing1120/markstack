@@ -35,7 +35,7 @@ func TestSidebarTreeVirtualizesLargeFileList(t *testing.T) {
 		})
 	}
 	state.session.Nodes = nodes
-	state.sidebar = true
+	state.panes.Sidebar = true
 
 	if err := driver.Resize(1200, 780); err != nil {
 		t.Fatal(err)

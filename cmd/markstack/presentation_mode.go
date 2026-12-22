@@ -12,6 +12,7 @@ import (
 
 	"markstack/internal/markdownmedia"
 	"markstack/internal/markdownsyntax"
+	"markstack/internal/markdownview"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -56,7 +57,7 @@ func (state *model) startPresentation() {
 		state.showToast(msg, msg)
 		return
 	}
-	slides := markdownsyntax.SplitSlides(state.expandDocumentTransclusions(cur, cur.Text()))
+	slides := markdownsyntax.SplitSlides(state.session.ExpandDocumentTransclusions(cur, cur.Text()))
 	if len(slides) == 0 {
 		slides = []string{""}
 	}
@@ -233,11 +234,11 @@ func (state *model) paintPresentationOverlay(canvas *gfx.Canvas, theme ui.Theme,
 	}
 	p.bodyRect = body
 
-	slideSize := min(float32(22), max(float32(18), state.readingSize()*1.28))
+	slideSize := min(float32(22), max(float32(18), float32(state.preferences.ReadingSize)*1.28))
 	lineH := slideSize * 1.62
 	fonts := state.fontLayoutIdentity(canvas)
 	if p.layoutSlide != slideSrc || p.layoutW != body.Width || p.layoutSize != slideSize || p.layoutDark != state.dark || p.layoutThm != state.preferences.ReadingTheme || p.layoutFonts != fonts || p.preview.hooks.locale != string(state.effectiveLocale()) {
-		p.preview.formulas, p.preview.displayMath = parseTechnicalMarkdown(&p.parsed, slideSrc, true)
+		p.preview.formulas, p.preview.displayMath = markdownview.Parse(&p.parsed, slideSrc, true)
 		p.images = loadSlidePreviewImages(state, state.session.Current(), &p.parsed, slideSrc)
 		p.preview.night = state.dark
 		p.preview.readingTheme = state.preferences.ReadingTheme

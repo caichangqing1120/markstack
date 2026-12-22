@@ -28,7 +28,7 @@ func (state *model) markdownAppearance(palette colors) markdownAppearance {
 	dark := effectiveDarkMode(state)
 	base := readingAppearance(state.preferences.ReadingTheme, dark, palette)
 	base.fontFace, base.codeFace = state.bodyFace(), state.codeFace()
-	if pack, ok := themepack.Find(state.workspaceCustomThemes(), state.preferences.ReadingTheme); ok {
+	if pack, ok := themepack.Find(state.chrome.workspaceThemes(state.session.Root, state.settingsStore), state.preferences.ReadingTheme); ok {
 		return applyCustomThemeAppearanceForPack(pack, dark, base)
 	}
 	return base
@@ -36,7 +36,7 @@ func (state *model) markdownAppearance(palette colors) markdownAppearance {
 
 func readingAppearance(theme string, dark bool, palette colors) markdownAppearance {
 	uiScale := palette.uiScale
-	spec, _ := lookupThemeFamily(theme)
+	spec, _ := themepack.LookupFamily(theme)
 	wb := workbenchPaletteForSpec(spec, dark)
 	wb.uiScale = uiScale
 	v := spec.Variant(dark)

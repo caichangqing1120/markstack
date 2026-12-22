@@ -37,11 +37,11 @@ func TestGlobalAndWorkspaceThemesPrecedenceAndRefresh(t *testing.T) {
 	globalPath := write(global, "global", "Global Theme")
 	write(global, "shared", "Global Shared")
 	write(local, "shared", "Workspace Shared")
-	if themes := state.workspaceCustomThemes(); len(themes) != 2 {
+	if themes := state.chrome.workspaceThemes(state.session.Root, state.settingsStore); len(themes) != 2 {
 		t.Fatalf("global themes require an unrelated workspace: %+v", themes)
 	}
 	state.session.Root = workspace
-	themes := state.workspaceCustomThemes()
+	themes := state.chrome.workspaceThemes(state.session.Root, state.settingsStore)
 	if len(themes) != 2 || !slices.ContainsFunc(themes, func(pack CustomThemePack) bool { return pack.Key == "custom:shared" && pack.Name == "Workspace Shared" }) {
 		t.Fatalf("workspace must override a global slug without changing its key: %+v", themes)
 	}
@@ -57,7 +57,7 @@ func TestGlobalAndWorkspaceThemesPrecedenceAndRefresh(t *testing.T) {
 	if err := os.Chtimes(global, before.ModTime(), before.ModTime()); err != nil {
 		t.Fatal(err)
 	}
-	themes = state.workspaceCustomThemes()
+	themes = state.chrome.workspaceThemes(state.session.Root, state.settingsStore)
 	if !slices.ContainsFunc(themes, func(pack CustomThemePack) bool { return pack.Name == "Edited Theme" }) {
 		t.Fatal("editing a theme in place did not refresh the cached cards")
 	}
@@ -65,7 +65,7 @@ func TestGlobalAndWorkspaceThemesPrecedenceAndRefresh(t *testing.T) {
 	if !slices.ContainsFunc(commands, func(entry paletteEntry) bool { return entry.en == "Custom Theme: Edited Theme" }) {
 		t.Fatal("the command palette did not consume the same refreshed themes")
 	}
-	state.openSettings()
+	state.openSettingsSection(settingsGeneral)
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}

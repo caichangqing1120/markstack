@@ -109,10 +109,10 @@ func selectionHasActiveLink(state *model, focus gfx.ID) bool {
 			return false
 		}
 		if draft := state.rich.revealState.live; draft != nil {
-			return draft.span.Kind == "link"
+			return draft.Span.Kind == "link"
 		}
 		if state.rich.revealState.active != nil {
-			mapped := state.rich.revealState.active.selection(state.rich.input)
+			mapped := revealSelection(state.rich.revealState.active, state.rich.input)
 			if mapped.Validate(source) != nil {
 				return false
 			}
@@ -140,7 +140,7 @@ func selectionHasActiveLink(state *model, focus gfx.ID) bool {
 	default:
 		return false
 	}
-	for _, in := range state.parseMarkdownInlines(source) {
+	for _, in := range state.preview.parseInlines(source) {
 		if in.Kind == "link" && probe >= in.Span.Start && probe <= in.Span.End {
 			return true
 		}
@@ -170,27 +170,21 @@ func paintSelectionFormat(state *model, canvas *gfx.Canvas, palette colors) {
 	}()
 
 	focus := canvas.Focused()
-	state.previewRichFocused = focus == richInputID
-	if !focus.IsZero() && focus != richInputID {
-		state.richScrollFocus = nil
-	}
+	state.scrollFocus.Observe(focus == richInputID, !focus.IsZero() && focus != richInputID)
 	current := state.session.Current()
 	if current == nil || current.Kind != workspace.MarkdownKind || current.ReadOnly() || hasBlockingOverlay(state) ||
 		state.find.open || state.chrome.headingMenuOpen || state.chrome.linkOpen || state.slash.documentID != 0 ||
 		state.tree.fileAction != fileActionNone || !state.pendingFormatCompositionFocus().IsZero() {
-		state.richScrollFocus = nil
+		state.scrollFocus.Cancel()
 		return
 	}
-	if state.richScrollFocus != nil {
+	if state.scrollFocus.Pending() {
 		rich := &state.rich
-		if state.mode == renderedMode && !state.selection.active && rich.active && rich.input == state.richScrollFocus &&
-			rich.documentID == current.ID && rich.documentID == state.richScrollDocument && rich.rect.Width > 0 && focus.IsZero() {
+		if state.mode != renderedMode || state.selection.active || !rich.active || rich.documentID != current.ID {
+			state.scrollFocus.Cancel()
+		} else if state.scrollFocus.Restore(rich.input, rich.documentID, rich.rect.Width > 0, state.viewport.Active) {
 			canvas.RequestFocus(richInputID)
 			return
-		}
-		// A glide can carry the editor offscreen several frames after the notch.
-		if (focus == richInputID && rich.rect.Width > 0 && !state.viewport.Active) || state.mode != renderedMode || state.selection.active || !rich.active || rich.input != state.richScrollFocus || rich.documentID != current.ID || rich.documentID != state.richScrollDocument {
-			state.richScrollFocus = nil
 		}
 	}
 	if pressed := canvas.Pressed(); state.aiCtrl().proposalCardVisible() || state.aiCtrl().visibleAIBar() != nil || pressed == sourceID || pressed == richInputID || pressed == tableInputID {
@@ -467,7 +461,7 @@ func paintSelectionFormat(state *model, canvas *gfx.Canvas, palette colors) {
 			name := state.local(opt.zh, opt.en)
 			hint := name
 			if action := formatCommandAction(cmdParagraph + formatCommand(opt.level)); action != 0 {
-				hint = state.keybindingHint(name, action)
+				hint = state.preferences.Shortcuts.Hint(name, action)
 			}
 			const iconSize = float32(15)
 			canvas.DrawIcon(opt.icon, ui.Rect{X: bounds.X + (bounds.Width-iconSize)/2, Y: bounds.Y + (bounds.Height-iconSize)/2, Width: iconSize, Height: iconSize}, ink)
@@ -510,11 +504,11 @@ func paintSelectionFormat(state *model, canvas *gfx.Canvas, palette colors) {
 		name := state.local(option.zh, option.en)
 		hint := name
 		if option.command == cmdClear {
-			if shortcut := state.keybindingLabel(keybindings.FormatClear); shortcut != "" {
+			if shortcut := state.preferences.Shortcuts.Label(keybindings.FormatClear); shortcut != "" {
 				hint += " (" + shortcut + ")"
 			}
 		} else if action := formatCommandAction(option.command); action != 0 {
-			hint = state.keybindingHint(name, action)
+			hint = state.preferences.Shortcuts.Hint(name, action)
 		}
 		const iconSize = float32(14.5)
 		canvas.DrawIcon(option.icon, ui.Rect{X: bounds.X + (bounds.Width-iconSize)/2, Y: bounds.Y + (bounds.Height-iconSize)/2, Width: iconSize, Height: iconSize}, ink)

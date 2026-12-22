@@ -11,6 +11,7 @@ import (
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/aiclient"
@@ -58,7 +59,6 @@ type aiWorkspaceState struct {
 	bar              *aiPromptBar
 	switcher         aiModelSwitcher
 	ticker           aiStreamTicker
-	chatWidth        float32
 	selectionMenu    bool
 	replay           map[string]aiRunParams
 	background       context.Context
@@ -76,7 +76,6 @@ type mcpWorkspaceState struct {
 
 // findController owns in-document find & replace editors, regex/scope flags, and visual match ranges.
 type findController struct {
-	editor        *text.Editor
 	input         vivaapp.TextInput
 	open          bool
 	matches       []int
@@ -90,7 +89,6 @@ type findController struct {
 	selectedOnly  bool
 	scope         text.Span
 	err           string
-	replaceEditor *text.Editor
 	replaceInput  vivaapp.TextInput
 }
 
@@ -106,7 +104,6 @@ type fileTreeController struct {
 	fileAction         fileActionKind
 	fileActionTarget   string
 	selection          string
-	name               *text.Editor
 	nameInput          vivaapp.TextInput
 	nameRect           ui.Rect
 	trashResult        workspace.TrashResult
@@ -133,6 +130,7 @@ type mediaCacheState struct {
 // persistenceState owns disk watcher, crash recovery journal, session manifest, auto-save, recents, and local snapshots.
 type persistenceState struct {
 	diskWatch         diskWatch
+	drafts            sessionDraftProvider
 	recovery          recoverycoord.Coordinator[session.RecoverySnapshot, session.HistoryCursor]
 	sessionWriter     *sessionWriter
 	autoSave          autoSaveState
@@ -142,7 +140,6 @@ type persistenceState struct {
 	recents           session.RecentState
 	recentOpen        bool
 	recentShowFiles   bool
-	recentFilter      *text.Editor
 	recentFilterInput vivaapp.TextInput
 	recentLastFilter  string
 	recentScroll      float32
@@ -153,17 +150,15 @@ type persistenceState struct {
 
 // chromePopoverState owns window split widths, menus, popovers, native menubar sync, and wheel zoom state.
 type chromePopoverState struct {
+	savedStatus         string // exact save acknowledgement, independent of toast expiry and language changes
 	view                chromestate.State[viewMode, commandID]
 	locale              i18n.LocaleResolver
 	titleHint           titleHover
 	confirmationShown   *session.Confirmation
 	confirmationPress   *session.Confirmation
 	confirmationButton  gfx.ID
-	sidebarWidth        float32
-	outlineWidth        float32
 	paneDragging        gfx.ID
-	paneViewport        float32
-	dropHeight          float32
+	viewport            ui.Size
 	headingMenuOpen     bool
 	formatBarRect       ui.Rect
 	formatLinkAnchor    ui.Rect
@@ -176,7 +171,6 @@ type chromePopoverState struct {
 	nativeApp           *vivaapp.Application
 	nativeMenuActive    bool
 	lastNativeMenu      nativeMenuKey
-	linkEditor          *text.Editor
 	linkInput           vivaapp.TextInput
 	linkOpen            bool
 	linkRect            ui.Rect
@@ -229,8 +223,8 @@ type renderedMarkerCache struct {
 }
 
 type renderedRevealState struct {
-	active      *inlineReveal
-	live        *liveSpanDraft
+	active      *markdownedit.InlineReveal
+	live        *markdownedit.InlineDraft
 	muted       ui.Color
 	source      string
 	inlines     []markdownedit.InlineSpan
@@ -288,6 +282,7 @@ type renderedLinkTail struct {
 }
 
 type renderedIMEState struct {
+	preview              markdown.Document
 	compositionEdit      bool
 	compositionSelection *editing.Selection
 	pendingView          *session.ViewTarget

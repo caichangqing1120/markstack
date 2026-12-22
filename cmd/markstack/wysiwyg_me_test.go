@@ -1,12 +1,15 @@
 package main
 
 import (
+	"strings"
+	"testing"
+
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+
 	"markstack/internal/markdownedit"
-	"strings"
-	"testing"
+	"markstack/internal/workspace"
 )
 
 func TestMECellMultilineLiteralHistory(t *testing.T) {
@@ -127,12 +130,12 @@ func TestMECrossCardNativeHistoryAcrossModes(t *testing.T) {
 
 func TestMEParserCompatibilityBoundary(t *testing.T) {
 	input := "---\ncaption: '[header](other.md)'\n---\n\n> [!NOTE]\n> [inside](other.md)\n"
-	var links localMarkdownLinks
-	links.update(input)
+	var links workspace.LinkIndex
+	links.Update(input)
 	blocks := markdownedit.Parse([]byte(input))
 	inlines := markdownedit.ParseInlines([]byte(input))
-	if len(links.links) != 2 || links.at(15) != "other.md" || len(blocks) != 2 || blocks[0].Kind != markdownedit.FrontMatter || len(inlines) != 1 || inlines[0].Span.Start != 51 {
-		t.Fatalf("compatibility boundary changed: links=%+v blocks=%+v inlines=%+v", links.links, blocks, inlines)
+	if len(links.Links) != 2 || links.At(15) != "other.md" || len(blocks) != 2 || blocks[0].Kind != markdownedit.FrontMatter || len(inlines) != 1 || inlines[0].Span.Start != 51 {
+		t.Fatalf("compatibility boundary changed: links=%+v blocks=%+v inlines=%+v", links.Links, blocks, inlines)
 	}
 }
 
@@ -293,7 +296,7 @@ func TestMECodeBackwardNativeReplacementHistory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	state.syncCodeBlock(d)
+	state.syncCodeBlockEdit(d, nil)
 	if d.Text() != strings.Replace(input, "abcd", "a中d", 1) {
 		t.Fatal("native replacement changed neighboring bytes")
 	}
@@ -316,7 +319,7 @@ func TestMEEncodedCellSourceCoordinates(t *testing.T) {
 		t.Fatalf("format source caret=%d want=%d", got, at)
 	}
 	line, column := state.statusCaret(tableInputID)
-	wantLine, wantColumn := state.stats.caretLocation(at)
+	wantLine, wantColumn := state.stats.CaretLocation(at)
 	if line != wantLine || column != wantColumn {
 		t.Fatalf("status source position %d:%d want %d:%d", line, column, wantLine, wantColumn)
 	}

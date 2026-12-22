@@ -112,11 +112,10 @@ func (state *model) scheduleAutoSave() {
 			delete(writer.recovered, id)
 		}
 	}
-	state.armAutoSave(now)
+	state.persistence.autoSave.arm(state.invalidator.Invalidate, now)
 }
 
-func (state *model) armAutoSave(now time.Time) {
-	writer := &state.persistence.autoSave
+func (writer *autoSaveState) arm(invalidate func(), now time.Time) {
 	var earliest time.Time
 	for _, pending := range writer.pending {
 		if earliest.IsZero() || pending.due.Before(earliest) {
@@ -142,7 +141,7 @@ func (state *model) armAutoSave(now time.Time) {
 		wait = 0
 	}
 	writer.armedDue = earliest
-	writer.timer = time.AfterFunc(wait, func() { state.invalidator.Invalidate() })
+	writer.timer = time.AfterFunc(wait, invalidate)
 }
 
 func (state *model) drainAutoSave() {
@@ -190,7 +189,7 @@ func (state *model) autosaveOnBlur() {
 		}
 		if document == state.session.Current() {
 			state.syncRendered(document)
-			state.syncCodeBlock(document)
+			state.syncCodeBlockEdit(document, nil)
 			syncTableCell(state, document)
 			if state.hasCommittedProjectionFor(document) {
 				state.message = state.local("编辑内容尚未写回原文，本次未保存", "The current edit could not be applied to source; it was not saved")
@@ -218,13 +217,13 @@ func (state *model) saveAutoDocument(index int, document *session.Document) {
 		}
 		writer.blocked[document.ID] = document.CommittedText()
 		state.message = state.local("自动保存失败：", "Auto-save failed: ") + err.Error()
-		state.noteEncodingSaveFailure(document, err)
+		state.chrome.noteEncodingSaveFailure(document, err)
 	} else {
 		// Only our own successful save may advance the baseline of a panel.
 		// Both panels still verify the current disk contents before acting.
 		if p := &state.panels.publication; p.open && p.request.identity.document == document &&
 			p.request.identity.editor == editoradapter.Native(document.Editor) && p.request.identity.path == document.Path &&
-			p.request.revision.Same(previous) && p.request.original == document.SavedText() {
+			p.request.revision.Same(previous) && p.request.Original == document.SavedText() {
 			p.request.revision = document.SavedRevision()
 		}
 		if a := state.media.manager.documentAssets; a != nil && a.document == document &&

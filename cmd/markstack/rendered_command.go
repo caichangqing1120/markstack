@@ -2,17 +2,19 @@ package main
 
 import (
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
+	"markstack/internal/editorcore"
 	"markstack/internal/htmltomd"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
+	"markstack/internal/markdownview"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -33,7 +35,7 @@ func (state *model) markdownCommandSelection(event vivaapp.TextEvent) (editing.S
 		return editing.Selection{}, false
 	}
 	if rich.revealState.active != nil {
-		sel := rich.revealState.active.selection(rich.input)
+		sel := revealSelection(rich.revealState.active, rich.input)
 		sel.Affinity = editing.AffinityFromUpstream(rich.caretState.upstream)
 		return sel, sel.Validate(current.Text()) == nil
 	}
@@ -95,7 +97,7 @@ func applyMarkdownCommandWithSelection(state *model, before editing.Selection, r
 		return result
 	}
 	if r.Err != nil {
-		state.message = state.commandErrorText(r.Err)
+		state.message = command.ErrorText(state.effectiveLocale(), r.Err)
 		state.invalidator.Invalidate()
 		return result
 	}
@@ -175,7 +177,7 @@ func applyMarkdownCommandWithSelection(state *model, before editing.Selection, r
 				}
 			}
 		}
-		v := &renderedVirtualState{kind: s.Kind, start: s.Start, end: s.End, suffix: s.Suffix, insert: s.Insert, depth: s.Depth}
+		v := &markdownview.VirtualBlock{Kind: s.Kind, Start: s.Start, End: s.End, Suffix: s.Suffix, Insert: s.Insert, Depth: s.Depth}
 		restored = state.restoreRenderedStructureView(index, 0, v)
 	} else {
 		restored = restoreRenderedTextSelection(state, r.Sel) || state.restoreMarkdownCommandCaret(r.Sel)
@@ -207,11 +209,11 @@ func (state *model) restoreMarkdownCommandCaret(sel editing.Selection) bool {
 	at := sel.Head
 	locator := state.rich.readOnlyLocator(current.ID, src)
 	blocks := markdownedit.Parse([]byte(src))
-	normalizeRenderedTasks(&state.parsed, blocks)
-	mapping := renderedMapping(&state.parsed, blocks)
+	markdownview.NormalizeTasks(&state.parsed, blocks)
+	mapping := markdownview.Mapping(&state.parsed, blocks)
 	for row, rendered := range state.parsed.Blocks {
 		if rendered.Kind == markdown.Table {
-			index := specialSourceBlockIndex(src, &state.parsed, row, blocks)
+			index := markdownview.SpecialSourceIndex(src, &state.parsed, row, blocks)
 			if index >= 0 && restoreTableCellSourceSelection(state, row, blocks[index], sel) {
 				return true
 			}
@@ -233,9 +235,9 @@ func (state *model) restoreMarkdownCommandCaret(sel editing.Selection) bool {
 		if b.Visible == "" && b.Kind == markdownedit.ListItem {
 			start := b.Start
 			line := strings.LastIndexByte(src[:start], '\n') + 1
-			v := &renderedVirtualState{kind: b.Kind, start: start, end: start, insert: src[line:start]}
+			v := &markdownview.VirtualBlock{Kind: b.Kind, Start: start, End: start, Insert: src[line:start]}
 			if line > 0 {
-				v.insert = current.Newline() + v.insert
+				v.Insert = current.Newline() + v.Insert
 			}
 			if !state.restoreRenderedStructureView(row, 0, v) {
 				return false
@@ -275,7 +277,7 @@ func (state *model) restoreMarkdownCommandCaret(sel editing.Selection) bool {
 		}
 	}
 	// A blank paragraph has no AST node. Keep its exact gap in the view metadata.
-	if at == len(src) || at < len(src) && strings.Trim(src[at:sourceLineEnd(src, at)], " \t\r") == "" {
+	if at == len(src) || at < len(src) && strings.Trim(src[at:markdownedit.SourceLineEnd(src, at)], " \t\r") == "" {
 		row := 0
 		for _, b := range state.parsed.Blocks {
 			if b.Start < at {
@@ -295,11 +297,11 @@ func (state *model) restoreMarkdownCommandCaret(sel editing.Selection) bool {
 		if strings.ContainsAny(src[at:end], " \t") {
 			end = at
 		}
-		v := &renderedVirtualState{kind: markdownedit.Paragraph, start: at, end: end, suffix: src[at:end]}
+		v := &markdownview.VirtualBlock{Kind: markdownedit.Paragraph, Start: at, End: end, Suffix: src[at:end]}
 		if at >= len(current.Newline()) && strings.HasSuffix(src[:at], current.Newline()) {
-			v.insert = current.Newline()
+			v.Insert = current.Newline()
 			if at >= 2*len(current.Newline()) && strings.HasSuffix(src[:at], current.Newline()+current.Newline()) {
-				v.insert += current.Newline()
+				v.Insert += current.Newline()
 			}
 		}
 		if state.restoreRenderedStructureView(row, 0, v) {
@@ -309,62 +311,6 @@ func (state *model) restoreMarkdownCommandCaret(sel editing.Selection) bool {
 		}
 	}
 	return false
-}
-
-func pastedWebAddress(value string) string {
-	scheme, rest, found := strings.Cut(value, "://")
-	if !found || !strings.EqualFold(scheme, "http") && !strings.EqualFold(scheme, "https") {
-		return ""
-	}
-	// A sentence pasted from a Chinese document often has no space between
-	// the URL and punctuation. Let the regular Markdown parser split it.
-	if strings.ContainsAny(value, "，。；！？、：」』》”）】") || strings.IndexFunc(value, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
-		return ""
-	}
-	// Preserve the authority verbatim, including brackets around IPv6.
-	address := value
-	if at := strings.IndexAny(rest, "/?#"); at >= 0 {
-		address = scheme + "://" + rest[:at] + escapeLinkTarget.Replace(rest[at:])
-	}
-	if !markdownedit.SafeLinkURL(address) {
-		return ""
-	}
-	return address
-}
-
-var escapeLinkTarget = strings.NewReplacer("(", "%28", ")", "%29", "[", "%5B", "]", "%5D", " ", "%20")
-
-// Bound the destination explicitly so adjacent letters typed afterwards
-// cannot silently change it. Selection pastes are handled by smart wrap.
-func pastedWebLink(rich *renderedEditor, sel editing.Selection, value string) (editing.Selection, string) {
-	if sel.Anchor != sel.Head || rich.revealState.active != nil {
-		return sel, value
-	}
-	destination := pastedWebAddress(value)
-	if destination == "" {
-		return sel, value
-	}
-	if !rich.virtual && (rich.block.Styled() || rich.block.HasRawInlineHTML) {
-		for _, in := range markdownedit.ParseInlines([]byte(rich.source)) {
-			if in.Kind == "link" && sel.Head == in.Content.End && in.MarkerClose.End > in.Content.End {
-				sel = editing.TextSelection(in.Span.End, in.Span.End)
-				break
-			}
-			if (in.Kind == "link" || in.Kind == "code" || in.Kind == "math" || in.Kind == "image") && sel.Head >= in.Content.Start && sel.Head <= in.Content.End {
-				return sel, value
-			}
-		}
-	}
-	// A generated '[' after an unescaped '!' starts an image. After an
-	// odd backslash it is literal. Preserve the clipboard text in both cases.
-	prefix := rich.source[:sel.Head]
-	withoutBang, bang := strings.CutSuffix(prefix, "!")
-	escaped := (len(withoutBang)-len(strings.TrimRight(withoutBang, "\\")))%2 == 1
-	if bang != escaped {
-		return sel, value
-	}
-	label := strings.NewReplacer("[", "\\[", "]", "\\]", "*", "\\*", "_", "\\_", "~", "\\~", "`", "\\`", "$", "\\$", "&", "\\&").Replace(value)
-	return sel, "[" + label + "](" + destination + ")"
 }
 
 func (state *model) pasteRenderedCommand(event vivaapp.TextEvent, automatic bool) (vivaapp.TextState, bool) {
@@ -389,7 +335,10 @@ func (state *model) pasteRenderedCommand(event vivaapp.TextEvent, automatic bool
 			sel = editing.TextSelection(rich.block.End, rich.block.End)
 		}
 	}
-	sel, event.Text = pastedWebLink(rich, sel, event.Text)
+	if rich.revealState.active == nil {
+		checkInlines := !rich.virtual && (rich.block.Styled() || rich.block.HasRawInlineHTML)
+		sel, event.Text = markdownedit.PastedWebLink(rich.source, checkInlines, sel, event.Text)
+	}
 	r := command.InsertMarkdown([]byte(state.rich.source), sel, event.Text, state.session.Current().Newline())
 
 	if !strings.ContainsAny(event.Text, "\r\n\u0085\u2028\u2029") && !rich.virtual {
@@ -415,7 +364,7 @@ func (state *model) pasteRenderedCommand(event vivaapp.TextEvent, automatic bool
 	state.focusRequest = result.Focus
 	input := state.rich.input
 	if strings.HasSuffix(event.Text, ")") && rich.active && rich.source != before && input != nil && r.Sel.Head > 0 && r.Sel.Head <= rich.block.End {
-		_, _, inlines := inlineMarkerData(state)
+		_, _, inlines := state.rich.inlineMarkerData()
 		for _, in := range inlines {
 			if in.Kind == "link" && in.Span.End == r.Sel.Head && in.MarkerClose.End > in.MarkerClose.Start {
 				rich.caretState.inlineExit, rich.caretState.exitCaret = in.Span.End, input.Caret()
@@ -456,142 +405,7 @@ func (state *renderedEditor) markdownCommandSlot() *command.Slot {
 		return nil
 	}
 	v := state.virtualState()
-	return &command.Slot{Kind: v.kind, Start: v.start, End: v.end, Suffix: v.suffix, Insert: v.insert, Depth: v.depth}
-}
-
-func (state *model) mergeRenderedCommand() (gfx.EventResult, bool) {
-	if !renderedCommandMerge || state.rich.block.IsCard() || state.rich.input == nil || state.rich.input.Selection() != (text.Range{}) {
-		return gfx.EventResult{}, false
-	}
-	sel, ok := state.markdownCommandSelection(vivaapp.TextEvent{})
-	if !ok {
-		return gfx.EventResult{}, false
-	}
-	if slot := state.rich.markdownCommandSlot(); slot != nil {
-		if state.rich.input.String() != "" {
-			if state.rich.index == 0 && slot.Kind == markdownedit.Paragraph {
-				return gfx.EventResult{}, false
-			}
-			r := command.MergeBackward([]byte(state.rich.source), sel, state.session.Current().Newline())
-			if r.Err == nil && len(r.Patches) == 0 {
-				return gfx.EventResult{}, false
-			}
-			return applyMarkdownCommandWithSelection(state, sel, r, false), true
-		}
-		if state.rich.typed {
-			switch slot.Kind {
-			case markdownedit.ListItem:
-				r := command.MergeBackward([]byte(state.rich.source), sel, state.session.Current().Newline())
-				if r.Err == nil && len(r.Patches) == 0 {
-					return gfx.EventResult{}, false
-				}
-				return applyMarkdownCommandWithSelection(state, sel, r, false), true
-			case markdownedit.Paragraph:
-				if state.rich.index == 0 && slot.Depth == 0 {
-					return gfx.EventResult{}, false
-				}
-				r := command.CollapseEmptySlot([]byte(state.rich.source), sel, *slot, state.session.Current().Newline())
-				if r.Err != nil {
-					return gfx.EventResult{}, false
-				}
-				if len(r.Patches) == 0 {
-					if state.rich.index > 0 {
-						if cardRes, selected := selectRenderedCard(state, state.rich.index-1); selected {
-							return cardRes, true
-						}
-					}
-					return gfx.EventResult{}, false
-				}
-				res := applyMarkdownCommandWithSelection(state, sel, r, false)
-				if r.Slot != nil && state.rich.active && state.rich.virtual {
-					state.rich.typed = true
-				}
-				return res, true
-			default:
-				return gfx.EventResult{}, false
-			}
-		}
-		if state.rich.index == 0 && slot.Depth == 0 {
-			return gfx.EventResult{}, false
-		}
-		r := command.MergeBackwardSlot([]byte(state.rich.source), sel, *slot, state.session.Current().Newline())
-		if r.UndoSlot {
-			if target, ok := state.session.Current().ViewTarget(false); ok && !target.BackspaceUndo {
-				return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}, true
-			}
-			state.stepSourceHistory(vivaapp.TextUndo, false)
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}, true
-		}
-		return applyMarkdownCommandWithSelection(state, sel, r, false), true
-	}
-	if state.rich.block.Kind == markdownedit.Paragraph && state.rich.revealState.active == nil && state.rich.index > 0 {
-		if _, atomic := renderedAtomicRange(state, state.rich.index-1); atomic {
-			if cardRes, selected := selectRenderedCard(state, state.rich.index-1); selected {
-				return cardRes, true
-			}
-		}
-	}
-	return applyMarkdownCommandWithSelection(state, sel, command.MergeBackward([]byte(state.rich.source), sel, state.session.Current().Newline()), false), true
-}
-
-func (state *model) mergeRenderedForward() (gfx.EventResult, bool) {
-	if !renderedCommandMerge || state.rich.block.IsCard() || state.rich.input == nil || state.rich.richComposing() {
-		return gfx.EventResult{}, false
-	}
-	selInput := state.rich.input.Selection()
-	runes := state.rich.input.RuneCount()
-	if selInput.Start != runes || selInput.End != runes {
-		return gfx.EventResult{}, false
-	}
-	sel, ok := state.markdownCommandSelection(vivaapp.TextEvent{})
-	if !ok {
-		return gfx.EventResult{}, false
-	}
-	nextRow := state.rich.index
-	if !state.virtualParagraphNeedsPlaceholder() {
-		nextRow++
-	}
-	if slot := state.rich.markdownCommandSlot(); slot != nil {
-		if nextRow < len(state.parsed.Blocks) && state.parsed.Blocks[nextRow].Start < slot.Start {
-			nextRow++
-		}
-		if state.rich.input.String() == "" {
-			r := command.CollapseEmptySlotForward([]byte(state.rich.source), sel, *slot, state.session.Current().Newline())
-			if r.Err == nil && len(r.Patches) > 0 {
-				res := applyMarkdownCommandWithSelection(state, sel, r, false)
-				if r.Slot != nil && state.rich.active && state.rich.virtual {
-					state.rich.typed = true
-				}
-				return res, true
-			}
-			if nextRow >= 0 && nextRow < len(state.parsed.Blocks) {
-				if cardRes, selected := selectRenderedCard(state, nextRow); selected {
-					return cardRes, true
-				}
-			}
-			return gfx.EventResult{}, false
-		}
-		r := command.MergeForward([]byte(state.rich.source), sel, state.session.Current().Newline())
-		if r.Err == nil && len(r.Patches) > 0 {
-			return applyMarkdownCommandWithSelection(state, sel, r, false), true
-		}
-		if nextRow >= 0 && nextRow < len(state.parsed.Blocks) {
-			if cardRes, selected := selectRenderedCard(state, nextRow); selected {
-				return cardRes, true
-			}
-		}
-		return gfx.EventResult{}, false
-	}
-	r := command.MergeForward([]byte(state.rich.source), sel, state.session.Current().Newline())
-	if r.Err == nil && len(r.Patches) > 0 {
-		return applyMarkdownCommandWithSelection(state, sel, r, false), true
-	}
-	if nextRow >= 0 && nextRow < len(state.parsed.Blocks) {
-		if cardRes, selected := selectRenderedCard(state, nextRow); selected {
-			return cardRes, true
-		}
-	}
-	return gfx.EventResult{}, false
+	return &command.Slot{Kind: v.Kind, Start: v.Start, End: v.End, Suffix: v.Suffix, Insert: v.Insert, Depth: v.Depth}
 }
 
 func (state *model) applyRenderedSelectionCommand(inserted string, split bool) gfx.EventResult {
@@ -626,13 +440,6 @@ func (state *model) applyRenderedSelectionCommand(inserted string, split bool) g
 	return applyMarkdownCommandWithSelection(state, sel, r, false)
 }
 
-// commandOrdinaryReplacement is used only by the established literal block
-// typing path, preserving the input editor's composition/typing history.
-func (state *model) commandOrdinaryReplacement(source string, block markdownedit.Block, value string) ([]byte, error) {
-	next, _, _, err := state.commandOrdinaryReplacementWithPatch(source, block, value)
-	return next, err
-}
-
 func (state *model) commandOrdinaryReplacementWithPatch(source string, block markdownedit.Block, value string) ([]byte, session.Patch, bool, error) {
 	switch block.Kind {
 	case markdownedit.Paragraph, markdownedit.Heading, markdownedit.Quote, markdownedit.ListItem:
@@ -649,13 +456,13 @@ func (state *model) commandOrdinaryReplacementWithPatch(source string, block mar
 		if patch, ok := markdownedit.PlanOrdinaryBlockPatch(snapshot.Source, block, value); ok {
 			var nextSnapshot *markdownedit.Snapshot
 			var err error
-			if len(source) >= localIncrementalThreshold {
+			if len(source) >= editorcore.LocalIncrementalThreshold {
 				nextSnapshot, err = state.preview.typingBuffer.Reparse(snapshot, patch.Start, patch.End, patch.Text, markdownedit.Span{Start: patch.Start, End: patch.End})
 			} else {
 				nextSnapshot, err = snapshot.Reparse(patch.Start, patch.End, patch.Text, true)
 			}
 			if err == nil && nextSnapshot != nil {
-				if index, nextBlock, found := snapshotEditedBlock(nextSnapshot, patch); found && index >= 0 && nextBlock.Visible == value {
+				if index, nextBlock, found := markdownedit.SnapshotEditedBlock(nextSnapshot, patch); found && index >= 0 && nextBlock.Visible == value {
 					state.rich.commandSnapshot = nextSnapshot
 					return nextSnapshot.Source, session.Patch{Start: patch.Start, End: patch.End, Text: patch.Text}, true, nil
 				}
@@ -679,7 +486,7 @@ func (state *model) commandOrdinaryReplacementWithPatch(source string, block mar
 	}
 	sel := editing.TextSelection(block.Start+p.Start, block.Start+p.End)
 	var buffer *markdownedit.TypingBuffer
-	if len(source) >= localIncrementalThreshold && state.preview.source == source && state.preview.sourceSnapshot == state.rich.commandSnapshot {
+	if len(source) >= editorcore.LocalIncrementalThreshold && state.preview.source == source && state.preview.sourceSnapshot == state.rich.commandSnapshot {
 		buffer = &state.preview.typingBuffer
 	}
 	r := command.InsertTextBuffered(snapshot, sel, p.Text, state.session.Current().Newline(), buffer)
@@ -693,20 +500,6 @@ func (state *model) commandOrdinaryReplacementWithPatch(source string, block mar
 		return r.Snapshot.Source, session.Patch{Start: rp.Start, End: rp.End, Text: rp.Text}, true, nil
 	}
 	return command.Apply(snapshot.Source, r.Patches), session.Patch{}, false, nil
-}
-
-func snapshotEditedBlock(snapshot *markdownedit.Snapshot, patch markdownedit.SourcePatch) (int, markdownedit.Block, bool) {
-	if snapshot == nil {
-		return -1, markdownedit.Block{}, false
-	}
-	newEnd := patch.Start + len(patch.Text)
-	if snapshot.Local && snapshot.LocalBlockIndex >= 0 && snapshot.LocalBlockIndex < len(snapshot.Blocks) {
-		block := snapshot.Blocks[snapshot.LocalBlockIndex]
-		if block.Start <= patch.Start && newEnd <= block.End {
-			return snapshot.LocalBlockIndex, block, true
-		}
-	}
-	return snapshotBlockAt(snapshot, patch.Start, newEnd)
 }
 
 func normalizeRenderedClipboard(value string) string {

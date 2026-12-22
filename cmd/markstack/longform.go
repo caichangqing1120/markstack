@@ -11,8 +11,11 @@ import (
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/text"
+
 	"markstack/cmd/markstack/editoradapter"
+	"markstack/internal/editorcore"
 	"markstack/internal/markdownedit/command"
+	"markstack/internal/markdownview"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -29,7 +32,7 @@ type longDocument struct {
 	restoreScroll bool
 	restoreAnchor bool
 	restoreCaret  bool
-	sections      []sectionSpan
+	sections      []markdownview.Section
 }
 
 var longDocumentModes = map[viewMode]string{editMode: "source", renderedMode: "rendered", splitMode: "split", readMode: "read"}
@@ -95,13 +98,13 @@ func (history *navHistoryState) titleDigest(title string) string {
 }
 
 func (panel *outlinePanel) headingFingerprint(history *navHistoryState, offset int) string {
-	entries := panel.entries
-	idx := sort.Search(len(entries), func(i int) bool { return entries[i].start > offset }) - 1
+	entries := panel.Entries
+	idx := sort.Search(len(entries), func(i int) bool { return entries[i].Start > offset }) - 1
 	if idx < 0 || entries[idx].Title == "" {
 		return ""
 	}
 	hasKey := history != nil && history.headingKey != nil
-	if panel.cachedHeadingValid && panel.cachedHeadingRev == panel.rev && panel.cachedHeadingIdx == idx && panel.cachedHeadingHasKey == hasKey {
+	if panel.cachedHeadingValid && panel.cachedHeadingRev == panel.Revision && panel.cachedHeadingIdx == idx && panel.cachedHeadingHasKey == hasKey {
 		return panel.cachedHeadingDigest
 	}
 	digest := ""
@@ -115,7 +118,7 @@ func (panel *outlinePanel) headingFingerprint(history *navHistoryState, offset i
 	if unique && history != nil {
 		digest = history.titleDigest(entries[idx].Title)
 	}
-	panel.cachedHeadingRev = panel.rev
+	panel.cachedHeadingRev = panel.Revision
 	panel.cachedHeadingIdx = idx
 	panel.cachedHeadingDigest = digest
 	panel.cachedHeadingHasKey = hasKey
@@ -123,8 +126,8 @@ func (panel *outlinePanel) headingFingerprint(history *navHistoryState, offset i
 	return digest
 }
 
-func (history *navHistoryState) headingFingerprint(entries []outlineEntry, offset int) string {
-	idx := sort.Search(len(entries), func(i int) bool { return entries[i].start > offset }) - 1
+func (history *navHistoryState) headingFingerprint(entries []markdownview.Entry, offset int) string {
+	idx := sort.Search(len(entries), func(i int) bool { return entries[i].Start > offset }) - 1
 	if idx < 0 || entries[idx].Title == "" {
 		return ""
 	}
@@ -141,12 +144,12 @@ func (history *navHistoryState) uniqueHeadingOffset(source, fingerprint string) 
 		return 0
 	}
 	matched := -1
-	for _, entry := range outlineOf(source) {
+	for _, entry := range markdownview.OutlineOf(source) {
 		if history.titleDigest(entry.Title) == fingerprint {
 			if matched >= 0 {
 				return 0
 			}
-			matched = entry.start
+			matched = entry.Start
 		}
 	}
 	return max(matched, 0)
@@ -188,11 +191,13 @@ func (v *longDocument) trackChanges(panel *outlinePanel) {
 	}
 	if !ok || len(edits) == 0 {
 		v.position.Edits = nil
-		v.position.Folded = matchSectionFolds(v.source, next, v.position.Folded)
+		v.position.Folded = markdownview.MatchSectionFolds(v.source, next, v.position.Folded)
 	} else {
-		if len(edits) == 1 && panel != nil && panel.source == v.source {
+		if len(edits) == 1 && panel != nil && panel.Source == v.source {
 			edit := edits[0]
-			panel.shiftBodyText(next, edit.Start, edit.Start+edit.Removed, edit.Start+edit.Inserted)
+			if panel.ShiftBodyText(next, edit.Start, edit.Start+edit.Removed, edit.Start+edit.Inserted) {
+				panel.peek = sectionPreview{}
+			}
 		}
 		for _, edit := range edits {
 			stops := v.position.Edits
@@ -261,13 +266,13 @@ func (h *navHistoryState) collectClosed(s *model) {
 
 func (h *navHistoryState) rename(oldPath, newPath string) {
 	for i := range h.entries {
-		if hasPathPrefix(h.entries[i].path, oldPath) {
-			h.entries[i].path = rebasePrefixedPath(h.entries[i].path, oldPath, newPath)
+		if workspace.HasPathPrefix(h.entries[i].path, oldPath) {
+			h.entries[i].path = workspace.RebasePath(h.entries[i].path, oldPath, newPath)
 		}
 	}
 	for i := range h.closed {
-		if hasPathPrefix(h.closed[i].Path, oldPath) {
-			h.closed[i].Path = rebasePrefixedPath(h.closed[i].Path, oldPath, newPath)
+		if workspace.HasPathPrefix(h.closed[i].Path, oldPath) {
+			h.closed[i].Path = workspace.RebasePath(h.closed[i].Path, oldPath, newPath)
 		}
 	}
 }
@@ -345,14 +350,14 @@ func captureLongDocument(s *model, d *session.Document) {
 	}
 	pos.Offset = longDocumentCaret(s, d)
 	panel := &s.outlinePanel
-	if panel.documentID != d.ID || panel.source != view.source {
-		if s.preview.layoutKey.source == view.source && len(s.parsed.Blocks) > 0 {
-			panel.indexParsed(d.ID, view.source, &s.parsed)
-		} else if len(view.source) < largeDocumentStatsThreshold {
+	if panel.documentID != d.ID || panel.Source != view.source {
+		if parsed := s.preview.outlineDocument(d.ID, view.source, s.mode, &s.parsed); parsed != nil {
+			panel.indexParsed(d.ID, view.source, parsed)
+		} else if len(view.source) < editorcore.LargeDocumentStatsThreshold {
 			panel.index(d.ID, view.source)
 		}
 	}
-	if panel.documentID == d.ID && panel.source == view.source {
+	if panel.documentID == d.ID && panel.Source == view.source {
 		pos.Heading = panel.headingFingerprint(&s.navHistory, pos.Offset)
 	}
 }

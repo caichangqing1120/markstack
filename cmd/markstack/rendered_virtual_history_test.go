@@ -328,7 +328,7 @@ func TestRenderedVirtualHistoryRetainsEarlierFormatting(test *testing.T) {
 			test.Run(fmt.Sprintf("dark-%v/width-%d", dark, width), func(context *testing.T) {
 				state, driver, filename, _ := renderedSourceCollisionFixture(context, "abcd\n", dark, width)
 				clickID(context, driver, renderedRows.At(0))
-				state.applyHeadingLevel(2)
+				state.runFormat(cmdHeading2)
 				if err := driver.Pump(); err != nil {
 					context.Fatal(err)
 				}
@@ -378,10 +378,10 @@ func TestRenderedVirtualHistoryDetachesSourceFragments(test *testing.T) {
 	fragment := source[len(source)-2:]
 	rich := renderedEditor{virtual: true, source: source, virtualBlock: renderedVirtualBlock{suffix: fragment, insert: fragment}}
 	virtual := rich.virtualState()
-	if unsafe.StringData(virtual.suffix) == unsafe.StringData(fragment) || unsafe.StringData(virtual.insert) == unsafe.StringData(fragment) {
+	if unsafe.StringData(virtual.Suffix) == unsafe.StringData(fragment) || unsafe.StringData(virtual.Insert) == unsafe.StringData(fragment) {
 		test.Fatal("bounded virtual descriptor retains the full Source backing string")
 	}
-	if virtual.suffix != fragment || virtual.insert != fragment {
+	if virtual.Suffix != fragment || virtual.Insert != fragment {
 		test.Fatal("detached virtual fragments changed their bytes")
 	}
 }

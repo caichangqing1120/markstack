@@ -79,7 +79,7 @@ func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 				return gfx.EventResult{Handled: true, Focus: focus}
 			}
 			dismissOtherPopoversForFileContext(state)
-			dismissFileContextMenu(state)
+			state.tree.dismissMenu()
 			state.chrome.fileMenuScroll = components.MenuScroll{}
 			state.chrome.docTitleMenuOpen = true
 			if state.chrome.docTitleMenuAnchor.Width <= 0 {
@@ -129,11 +129,8 @@ func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 	if result := state.onRenderedContextPointer(event); result.Handled {
 		return result
 	}
-	if result := onFileMenuPointer(state, event); result.Handled || result.Repaint {
-		return result
-	}
 	if event.Kind == gfx.PointerDown && event.Target != richInputID {
-		state.richScrollFocus = nil
+		state.scrollFocus.Cancel()
 	}
 	if state.palette.query != nil {
 		return gfx.EventResult{}
@@ -179,7 +176,7 @@ func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 		return state.settings.scrollPointer(event)
 	}
 	if state.media.imageInspector.open {
-		return state.onImageInspectorPointer(event)
+		return state.media.imageInspector.onPointer(event)
 	}
 	if result := onSlashGridPointer(state, event); result.Handled {
 		return result
@@ -301,7 +298,7 @@ func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 		return state.activateDocumentEnd()
 	}
 	if event.Target == richInputID && state.rich.active {
-		if index := state.renderedRowAt(event.Y); index >= 0 && (index != state.rich.index || state.virtualParagraphNeedsPlaceholder()) {
+		if index := state.preview.rowAt(event.Y, state.previewRect.Y+previewTopInset-state.previewScroll); index >= 0 && (index != state.rich.index || state.rich.needsPlaceholder(&state.parsed)) {
 			state.rich.input.MoveTo(state.rich.caretState.dragAnchor, false)
 			return state.selectRenderedAt(index, event.X, event.Y)
 		}

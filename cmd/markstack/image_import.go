@@ -11,10 +11,11 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
-	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/cmd/markstack/editoradapter"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/imagehost"
+	"markstack/internal/markdownmedia"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -61,7 +62,7 @@ func readImageImportItems(paths []string) ([]imageImportItem, error) {
 	items := make([]imageImportItem, 0, len(paths))
 	total := 0
 	for _, path := range paths {
-		data, alt, ext, err := readMarkdownImageAsset(path)
+		data, alt, ext, err := markdownmedia.ReadImageAsset(path)
 		if err != nil {
 			return nil, err
 		}
@@ -82,7 +83,7 @@ func pickMarkdownImageMarkup(state *model, current *session.Document, start, end
 	if current.Path == "" {
 		return "", errors.New(state.local("请先保存 Markdown 文件，再插入图片", "Save the Markdown file before inserting an image"))
 	}
-	if err := state.verifyMarkdownImagePaste(current, start, end); err != nil {
+	if err := state.session.VerifyMarkdownImagePaste(state.effectiveLocale(), current, start, end); err != nil {
 		return "", err
 	}
 	source := current.Editor.CommittedString()
@@ -104,20 +105,13 @@ func pickMarkdownImageMarkup(state *model, current *session.Document, start, end
 	return localImportMarkup(current, state.imageHost.cfg.Local, items)
 }
 
-func imageImportMarkup(alt, destination string) string {
-	if strings.ContainsAny(destination, " ()") {
-		destination = "<" + destination + ">"
-	}
-	return "![" + alt + "](" + destination + ")"
-}
-
 func defaultLocalImageConfig(cfg imagehost.LocalConfig) bool {
 	return (cfg.Layout == "" || cfg.Layout == imagehost.LayoutAssets) && (cfg.Naming == "" || cfg.Naming == imagehost.NamingHash)
 }
 
 func writeConfiguredImage(current *session.Document, cfg imagehost.LocalConfig, item *imageImportItem) (string, error) {
 	if defaultLocalImageConfig(cfg) {
-		return writeLocalImageAsset(current.Path, current.SavedLocation(), item.data, item.ext)
+		return markdownmedia.WriteLocalImageAsset(current.Path, current.SavedLocation(), item.data, item.ext)
 	}
 	target, err := cfg.Target(current.Path, item.name, item.data, time.Now())
 	if err != nil {
@@ -141,14 +135,14 @@ func localImportMarkup(current *session.Document, cfg imagehost.LocalConfig, ite
 				return "", err
 			}
 		}
-		parts = append(parts, imageImportMarkup(item.alt, destination))
+		parts = append(parts, markdownmedia.ImageMarkup(item.alt, destination))
 	}
 	return strings.Join(parts, current.Newline()+current.Newline()), nil
 }
 
 func pasteConfiguredMarkdownImage(state *model, current *session.Document, start, end int, data []byte, ext string, rendered bool, cfg imagehost.LocalConfig) error {
 	if defaultLocalImageConfig(cfg) {
-		return pasteLocalMarkdownImageWithExt(current, start, end, data, ext, rendered)
+		return current.PasteLocalImage(start, end, data, ext, rendered)
 	}
 	markup, err := localImportMarkup(current, cfg, []imageImportItem{{data: data, alt: state.local("图片", "Image"), name: "image" + ext, ext: ext, local: true}})
 	if err != nil {
@@ -160,14 +154,14 @@ func pasteConfiguredMarkdownImage(state *model, current *session.Document, start
 	if err := current.VerifyDisk(); err != nil {
 		return err
 	}
-	return applyMarkdownImageCommand(current, start, end, markdownImageCommand(current, start, end, markup, rendered))
+	return current.ApplyImageCommand(current.ImageCommand(start, end, markup, rendered))
 }
 
 func startImageImport(state *model, current *session.Document, start, end int, items []imageImportItem, prefix, suffix string, rendered bool) error {
 	if state.imageHost.paste != nil || state.imageHost.batch != nil {
 		return errors.New(state.local("请先处理上一次图片导入", "Resolve the previous image import first"))
 	}
-	if err := state.verifyMarkdownImagePaste(current, start, end); err != nil {
+	if err := state.session.VerifyMarkdownImagePaste(state.effectiveLocale(), current, start, end); err != nil {
 		return err
 	}
 	batch := &imageImportBatch{document: current, editor: editoradapter.Native(current.Editor), path: current.Path, source: current.Editor.CommittedString(), start: start, end: end, items: items, prefix: prefix, suffix: suffix, rendered: rendered, cfg: state.imageHost.cfg}
@@ -206,7 +200,7 @@ func startNextImageImport(state *model) {
 		if upload == nil {
 			upload = imagehost.Upload
 		}
-		cfg, name, data, kind := batch.cfg, item.name, item.data, imageMimeForExt(item.ext)
+		cfg, name, data, kind := batch.cfg, item.name, item.data, markdownmedia.ImageMimeForExt(item.ext)
 		item.scan.start(state.invalidator.Invalidate, func(ctx context.Context) (string, error) { return upload(ctx, cfg, name, data, kind) })
 		return
 	}
@@ -276,7 +270,7 @@ func applyImageImport(state *model) {
 		batch.feedback = state.local("原文或文档已变化，请放弃后重新导入", "The source or document changed; discard this batch and import again")
 		return
 	}
-	if err := state.verifyMarkdownImagePaste(current, batch.start, batch.end); err != nil {
+	if err := state.session.VerifyMarkdownImagePaste(state.effectiveLocale(), current, batch.start, batch.end); err != nil {
 		batch.feedback = err.Error()
 		return
 	}
@@ -293,7 +287,7 @@ func applyImageImport(state *model) {
 		return
 	}
 	markup = batch.prefix + markup + batch.suffix
-	candidate := markdownImageCommand(current, batch.start, batch.end, markup, batch.rendered)
+	candidate := current.ImageCommand(batch.start, batch.end, markup, batch.rendered)
 	if candidate.Err != nil {
 		batch.feedback = candidate.Err.Error()
 		return
@@ -306,7 +300,7 @@ func applyImageImport(state *model) {
 		batch.feedback = err.Error()
 		return
 	}
-	if err := applyMarkdownImageCommand(current, batch.start, batch.end, candidate); err != nil {
+	if err := current.ApplyImageCommand(candidate); err != nil {
 		batch.feedback = err.Error()
 		return
 	}
@@ -350,7 +344,7 @@ func paintImageImportBanner(state *model, canvas *gfx.Canvas, theme ui.Theme, pa
 	if item.scan.ready != nil {
 		label += state.local(" · 正在上传…", " · Uploading…")
 	} else if item.err != nil {
-		label += " · " + state.imageHostErrorText(item.err)
+		label += " · " + imagehost.ErrorText(state.local, item.err)
 	} else if item.discarded {
 		label += state.local(" · 已丢弃", " · Discarded")
 	} else if item.local {

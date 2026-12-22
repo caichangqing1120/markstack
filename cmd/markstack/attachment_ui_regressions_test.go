@@ -7,6 +7,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+
 	"markstack/internal/markdownedit"
 	"markstack/internal/workspace"
 )
@@ -77,10 +78,10 @@ func TestTableSelectionReleaseClearsDragBehindOverlays(t *testing.T) {
 func TestPaneKeyReleaseDoesNotResizeOrSave(t *testing.T) {
 	keyboardAuditEnvironment(t)
 	state, _ := testDriver(t)
-	state.chrome.sidebarWidth, state.chrome.paneViewport = 280, 1200
+	state.panes.SidebarWidth, state.chrome.viewport.Width = 280, 1200
 	before := state.preferences.SidebarWidth
 	state.onPaneKey(gfx.KeyEvent{Target: sidebarResizeID, Key: gfx.KeyLeft, Release: true})
-	if state.chrome.sidebarWidth != 280 || state.preferences.SidebarWidth != before {
+	if state.panes.SidebarWidth != 280 || state.preferences.SidebarWidth != before {
 		t.Fatal("key release resized the pane and persisted preferences")
 	}
 }
@@ -103,10 +104,10 @@ func TestPlainSourcePasteKeepsFindAndEnforcesTotalSize(t *testing.T) {
 	state.session.Current().Replace("Before\n")
 	clickID(t, driver, editModeID)
 	state.find.open = true
-	state.find.editor = text.NewEditor("Before")
+	state.find.input.Editor = text.NewEditor("Before")
 	state.session.Current().Editor.MoveTo(0, false)
 	pastePlainText(state, "x")
-	if !state.find.open || state.find.editor.String() != "Before" || state.session.Current().Text() != "xBefore\n" {
+	if !state.find.open || state.find.input.Editor.String() != "Before" || state.session.Current().Text() != "xBefore\n" {
 		t.Fatal("source paste closed find or lost its query")
 	}
 	before := state.session.Current().Text()

@@ -305,8 +305,8 @@ func TestCommandRegistryLabelAndShortcutParityAcrossSurfaces(t *testing.T) {
 		}
 
 		// Shortcut parity for SearchWorkspace and FileSave across all 3 surfaces.
-		wantSearchLabel := state.keybindingLabel(keybindings.SearchWorkspace)
-		wantSaveLabel := state.keybindingLabel(keybindings.FileSave)
+		wantSearchLabel := state.preferences.Shortcuts.Label(keybindings.SearchWorkspace)
+		wantSaveLabel := state.preferences.Shortcuts.Label(keybindings.FileSave)
 		if it, ok := findRegistryNativeItem(menus, state.local("工作区全文搜索…", "Search Workspace…")); !ok || it.Shortcut != customSearch {
 			t.Fatalf("lang=%s native Search Workspace shortcut=%+v ok=%v want %+v", lang, it.Shortcut, ok, customSearch)
 		}

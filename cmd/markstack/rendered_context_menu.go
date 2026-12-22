@@ -1,16 +1,19 @@
 package main
 
 import (
+	"unicode/utf8"
+
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/editoradapter"
 	"markstack/internal/icons"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 	"markstack/internal/workspace"
-	"unicode/utf8"
 )
 
 var (
@@ -116,11 +119,11 @@ type renderedContextMenu struct {
 	tableColumn          int
 }
 
-func (state *model) renderedSelectionContainsPoint(point ui.Point) bool {
-	if !contains(state.previewRect, point) {
+func (menu *renderedContextMenu) containsSelection(preview ui.Rect, point ui.Point) bool {
+	if !contains(preview, point) {
 		return false
 	}
-	for _, bounds := range state.renderedContext.selectionHits {
+	for _, bounds := range menu.selectionHits {
 		if bounds.Width > 0 && bounds.Height > 0 && contains(bounds, point) {
 			return true
 		}
@@ -167,12 +170,12 @@ func (state *renderedContextMenu) codeContextSelectionContains(point ui.Point, s
 	return false
 }
 
-func (state *model) captureCodeContextSelection(canvas *gfx.Canvas, theme ui.Theme) {
-	if !state.codeBlock.active || state.codeBlock.input == nil {
+func (menu *renderedContextMenu) captureCodeSelection(code *codeBlockEditor, canvas *gfx.Canvas, theme ui.Theme) {
+	if !code.active || code.input == nil {
 		return
 	}
-	state.renderedContext.selectionHits = state.renderedContext.selectionHits[:0]
-	selection := state.codeBlock.input.Selection()
+	menu.selectionHits = menu.selectionHits[:0]
+	selection := code.input.Selection()
 	if selection.Start == selection.End {
 		return
 	}
@@ -188,18 +191,11 @@ func (state *model) captureCodeContextSelection(canvas *gfx.Canvas, theme ui.The
 			bounds := rectangle.Bounds
 			if rectangle.Color == color && bounds.X < hit.Bounds.X+hit.Bounds.Width && bounds.X+bounds.Width > hit.Bounds.X &&
 				bounds.Y < hit.Bounds.Y+hit.Bounds.Height && bounds.Y+bounds.Height > hit.Bounds.Y {
-				state.renderedContext.selectionHits = append(state.renderedContext.selectionHits, rectangle.Bounds)
+				menu.selectionHits = append(menu.selectionHits, rectangle.Bounds)
 			}
 		}
 		break
 	}
-}
-
-func (state *model) refreshTextMenuLabels() {
-	state.textMenuLabels.Cut = state.local("剪切", "Cut")
-	state.textMenuLabels.Copy = state.local("复制", "Copy")
-	state.textMenuLabels.Paste = state.local("粘贴", "Paste")
-	state.textMenuLabels.SelectAll = state.local("全选", "Select All")
 }
 
 func (state *model) closeRenderedContextMenu() {
@@ -284,7 +280,7 @@ func (state *model) renderedContextMatches(menu renderedContextMenu) bool {
 		return !state.selection.active && state.pendingCompositionFocus().IsZero() &&
 			index >= 0 && index < len(state.parsed.Blocks) &&
 			state.parsed.Blocks[index].Start == menu.blockStart && state.parsed.Blocks[index].End == menu.blockEnd &&
-			renderedPlain(&state.parsed, index) == menu.value
+			markdownview.Plain(&state.parsed, index) == menu.value
 	}
 	return false
 }
@@ -456,7 +452,7 @@ func (state *model) onRenderedContextPointer(event gfx.PointerEvent) gfx.EventRe
 	cellIndex, renderedCell := event.Target.In(renderedTableCells)
 	switch {
 	case (event.Target == renderedSelectionID || renderedRow) && state.selection.active && state.selection.documentID == current.ID &&
-		state.selection.source == current.Text() && state.renderedSelectionContainsPoint(ui.Point{X: event.X, Y: event.Y}):
+		state.selection.source == current.Text() && state.renderedContext.containsSelection(state.previewRect, ui.Point{X: event.X, Y: event.Y}):
 		menu.target, menu.value = renderedSelectionID, state.selection.visible
 		menu.selection = text.Range{Start: state.selection.start, End: state.selection.end}
 	case renderedRow:
@@ -471,7 +467,7 @@ func (state *model) onRenderedContextPointer(event gfx.PointerEvent) gfx.EventRe
 			}
 		}
 		blocks := markdownedit.Parse([]byte(current.Text()))
-		mapping := renderedMapping(&state.parsed, blocks)
+		mapping := markdownview.Mapping(&state.parsed, blocks)
 		if rowIndex >= 0 && rowIndex < len(state.parsed.Blocks) && state.parsed.Blocks[rowIndex].Kind == markdown.Code {
 			result := state.activateCodeBlock(rowIndex)
 			if !state.codeBlock.active || state.codeBlock.input == nil {
@@ -635,7 +631,7 @@ func (state *model) openRenderedReadOnlyContext(index int, event gfx.PointerEven
 	menu := &state.renderedContext
 	block := state.parsed.Blocks[index]
 	menu.open, menu.target, menu.point = true, renderedRows.At(index), ui.Point{X: event.X, Y: event.Y}
-	menu.documentID, menu.source, menu.value = current.ID, current.Text(), renderedPlain(&state.parsed, index)
+	menu.documentID, menu.source, menu.value = current.ID, current.Text(), markdownview.Plain(&state.parsed, index)
 	menu.markdown = ""
 	menu.blockStart, menu.blockEnd = block.Start, block.End
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: state.formatFocus()}

@@ -5,75 +5,13 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
-
-type gutterSourceUnit struct {
-	node, list markdownedit.Skeleton
-}
-
-func gutterUnitAt(snapshot *markdownedit.Snapshot, at int, maximumListLevel ...int) (gutterSourceUnit, bool) {
-	var unit gutterSourceUnit
-	found := false
-	var visit func([]markdownedit.Skeleton, markdownedit.Skeleton)
-	visit = func(nodes []markdownedit.Skeleton, list markdownedit.Skeleton) {
-		for _, node := range nodes {
-			if node.Kind == "List" {
-				visit(node.Children, node)
-				continue
-			}
-			if node.Kind == "ListItem" && node.Span.Start <= at && at < node.Span.End && (len(maximumListLevel) == 0 || list.Level <= maximumListLevel[0]) {
-				unit, found = gutterSourceUnit{node: node, list: list}, true
-			}
-			visit(node.Children, list)
-		}
-	}
-	visit(snapshot.Skeleton, markdownedit.Skeleton{})
-	if !found {
-		for _, node := range snapshot.Skeleton {
-			if node.Kind != "List" && node.Span.Start <= at && at < node.Span.End {
-				unit, found = gutterSourceUnit{node: node}, true
-				break
-			}
-		}
-	}
-	return unit, found && unit.node.Kind != string(markdownedit.FrontMatter)
-}
-
-func gutterDropTarget(snapshot *markdownedit.Snapshot, source, target gutterSourceUnit, after bool) (command.BlockDropTarget, bool) {
-	drop := command.BlockDropTarget{BeforeByte: target.node.Span.Start}
-	if target.node.Kind == "ListItem" {
-		if source.node.Kind == "ListItem" {
-			drop.ListSpan = target.list.Span
-		} else if target.list.Level != 0 {
-			return drop, false
-		}
-		if after {
-			drop.BeforeByte = target.list.Span.End
-			for _, sibling := range target.list.Children {
-				if sibling.Kind == "ListItem" && sibling.Span.Start > target.node.Span.Start {
-					drop.BeforeByte = sibling.Span.Start
-					break
-				}
-			}
-		}
-		return drop, true
-	}
-	if after {
-		drop.BeforeByte = len(snapshot.Source)
-		for _, sibling := range snapshot.Skeleton {
-			if sibling.Span.Start > target.node.Span.Start {
-				drop.BeforeByte = sibling.Span.Start
-				break
-			}
-		}
-	}
-	return drop, true
-}
 
 func prepareGutterMove(state *model) (*session.Document, *markdownedit.Snapshot, bool) {
 	current := state.session.Current()
@@ -120,7 +58,7 @@ func moveRenderedBlockBy(state *model, blockIdx, delta int) bool {
 		return false
 	}
 	from := state.parsed.Blocks[blockIdx].Start
-	source, ok := gutterUnitAt(snapshot, from)
+	source, ok := command.GutterUnitAt(snapshot, from)
 	if !ok {
 		return false
 	}
@@ -129,17 +67,17 @@ func moveRenderedBlockBy(state *model, blockIdx, delta int) bool {
 		step = -1
 	}
 	maximumListLevel := 0
-	if source.node.Kind == "ListItem" {
-		maximumListLevel = source.list.Level
+	if source.Node.Kind == "ListItem" {
+		maximumListLevel = source.List.Level
 	}
 	for i := blockIdx + step; i >= 0 && i < len(state.parsed.Blocks); i += step {
 		// Arrow actions cross a sibling's entire subtree. The immediately
 		// preceding visual row can be its deepest child, not the sibling itself.
-		target, valid := gutterUnitAt(snapshot, state.parsed.Blocks[i].Start, maximumListLevel)
-		if !valid || target.node.Span.Start < source.node.Span.End && target.node.Span.End > source.node.Span.Start {
+		target, valid := command.GutterUnitAt(snapshot, state.parsed.Blocks[i].Start, maximumListLevel)
+		if !valid || target.Node.Span.Start < source.Node.Span.End && target.Node.Span.End > source.Node.Span.Start {
 			continue
 		}
-		drop, valid := gutterDropTarget(snapshot, source, target, step > 0)
+		drop, valid := command.GutterDropTarget(snapshot, source, target, step > 0)
 		if valid {
 			return applyGutterMove(state, current, string(snapshot.Source), from, drop)
 		}
@@ -153,12 +91,12 @@ func reorderRenderedBlockTo(state *model, fromIdx, toIdx int) bool {
 		return false
 	}
 	from := state.parsed.Blocks[fromIdx].Start
-	source, sourceOK := gutterUnitAt(snapshot, from)
-	target, targetOK := gutterUnitAt(snapshot, state.parsed.Blocks[toIdx].Start)
+	source, sourceOK := command.GutterUnitAt(snapshot, from)
+	target, targetOK := command.GutterUnitAt(snapshot, state.parsed.Blocks[toIdx].Start)
 	if !sourceOK || !targetOK {
 		return false
 	}
-	drop, ok := gutterDropTarget(snapshot, source, target, toIdx > fromIdx)
+	drop, ok := command.GutterDropTarget(snapshot, source, target, toIdx > fromIdx)
 	return ok && applyGutterMove(state, current, string(snapshot.Source), from, drop)
 }
 
@@ -185,8 +123,8 @@ func paintGutterDragFeedback(state *model, canvas *gfx.Canvas, palette colors, c
 		y := originY + block.top - 3
 		if state.gutter.dragAfter {
 			y = originY + block.top + block.height + 3
-			if unit, ok := gutterUnitAt(state.gutter.dragSnapshot, state.parsed.Blocks[index].Start); ok {
-				for i := index + 1; i < len(state.preview.blocks) && state.parsed.Blocks[i].Start < unit.node.Span.End; i++ {
+			if unit, ok := command.GutterUnitAt(state.gutter.dragSnapshot, state.parsed.Blocks[index].Start); ok {
+				for i := index + 1; i < len(state.preview.blocks) && state.parsed.Blocks[i].Start < unit.Node.Span.End; i++ {
 					y = originY + state.preview.blocks[i].top + state.preview.blocks[i].height + 3
 				}
 			}

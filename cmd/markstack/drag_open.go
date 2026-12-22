@@ -9,6 +9,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/internal/markdownmedia"
 	"markstack/internal/workspace"
 )
 
@@ -19,14 +20,14 @@ func (state *model) onFileDrop(event gfx.FileDropEvent) (res gfx.EventResult) {
 	if hasBlockingOverlay(state) {
 		return gfx.EventResult{}
 	}
-	if event.Phase == gfx.FileDropLeave || event.X < 0 || event.X >= state.chrome.paneViewport || event.Y < 32 || event.Y >= state.chrome.dropHeight || state.tree.fileAction != fileActionNone {
+	if event.Phase == gfx.FileDropLeave || event.X < 0 || event.X >= state.chrome.viewport.Width || event.Y < 32 || event.Y >= state.chrome.viewport.Height || state.tree.fileAction != fileActionNone {
 		return gfx.EventResult{}
 	}
 	if state.pendingCompositionFocus() != (gfx.ID{}) {
 		return gfx.EventResult{}
 	}
 	if event.Phase == gfx.FileDropOver {
-		state.tree.dropActive = state.sidebar && !state.workspaceSearch.open && contains(state.tree.rect, ui.Point{X: event.X, Y: event.Y})
+		state.tree.dropActive = state.panes.Sidebar && !state.workspaceSearch.open && contains(state.tree.rect, ui.Point{X: event.X, Y: event.Y})
 		return gfx.EventResult{Handled: true}
 	}
 	if event.Phase != gfx.FileDropDrop {
@@ -67,7 +68,7 @@ func (state *model) handleDroppedPaths(paths []string, x, y float32) error {
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("不是受支持的文档：%s", path)
 		}
-		if isSupportedDropImage(path) {
+		if markdownmedia.IsSupportedDropImage(path) {
 			hasImage = true
 			continue
 		}

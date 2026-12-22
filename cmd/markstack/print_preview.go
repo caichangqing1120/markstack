@@ -11,6 +11,7 @@ import (
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/exportpdf"
 	"markstack/internal/exporttemplate"
+	"markstack/internal/publication"
 	"markstack/internal/workspace"
 )
 
@@ -34,18 +35,18 @@ func printPreviewWithOpener(state *model, opener func(string) error) {
 			return
 		}
 	}
-	source := state.expandWorkspaceBibTeXForExport(current, state.expandDocumentBytesForExport(current, []byte(current.Editor.CommittedString())))
+	source := publication.ExpandBibliography(state.session.Root, state.effectiveLocale(), current, state.session.ExpandDocumentBytesForExport(current, []byte(current.Editor.CommittedString())), state.preferences.PDFPreset)
 	source, loadImage, err := prepareExportMedia(state, current, source)
 	if err != nil {
 		showFeedback(state, feedbackError, err.Error(), err.Error())
 		return
 	}
-	font, err := loadPDFFont()
+	font, err := publication.LoadPDFFont()
 	if err != nil {
 		showFeedback(state, feedbackError, err.Error(), err.Error())
 		return
 	}
-	options, _ := buildPDFExportOptions(state.preferences, current.Title, !state.preferences.HidePDFTOC, state.preferences.PDFHeader, state.preferences.PDFFooter, state.preferences.PDFPreset)
+	options, _ := publication.BuildPDFExportOptions(state.preferences, current.Title, !state.preferences.HidePDFTOC, state.preferences.PDFHeader, state.preferences.PDFFooter, state.preferences.PDFPreset)
 	// Printing always uses publication paper and fonts, independently of screen appearance.
 	options.Theme = nil
 	options.Template, err = exporttemplate.LoadPDFTemplate(state.preferences.ExportTemplates.Set("pdf").Current())
@@ -59,7 +60,7 @@ func printPreviewWithOpener(state *model, opener func(string) error) {
 	}
 	data, err := render(source, loadImage, font, options)
 	if err != nil {
-		msg := pdfErrorText(state, err)
+		msg := publication.PDFErrorText(state.local, state.preferences.PDFEmojiFallback, err)
 		showFeedback(state, feedbackError, msg, msg)
 		return
 	}

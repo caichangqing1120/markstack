@@ -12,6 +12,7 @@ import (
 
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/session"
@@ -41,6 +42,9 @@ type workspaceSearchState struct {
 	savedQueryEditor *text.Editor
 	replaceEditor    *text.Editor
 	replaceOpen      bool
+	replaceScan      panelScan[workspace.ReplacePlan]
+	replaceRoot      string
+	replaceOptions   workspace.ReplaceOptions
 	editingReplace   bool
 	input            vivaapp.TextInput
 	rect             ui.Rect
@@ -129,50 +133,91 @@ func collectWorkspaceOpenBuffers(tabs []*session.Document) map[string]workspace.
 	return buffers
 }
 
-func (search *workspaceSearchState) buildReplaceChangeset(
-	root string,
-	tabs []*session.Document,
-	composing func(*session.Document) bool,
-	local func(string, string) string,
-) (id, title string, items []changesetFileItem, notice string, err error) {
-	if root == "" {
-		return "", "", nil, "", errors.New(local("请先打开工作区", "Open a workspace folder first"))
+func (search *workspaceSearchState) replacementOptions() workspace.ReplaceOptions {
+	return workspace.ReplaceOptions{
+		Query: search.currentQueryText(), Replacement: search.currentReplaceText(),
+		CaseSensitive: search.query.CaseSensitive, Regex: search.query.Regex, MarkdownOnly: search.query.MarkdownOnly,
 	}
-	query := search.currentQueryText()
-	if query == "" {
-		return "", "", nil, "", errors.New(local("输入关键词开始搜索", "Type to search workspace"))
+}
+
+func (search *workspaceSearchState) startReplace(state *model) {
+	search.cancelWorkspaceSearch()
+	root, options := state.session.Root, search.replacementOptions()
+	switch {
+	case root == "":
+		search.error = state.local("请先打开工作区", "Open a workspace folder first")
+	case options.Query == "":
+		search.error = state.local("输入关键词开始搜索", "Type to search workspace")
+	default:
+		if _, composing := search.queryEditor.Composition(); composing {
+			search.error = session.ErrCompositionPending.Error()
+			break
+		}
+		search.replaceRoot, search.replaceOptions = root, options
+		options.OpenBuffers = collectWorkspaceOpenBuffers(state.session.Tabs)
+		search.searching = true
+		search.replaceScan.start(state.invalidator.Invalidate, func(ctx context.Context) (workspace.ReplacePlan, error) {
+			return workspace.PlanWorkspaceReplace(ctx, root, options)
+		})
 	}
-	replacement := search.currentReplaceText()
-	opts := workspace.ReplaceOptions{
-		Query:         query,
-		Replacement:   replacement,
-		CaseSensitive: search.query.CaseSensitive,
-		Regex:         search.query.Regex,
-		MarkdownOnly:  search.query.MarkdownOnly,
-		OpenBuffers:   collectWorkspaceOpenBuffers(tabs),
+	state.invalidator.Invalidate()
+}
+
+func (search *workspaceSearchState) drainReplace(state *model) {
+	options := search.replaceOptions
+	if !search.open || !search.replaceOpen || state.session.Root != search.replaceRoot ||
+		search.currentQueryText() != options.Query || search.currentReplaceText() != options.Replacement ||
+		search.query.Regex != options.Regex || search.query.CaseSensitive != options.CaseSensitive || search.query.MarkdownOnly != options.MarkdownOnly {
+		search.cancelWorkspaceSearch()
+		return
 	}
-	plan, err := workspace.PlanWorkspaceReplace(context.Background(), root, opts)
+	result, ok := search.replaceScan.receive()
+	if !ok {
+		return
+	}
+	search.searching = false
+	search.replaceRoot, search.replaceOptions = "", workspace.ReplaceOptions{}
+	if state.session.Pending() != nil || hasBlockingOverlay(state) {
+		return
+	}
+	err := result.err
+	if err == nil {
+		err = search.showReplacement(state, result.data, options.Query, options.Replacement)
+	}
 	if err != nil {
-		return "", "", nil, "", err
+		search.error = err.Error()
+		state.message = search.error
+		state.showToast(search.error, search.error)
 	}
+	state.invalidator.Invalidate()
+}
+
+func (search *workspaceSearchState) showReplacement(state *model, plan workspace.ReplacePlan, query, replacement string) error {
+	local := state.local
 	for _, file := range plan.Files {
-		for _, tab := range tabs {
+		for _, tab := range state.session.Tabs {
 			if tab != nil && tab.Path != "" && session.SameDocumentLocation(tab.Path, file.AbsPath) {
-				if composing != nil && composing(tab) {
-					return "", "", nil, "", session.ErrCompositionPending
+				if state.documentComposing(tab) {
+					return session.ErrCompositionPending
+				}
+				if state.hasCommittedProjectionFor(tab) || tab.CommittedText() != file.Original {
+					return workspace.ErrConflict
 				}
 			}
 		}
 	}
 	if len(plan.Files) == 0 {
+		var notice string
 		if plan.SkippedRichHTML > 0 {
 			notice = fmt.Sprintf(local("无匹配结果（已跳过 %d 个 .mh 富文本文档）", "No matches (skipped %d .mh rich HTML files)"), plan.SkippedRichHTML)
 		} else {
 			notice = local("无匹配结果", "No matches")
 		}
-		return "", "", nil, notice, nil
+		search.error, state.message = notice, notice
+		state.showToast(notice, notice)
+		return nil
 	}
-	items = make([]changesetFileItem, len(plan.Files))
+	items := make([]changesetFileItem, len(plan.Files))
 	for i, f := range plan.Files {
 		items[i] = changesetFileItem{
 			RelSlash:          f.RelSlash,
@@ -185,19 +230,19 @@ func (search *workspaceSearchState) buildReplaceChangeset(
 			sourceFingerprint: f.Fingerprint,
 		}
 	}
-	title = fmt.Sprintf(local("工作区替换：%s → %s（%d 处）", "Workspace Replace: %s → %s (%d matches)"), query, replacement, plan.TotalMatches)
+	title := fmt.Sprintf(local("工作区替换：%s → %s（%d 处）", "Workspace Replace: %s → %s (%d matches)"), query, replacement, plan.TotalMatches)
 	if plan.SkippedRichHTML > 0 {
 		title += fmt.Sprintf(local("，已跳过 %d 个 .mh", ", skipped %d .mh"), plan.SkippedRichHTML)
 	}
 	if plan.Truncated {
 		title += local("（已达上限截断）", " (truncated at limit)")
 	}
-	id = fmt.Sprintf("workspace-replace-%d", time.Now().UnixNano())
-	return id, title, items, "", nil
+	id := fmt.Sprintf("workspace-replace-%d", time.Now().UnixNano())
+	return state.enqueueWorkspaceChangeset(id, title, items)
 }
 
 func (state *model) openWorkspaceSearch() {
-	state.sidebar = true
+	state.panes.Sidebar = true
 	state.workspaceSearch.open = true
 	state.workspaceSearch.setEditingReplace(false)
 	state.focusRequest, state.focusReset = workspaceQueryID, true
@@ -216,26 +261,7 @@ func (state *model) closeWorkspaceSearch() {
 
 func (state *model) runWorkspaceSearch() {
 	if state.workspaceSearch.editingReplace && state.workspaceSearch.replaceOpen {
-		id, title, items, notice, err := state.workspaceSearch.buildReplaceChangeset(
-			state.session.Root, state.session.Tabs, state.documentComposing, state.local,
-		)
-		if err != nil {
-			state.workspaceSearch.error = err.Error()
-			state.message = err.Error()
-			state.showToast(err.Error(), err.Error())
-		} else if len(items) == 0 {
-			state.workspaceSearch.error = notice
-			state.message = notice
-			state.showToast(notice, notice)
-		} else {
-			state.workspaceSearch.error = ""
-			if eqErr := state.enqueueWorkspaceChangeset(id, title, items); eqErr != nil {
-				state.workspaceSearch.error = eqErr.Error()
-				state.message = eqErr.Error()
-				state.showToast(eqErr.Error(), eqErr.Error())
-			}
-		}
-		state.invalidator.Invalidate()
+		state.workspaceSearch.startReplace(state)
 		return
 	}
 	options := state.workspaceSearch.query
@@ -395,10 +421,6 @@ func (state *model) openWorkspaceResult(hit workspace.SearchHit) {
 	state.deferEditingFocus()
 }
 
-func (state *model) focusRenderedWorkspaceHit(source string, start, end int) bool {
-	return state.focusMarkdownSource(start, end, true)
-}
-
 func (state *model) startWorkspaceSearch(root string, options workspace.SearchOptions) {
 	state.workspaceSearch.cancelWorkspaceSearch()
 	search := &state.workspaceSearch
@@ -406,6 +428,7 @@ func (state *model) startWorkspaceSearch(root string, options workspace.SearchOp
 		options.OpenBuffers = collectWorkspaceOpenBuffers(state.session.Tabs)
 	}
 	search.query = options
+	search.query.OpenBuffers = nil
 	if root == "" {
 		search.error = state.local("请先打开工作区", "Open a workspace folder first")
 		return
@@ -447,6 +470,8 @@ func (state *workspaceSearchState) cancelWorkspaceSearch() {
 		search.cancel()
 		search.cancel = nil
 	}
+	search.replaceScan.stop()
+	search.replaceRoot, search.replaceOptions = "", workspace.ReplaceOptions{}
 	search.generation++
 	search.searching = false
 	search.truncated = false
@@ -456,6 +481,9 @@ func (state *workspaceSearchState) cancelWorkspaceSearch() {
 
 func (state *model) drainWorkspaceSearch() {
 	search := &state.workspaceSearch
+	if search.replaceScan.ready != nil {
+		search.drainReplace(state)
+	}
 	if search.events == nil {
 		return
 	}

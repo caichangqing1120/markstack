@@ -15,6 +15,7 @@ import (
 
 	"markstack/internal/exportdocx"
 	"markstack/internal/exporthtml"
+	"markstack/internal/markdownmedia"
 	"markstack/internal/syncbackup"
 	"markstack/internal/workspace"
 )
@@ -86,7 +87,7 @@ func TestBoundaryPublishAlias(t *testing.T) {
 			if !bytes.Equal(raw, data) {
 				return "", errors.New("wrong bytes")
 			}
-			mime := imageMimeForExt(filepath.Ext(name))
+			mime := markdownmedia.ImageMimeForExt(filepath.Ext(name))
 			if mime != "image/gif" {
 				t.Errorf("%q MIME %q", name, mime)
 			}
@@ -183,7 +184,7 @@ func TestBoundaryEscapedURICompat(t *testing.T) {
 }
 func TestBoundaryMHBudget(t *testing.T) {
 	s := syncSafetyModel(t)
-	ext := evalPathClean(t.TempDir())
+	ext := workspace.CleanResolvedPath(t.TempDir())
 	s.imageHost.cfg.Local.AuthorizedRoots = []string{ext}
 	file := filepath.Join(ext, "picture.png")
 	data := imagePNG(t, 2, 2)
@@ -209,7 +210,7 @@ func TestBoundaryOtherMarkdownConflict(t *testing.T) {
 	for _, ext := range []string{".md", ".markdown", ".mdx", ".mdown", ".mh", ".MD", ".MARKDOWN", ".MDX", ".MDOWN", ".MH"} {
 		t.Run(ext, func(t *testing.T) {
 			key := "workspace/note" + ext
-			base := map[string]string{key: sha256HexLocal([]byte("Original"))}
+			base := map[string]string{key: syncbackup.ContentHash([]byte("Original"))}
 			r := syncbackup.MergeTrees(base, map[string][]byte{key: []byte("Local")}, map[string][]byte{key: []byte("Remote")}, true, syncbackup.RemoteTreeMeta{}, "local", "local", time.Unix(100, 0))
 			if len(r.Conflicts) == 0 {
 				t.Fatalf("lost remote Markdown: merged=%q entries=%d", r.MergedRemote[key], len(r.MergedRemote))

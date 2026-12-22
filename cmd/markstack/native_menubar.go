@@ -5,10 +5,11 @@ import (
 	"runtime"
 
 	"github.com/vivaui/viva/keymap"
-	"markstack/cmd/markstack/vivaapp"
 
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/keybindings"
 	"markstack/internal/session"
+	"markstack/internal/themepack"
 )
 
 type nativeMenuKey struct {
@@ -76,12 +77,12 @@ func (m menuBarController) currentNativeMenuKey() nativeMenuKey {
 		lang:           string(state.effectiveLocale()),
 		dark:           effectiveDarkMode(state),
 		appearanceMode: state.preferences.AppearanceMode,
-		readingTheme:   canonicalThemeKey(state.preferences.ReadingTheme),
+		readingTheme:   themepack.CanonicalKey(state.preferences.ReadingTheme),
 		richCopyTheme:  state.preferences.RichCopyTheme,
 		mode:           state.mode,
-		sidebar:        state.sidebar,
-		outline:        state.outline,
-		aiChat:         state.outline && state.aiChat.selected,
+		sidebar:        state.panes.Sidebar,
+		outline:        state.panes.Outline,
+		aiChat:         state.panes.Outline && state.aiChat.selected,
 		hideFormat:     state.preferences.HideFormatBar,
 		hidePDFTOC:     state.preferences.HidePDFTOC,
 		typewriter:     state.preferences.TypewriterMode,
@@ -161,7 +162,7 @@ func (m menuBarController) buildNativeMenus() []vivaapp.Menu {
 		reg.nativeItem(cmdIDFileTemplateProposal),
 		reg.nativeItem(cmdIDFileOpenWelcome),
 	}
-	if customTemplates := state.workspaceCustomTemplates(); len(customTemplates) > 0 {
+	if customTemplates := session.CustomTemplates(state.session.Root); len(customTemplates) > 0 {
 		templateItems = append(templateItems, sep)
 		for _, tpl := range customTemplates {
 			tCopy := tpl
@@ -374,7 +375,7 @@ func (m menuBarController) buildNativeMenus() []vivaapp.Menu {
 	for _, t := range readingThemeSpecs {
 		themeItems = append(themeItems, reg.nativeItem(t.id))
 	}
-	for _, ct := range state.workspaceCustomThemes() {
+	for _, ct := range state.chrome.workspaceThemes(state.session.Root, state.settingsStore) {
 		ctCopy := ct
 		themeItems = append(themeItems, vivaapp.MenuBarItem{
 			Title:    ctCopy.Name,

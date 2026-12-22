@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	htmlnode "golang.org/x/net/html"
+
 	"markstack/internal/markdownmedia"
 	"markstack/internal/workspace"
 )
@@ -58,7 +59,7 @@ func CollectImageRefs(expanded []byte, rich bool, observed []string) (localRefs,
 		add(dest)
 	}
 	for dest := range set {
-		if IsRemoteImage(dest) {
+		if markdownmedia.IsRemoteImage(dest) {
 			remoteRefs = append(remoteRefs, dest)
 		} else {
 			localRefs = append(localRefs, dest)
@@ -67,8 +68,4 @@ func CollectImageRefs(expanded []byte, rich bool, observed []string) (localRefs,
 	sort.Strings(localRefs)
 	sort.Strings(remoteRefs)
 	return localRefs, remoteRefs
-}
-
-func IsRemoteImage(destination string) bool {
-	return strings.HasPrefix(strings.ToLower(destination), "https:") || strings.HasPrefix(strings.ToLower(destination), "http:")
 }

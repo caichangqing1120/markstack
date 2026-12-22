@@ -9,6 +9,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/workspace"
 )
@@ -250,7 +251,7 @@ func (state *model) activateGraphNode(node workspace.GraphNode, fromModal bool) 
 		if fromModal {
 			state.closeVaultGraphModal()
 		}
-		state.outline = true
+		state.panes.Outline = true
 		state.aiCtrl().selectRightPane("tags")
 		state.tags.activeTag = tagName
 		state.invalidator.Invalidate()

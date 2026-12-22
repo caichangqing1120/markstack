@@ -435,7 +435,7 @@ func selectedContextPoint(t *testing.T, state *model, driver *app.Driver) gfx.Po
 	hit := contextMenuHit(t, driver, renderedSelectionID)
 	for _, selected := range state.renderedContext.selectionHits {
 		point := gfx.Point{X: selected.X + selected.Width/2, Y: selected.Y + selected.Height/2}
-		if contains(hit, point) && state.renderedSelectionContainsPoint(point) {
+		if contains(hit, point) && state.renderedContext.containsSelection(state.previewRect, point) {
 			return point
 		}
 	}

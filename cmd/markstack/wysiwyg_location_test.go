@@ -1,13 +1,16 @@
 package main
 
 import (
-	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/markdown"
-	"github.com/vivaui/viva/text"
-	"markstack/internal/markdownedit"
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/markdown"
+	"github.com/vivaui/viva/text"
+
+	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 )
 
 func TestRenderedMappingUsesIntervalsBeforeText(t *testing.T) {
@@ -18,7 +21,7 @@ func TestRenderedMappingUsesIntervalsBeforeText(t *testing.T) {
 	for i := range blocks {
 		blocks[i].Visible = "different projection"
 	}
-	got := renderedMapping(&d, blocks)
+	got := markdownview.Mapping(&d, blocks)
 	for i, v := range got {
 		if v != i {
 			t.Fatalf("mapping=%v", got)
@@ -33,7 +36,7 @@ func TestSourceLocationRevealsHiddenContent(t *testing.T) {
 			state.session.Current().Replace(source)
 			clickID(t, driver, renderedModeID)
 			start := strings.Index(source, "needle")
-			if !state.focusRenderedWorkspaceHit(source, start, start+6) {
+			if !state.focusMarkdownSource(start, start+6, true) {
 				t.Fatal("source location rejected")
 			}
 			if state.mode != renderedMode || state.session.Current().Text() != source || state.message != "" {
@@ -104,7 +107,7 @@ func TestSourceLocationFormattedMathParagraph(t *testing.T) {
 	start := strings.Index(source, "重点")
 	if !state.focusMarkdownSource(start, start+len("重点"), true) || !state.rich.active {
 		l := markdownedit.NewLocator([]byte(source))
-		t.Fatalf("formatted target not activated: location=%+v blocks=%+v rendered=%q", state.sourceLocation, l.Blocks, renderedPlain(&state.parsed, 0))
+		t.Fatalf("formatted target not activated: location=%+v blocks=%+v rendered=%q", state.sourceLocation, l.Blocks, markdownview.Plain(&state.parsed, 0))
 	}
 }
 

@@ -8,8 +8,10 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+
 	"markstack/internal/markdownsyntax"
 	"markstack/internal/privatefile"
+	"markstack/internal/session"
 	"markstack/internal/typolint"
 	"markstack/internal/workspace"
 )
@@ -26,7 +28,7 @@ type writingProof struct {
 const writingDictionaryName = typolint.WritingDictionaryName
 
 func writingDictionary(state *model, edit bool) ([]writingTerm, error) {
-	store, err := defaultPreferencesStore()
+	store, err := session.DefaultPreferencesStore()
 	if err != nil {
 		return nil, err
 	}

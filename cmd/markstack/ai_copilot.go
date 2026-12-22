@@ -4,20 +4,24 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/text"
-	"markstack/cmd/markstack/vivaapp"
-	"markstack/internal/aiclient"
-	"markstack/internal/editproposal"
-	"markstack/internal/markdownedit"
-	"markstack/internal/mcpbridge"
-	"markstack/internal/mcpclient"
-	"markstack/internal/workspace"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/text"
+
+	"markstack/cmd/markstack/vivaapp"
+	"markstack/internal/aiclient"
+	"markstack/internal/aicontext"
+	"markstack/internal/editproposal"
+	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
+	"markstack/internal/mcpbridge"
+	"markstack/internal/mcpclient"
+	"markstack/internal/workspace"
 )
 
 var (
@@ -73,7 +77,7 @@ type aiRunParams struct {
 	WholeDoc         bool
 	MaxTokens        int
 	Resources        []mcpResourceRef
-	VaultRefs        []aiVaultCapsule
+	VaultRefs        []aicontext.VaultCapsule
 	PriorInstruction string
 	PriorDraft       string
 	Refinement       string
@@ -89,7 +93,7 @@ type aiPromptBar struct {
 	input           vivaapp.TextInput
 	returnFocus     gfx.ID
 	resources       []mcpResourceRef
-	vaultRefs       []aiVaultCapsule
+	vaultRefs       []aicontext.VaultCapsule
 	template        int
 }
 
@@ -370,9 +374,9 @@ func (ctrl aiController) aiDocumentRange(value string, focus gfx.ID) (start, end
 
 func (ctrl aiController) aiReadingRange(value string) (start, end int, selected bool) {
 	if !ctrl.state.reading.Selection.Empty() && readingSelectionValid(&ctrl.state.reading, ctrl.state.mode, ctrl.state.session.Current()) {
-		selection := ctrl.state.readingHighlight()
+		selection := readingHighlight(&ctrl.state.reading)
 		blocks := ctrl.state.preview.sourceBlocks
-		from, to, prefix, suffix, ok := renderedSelectionSourceRange([]byte(value), blocks, renderedMapping(&ctrl.state.parsed, blocks), selection.first, selection.last, selection.firstOffset, selection.lastOffset)
+		from, to, prefix, suffix, ok := renderedSelectionSourceRange([]byte(value), blocks, markdownview.Mapping(&ctrl.state.parsed, blocks), selection.first, selection.last, selection.firstOffset, selection.lastOffset)
 		if ok && from < to && prefix == "" && suffix == "" && editproposal.ValidateRange(value, from, to) == nil {
 			return from, to, true
 		}
@@ -487,7 +491,7 @@ func (ctrl aiController) aiContextRange(menu renderedContextMenu) (start, end in
 
 func aiCodeBlockBounds(source string, block markdownedit.Block) (int, int) {
 	if block.Kind == markdownedit.FencedCode && !block.Code.Math && block.Code.Start > 0 {
-		return formatLineStart(source, block.Code.Start-1), formatLineEnd(source, block.Code.End)
+		return markdownedit.FormatLineStart(source, block.Code.Start-1), markdownedit.FormatLineEnd(source, block.Code.End)
 	}
 	return block.Start, block.End
 }

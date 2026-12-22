@@ -8,10 +8,12 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
-	"markstack/cmd/markstack/vivaapp"
 
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
+	"markstack/internal/markdownview"
 	"markstack/internal/richedit"
+
 	htmlcommand "markstack/internal/richedit/command"
 	"markstack/internal/session"
 )
@@ -161,7 +163,7 @@ func (state *model) paintRichHTML(canvas *gfx.Canvas, theme ui.Theme, palette co
 func (state *model) paintRichHTMLBlock(canvas *gfx.Canvas, palette colors, block *richedit.Block, blockIndex, leafBase int, left, top, width float32) float32 {
 	scale := float32(1)
 	if state.mode == readMode {
-		scale = state.readingSize() / 16
+		scale = float32(state.preferences.ReadingSize) / 16
 	}
 	size, lineHeight := 16*scale, 27*scale
 	indent := float32(0)
@@ -214,7 +216,7 @@ func (state *model) paintRichHTMLBlock(canvas *gfx.Canvas, palette colors, block
 	for leafIndex, leaf := range block.Leaves {
 		style := gfx.TextStyle{Size: size, Weight: gfx.WeightRegular, Color: palette.ink, Italic: leaf.Italic, Mono: leaf.Mono, Face: state.bodyFace(), MonoFace: state.codeFace()}
 		if leaf.Mono && state.preferences.CodeSize != 0 {
-			style.Size = state.codeSize()
+			style.Size = state.preferences.CodeFontSize()
 		}
 		if block.Kind == richedit.Heading || leaf.Bold {
 			style.Weight = gfx.WeightSemibold
@@ -326,21 +328,24 @@ func (state *model) paintRichHTMLBlock(canvas *gfx.Canvas, palette colors, block
 		}
 		for segmentIndex := range segments {
 			segment := &segments[segmentIndex]
+			// The missing-image icon is painted, but is not part of the alt text.
+			// Retain the measured row and keep it out of text selection, like a loaded image.
+			if missingImage {
+				continue
+			}
 			segment.bounds.Width = max(1, htmlTextAdvance(canvas, value[segment.start:segment.end], style))
 			if leaf.Visible == "" {
 				segment.bounds.Width = max(18, segment.bounds.Width)
 			} else {
 				segment.bounds.Width += 3
 			}
+			state.html.leafTargets = append(state.html.leafTargets, htmlLeafTarget{
+				blockIndex: blockIndex, leafIndex: leafIndex, visibleStart: visibleOffset - len(leaf.Visible),
+				value: value, segment: *segment,
+			})
 		}
 		if leafIndex+1 < len(block.Leaves) && leaf.ImageSource == "" && leaf.Visible != "" {
 			x += 3
-		}
-		for _, segment := range segments {
-			state.html.leafTargets = append(state.html.leafTargets, htmlLeafTarget{
-				blockIndex: blockIndex, leafIndex: leafIndex, visibleStart: visibleOffset - len(leaf.Visible),
-				value: value, segment: segment,
-			})
 		}
 		if state.mode == readMode && leaf.SafeLink && !block.ReadOnly {
 			id := htmlLinks.At(len(state.html.links))
@@ -483,7 +488,7 @@ func (state *model) onHTMLTextEvent(event vivaapp.TextEvent) (vivaapp.TextState,
 	view := &state.html
 	current := state.session.Current()
 	if event.Kind == vivaapp.TextCommandEvent && (event.Command == vivaapp.TextUndo || event.Command == vivaapp.TextRedo) {
-		return state.stepHTMLHistory(event.Command == vivaapp.TextUndo), nil
+		return state.html.stepHistory(state.session.Current(), event.Command == vivaapp.TextUndo), nil
 	}
 	if view.atomic {
 		return state.onHTMLAtomicText(event)
@@ -507,7 +512,7 @@ func (state *model) onHTMLTextEvent(event vivaapp.TextEvent) (vivaapp.TextState,
 		view.compositionLive = false
 		return view.nativeTextState(), nil
 	}
-	if _, composing := view.input.Composition(); composing && htmlSelectionEvent(event) {
+	if _, composing := view.input.Composition(); composing && textSelectionEvent(event) {
 		return view.nativeTextState(), nil
 	}
 	if view.crossSelection != nil {
@@ -626,24 +631,6 @@ func unsupportedLeafText(value string) bool {
 	return strings.ContainsAny(value, "\x00\r\n") || !utf8.ValidString(value)
 }
 
-func htmlSelectionEvent(event vivaapp.TextEvent) bool {
-	if event.Kind == vivaapp.TextSetSelection {
-		return true
-	}
-	if event.Kind != vivaapp.TextCommandEvent {
-		return false
-	}
-	switch event.Command {
-	case vivaapp.TextSelectAll,
-		vivaapp.TextMoveLeft, vivaapp.TextMoveRight, vivaapp.TextMoveLeftAndModifySelection, vivaapp.TextMoveRightAndModifySelection,
-		vivaapp.TextMoveLineStart, vivaapp.TextMoveLineEnd, vivaapp.TextMoveLineStartAndModifySelection, vivaapp.TextMoveLineEndAndModifySelection,
-		vivaapp.TextMoveDocumentStart, vivaapp.TextMoveDocumentEnd, vivaapp.TextMoveDocumentStartAndModifySelection, vivaapp.TextMoveDocumentEndAndModifySelection,
-		vivaapp.TextMoveWordLeft, vivaapp.TextMoveWordRight, vivaapp.TextMoveWordLeftAndModifySelection, vivaapp.TextMoveWordRightAndModifySelection:
-		return true
-	}
-	return false
-}
-
 func htmlMutation(event vivaapp.TextEvent) bool {
 	switch event.Kind {
 	case vivaapp.TextInsert, vivaapp.TextSetMarked, vivaapp.TextPaste:
@@ -670,85 +657,19 @@ func (view *richHTMLView) refreshLeaf() {
 	view.leaf = block.Leaves[view.leafIndex]
 }
 
-func paintRichHTMLRun(canvas *gfx.Canvas, value string, style gfx.TextStyle, left, right float32, x, y *float32, lineHeight float32, underline, strike bool, visit func(start, end int, bounds ui.Rect)) {
-	position := 0
-	for len(value) > 0 {
-		available := max(8, right-*x-4)
-		row, next := canvas.WrapRow(value, 0, style.Size, style.Weight, available)
-		segment := value[row.Start:row.End]
-		measured := htmlTextAdvance(canvas, segment, style)
-		if measured > right-*x && *x > left {
-			*x, *y = left, *y+lineHeight
+func (state *richHTMLView) richHTMLHeadingEntries() []markdownview.Entry {
+	var entries []markdownview.Entry
+	last, offset := 0, 0
+	for _, block := range state.parsed.Blocks {
+		if block.Kind != richedit.Heading {
 			continue
 		}
-		if segment != "" {
-			bounds := ui.Rect{X: *x, Y: *y, Width: min(measured+2, right-*x), Height: lineHeight}
-			if visit != nil {
-				visit(position+row.Start, position+row.End, bounds)
-			}
-			canvas.Label(segment, bounds, style)
-			if underline || strike {
-				lineY := *y + lineHeight - 5
-				if strike {
-					lineY = *y + lineHeight/2
-				}
-				canvas.Fill(ui.Rect{X: *x, Y: lineY, Width: min(measured, right-*x), Height: 1}, style.Color)
-			}
-			*x += measured
-		}
-		if next < 0 {
-			break
-		}
-		position += next
-		value = value[next:]
-		*x, *y = left, *y+lineHeight
-	}
-}
-
-func paintRichHTMLText(canvas *gfx.Canvas, value string, style gfx.TextStyle, left, top, width, lineHeight float32) float32 {
-	x, y := left, top
-	paintRichHTMLRun(canvas, value, style, left, left+width, &x, &y, lineHeight, false, false, nil)
-	return max(lineHeight, y-top+lineHeight)
-}
-
-func (state *model) paintRichHTMLTable(canvas *gfx.Canvas, palette colors, first, end, leafBase int, left, top, width float32) float32 {
-	columns := 1
-	for _, cell := range state.html.parsed.Blocks[first:end] {
-		columns = max(columns, cell.Column+1)
-	}
-	cellWidth := width / float32(columns)
-	y := top
-	for rowStart := first; rowStart < end; {
-		rowEnd := rowStart + 1
-		for rowEnd < end && state.html.parsed.Blocks[rowEnd].Row == state.html.parsed.Blocks[rowStart].Row {
-			rowEnd++
-		}
-		rowHeight := float32(34)
-		for index := rowStart; index < rowEnd; index++ {
-			cell := &state.html.parsed.Blocks[index]
-			state.html.blockY[index] = y - (state.html.rect.Y - state.html.scroll)
-			x := left + float32(cell.Column)*cellWidth
-			contentHeight := state.paintRichHTMLBlock(canvas, palette, cell, index, leafBase, x+9, y+4, cellWidth-18)
-			rowHeight = max(rowHeight, contentHeight+8)
-			leafBase += len(cell.Leaves)
-		}
-		canvas.Fill(ui.Rect{X: left, Y: y, Width: width, Height: 1}, palette.border)
-		for column := 0; column <= columns; column++ {
-			canvas.Fill(ui.Rect{X: left + float32(column)*cellWidth, Y: y, Width: 1, Height: rowHeight}, palette.border)
-		}
-		y += rowHeight
-		rowStart = rowEnd
-	}
-	canvas.Fill(ui.Rect{X: left, Y: y - 1, Width: width, Height: 1}, palette.border)
-	return y - top
-}
-
-func (state *richHTMLView) richHTMLHeadingEntries() []outlineEntry {
-	var entries []outlineEntry
-	for _, block := range state.parsed.Blocks {
-		if block.Kind == richedit.Heading {
-			entries = append(entries, outlineEntry{Title: strings.TrimSpace(block.Visible), Level: block.Level, Rune: utf8.RuneCountInString(state.source[:block.Start])})
-		}
+		offset += utf8.RuneCountInString(state.source[last:block.Start])
+		last = block.Start
+		entries = append(entries, markdownview.Entry{
+			Title: strings.TrimSpace(block.Visible), Level: block.Level,
+			Start: block.Start, End: block.End, Rune: offset,
+		})
 	}
 	return entries
 }

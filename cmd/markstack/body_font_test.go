@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"markstack/internal/exporthtml"
+	"markstack/internal/session"
 )
 
 func TestBytesEqualStringZeroCopy(t *testing.T) {
@@ -21,19 +22,19 @@ func TestBytesEqualStringZeroCopy(t *testing.T) {
 
 func TestResolveBodyFontFamilyPriority(t *testing.T) {
 	installed := []string{"Helvetica Neue", "Georgia", "Noto Serif CJK SC", "Menlo", "JetBrains Mono"}
-	if got := resolveBodyFontFamily("", installed); got != "" {
+	if got := session.ResolveBodyFontFamily("", installed); got != "" {
 		t.Fatalf("system font = %q, want empty", got)
 	}
-	if got := resolveBodyFontFamily("system", installed); got != "" {
+	if got := session.ResolveBodyFontFamily("system", installed); got != "" {
 		t.Fatalf("system alias = %q, want empty", got)
 	}
-	if got := resolveBodyFontFamily("serif", installed); got != "Noto Serif CJK SC" {
+	if got := session.ResolveBodyFontFamily("serif", installed); got != "Noto Serif CJK SC" {
 		t.Fatalf("serif font = %q, want Noto Serif CJK SC", got)
 	}
-	if got := resolveBodyFontFamily("mono", installed); got != "JetBrains Mono" {
+	if got := session.ResolveBodyFontFamily("mono", installed); got != "JetBrains Mono" {
 		t.Fatalf("mono font = %q, want JetBrains Mono", got)
 	}
-	if got := resolveBodyFontFamily("serif", nil); got != "Georgia" {
+	if got := session.ResolveBodyFontFamily("serif", nil); got != "Georgia" {
 		t.Fatalf("serif fallback = %q, want Georgia", got)
 	}
 }

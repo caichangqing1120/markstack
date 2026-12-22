@@ -71,10 +71,25 @@ func (idx *WikiLinkIndex) ByBasename(base string) []string {
 	return slices.Clone(idx.byBase[strings.ToLower(base)])
 }
 
+// wikiCandidates keeps the open, indexing and rename paths in the same order.
+// A dot in a basename can be an explicit extension, so only extend bare names.
+func wikiCandidates(target string) []string {
+	if path.Ext(target) != "" {
+		return []string{target}
+	}
+	return []string{target, target + ".md", target + ".markdown", target + ".mdown"}
+}
+
 // Resolve resolves target relative to fromRel using the same precedence as ResolveWikiLinkTarget
 // (1: current document dir, 2: workspace root, 3: shortest basename match when target has no '/')
 // in O(1) memory lookups with zero filesystem I/O.
 func (idx *WikiLinkIndex) Resolve(fromRel, target string) (string, bool) {
+	return idx.resolve(fromRel, target, false)
+}
+
+// Only automatic edits require an unambiguous basename fallback. A user can
+// still navigate to the shortest matching name when several candidates exist.
+func (idx *WikiLinkIndex) resolve(fromRel, target string, requireUnique bool) (string, bool) {
 	target = strings.TrimSpace(filepath.ToSlash(target))
 	if target == "" {
 		if fromRel != "" && IsMarkdown(fromRel) {
@@ -86,14 +101,7 @@ func (idx *WikiLinkIndex) Resolve(fromRel, target string) (string, bool) {
 		return "", false
 	}
 
-	candidates := [4]string{target}
-	candCount := 1
-	if path.Ext(target) == "" {
-		candidates[1] = target + ".md"
-		candidates[2] = target + ".markdown"
-		candidates[3] = target + ".mdown"
-		candCount = 4
-	}
+	candidates := wikiCandidates(target)
 	fromDir := "."
 	if fromRel != "" {
 		fromDir = path.Dir(filepath.ToSlash(fromRel))
@@ -118,13 +126,13 @@ func (idx *WikiLinkIndex) Resolve(fromRel, target string) (string, bool) {
 	}
 
 	// 1. Relative to current document directory.
-	for i := range candCount {
+	for i := range candidates {
 		if got, ok := checkRel(path.Join(fromDir, candidates[i])); ok {
 			return got, true
 		}
 	}
 	// 2. Relative to workspace root.
-	for i := range candCount {
+	for i := range candidates {
 		if got, ok := checkRel(candidates[i]); ok {
 			return got, true
 		}
@@ -134,8 +142,12 @@ func (idx *WikiLinkIndex) Resolve(fromRel, target string) (string, bool) {
 		return "", false
 	}
 	bestMatch := ""
-	for i := range candCount {
-		if match, ok := idx.byBaseBest[strings.ToLower(candidates[i])]; ok {
+	for i := range candidates {
+		base := strings.ToLower(candidates[i])
+		if match, ok := idx.byBaseBest[base]; ok {
+			if requireUnique && (bestMatch != "" || len(idx.byBase[base]) != 1) {
+				return "", false
+			}
 			if bestMatch == "" || shorterWikiPath(match, bestMatch) {
 				bestMatch = match
 			}
@@ -390,10 +402,7 @@ func ResolveWikiLinkTarget(root, fromRel, target string) (string, bool) {
 	}
 	defer rootHandle.Close()
 
-	candidates := []string{target}
-	if path.Ext(target) == "" {
-		candidates = append(candidates, target+".md", target+".markdown", target+".mdown")
-	}
+	candidates := wikiCandidates(target)
 	fromDir := "."
 	if fromRel != "" {
 		fromDir = path.Dir(filepath.ToSlash(fromRel))

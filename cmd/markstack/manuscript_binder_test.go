@@ -114,14 +114,14 @@ func TestH46ManuscriptBinderPreviewAndNonBlockingExport(t *testing.T) {
 		if p.err != nil {
 			t.Fatalf("manuscript publication preview render failed: %v", p.err)
 		}
-		if !p.request.manuscript || p.request.manuscriptRoot != root || p.request.offset != -1 {
-			t.Fatalf("unexpected manuscript publication request state: manuscript=%v root=%q offset=%d", p.request.manuscript, p.request.manuscriptRoot, p.request.offset)
+		if !p.request.Manuscript || p.request.ManuscriptRoot != root || p.request.Offset != -1 {
+			t.Fatalf("unexpected manuscript publication request state: manuscript=%v root=%q offset=%d", p.request.Manuscript, p.request.ManuscriptRoot, p.request.Offset)
 		}
-		if !bytes.HasPrefix(p.result.data, []byte("%PDF-")) || len(p.result.proof.Pages) == 0 {
-			t.Fatalf("expected rendered PDF pages in manuscript preview, got %d bytes / %d pages", len(p.result.data), len(p.result.proof.Pages))
+		if !bytes.HasPrefix(p.result.Data, []byte("%PDF-")) || len(p.result.Proof.Pages) == 0 {
+			t.Fatalf("expected rendered PDF pages in manuscript preview, got %d bytes / %d pages", len(p.result.Data), len(p.result.Proof.Pages))
 		}
 		hasPunctIssue := false
-		for _, issue := range p.result.issues {
+		for _, issue := range p.result.Issues {
 			if issue.Kind == "punctuation" {
 				hasPunctIssue = true
 				// Single-document source fix/jump must be no-op in manuscript mode.
@@ -130,10 +130,10 @@ func TestH46ManuscriptBinderPreviewAndNonBlockingExport(t *testing.T) {
 			}
 		}
 		if !hasPunctIssue {
-			t.Fatalf("expected punctuation preflight issue from compiled manuscript, got %+v", p.result.issues)
+			t.Fatalf("expected punctuation preflight issue from compiled manuscript, got %+v", p.result.Issues)
 		}
 		for _, choice := range p.repairChoices(s) {
-			if choice.mode == "dedupe" {
+			if choice.Mode == "dedupe" {
 				t.Fatalf("manuscript preview must not offer single-doc source text repair: %+v", choice)
 			}
 		}
@@ -142,8 +142,8 @@ func TestH46ManuscriptBinderPreviewAndNonBlockingExport(t *testing.T) {
 		p.options.Preset = "academic"
 		p.refresh(s)
 		pumpAIUntil(t, d, func() bool { return p.scan.ready == nil })
-		if p.err != nil || !strings.Contains(p.request.source, "The TeXbook[M].") {
-			t.Fatalf("expected academic GB/T 7714 citation in refreshed manuscript preview: err=%v source=%s", p.err, p.request.source)
+		if p.err != nil || !strings.Contains(p.request.Source, "The TeXbook[M].") {
+			t.Fatalf("expected academic GB/T 7714 citation in refreshed manuscript preview: err=%v source=%s", p.err, p.request.Source)
 		}
 
 		// Export directly from manuscript preview.

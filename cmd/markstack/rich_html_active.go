@@ -1,74 +1,15 @@
 package main
 
 import (
+	"unicode/utf8"
+
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/richedit"
 	htmlcommand "markstack/internal/richedit/command"
-	"sort"
-	"unicode/utf8"
 )
 
-// htmlStyleRun uses block-visible bytes; markup never enters the input editor.
-type htmlStyleRun struct {
-	start, end int
-	leaf       richedit.Leaf
-}
-
-func htmlStyleRuns(block richedit.Block, value string) []htmlStyleRun {
-	var original []htmlStyleRun
-	at := 0
-	for _, leaf := range block.Leaves {
-		original = append(original, htmlStyleRun{at, at + len(leaf.Visible), leaf})
-		at += len(leaf.Visible)
-	}
-	diff := htmlcommand.Diff([]byte(block.Visible), []byte(value))
-	if len(diff) == 0 {
-		return original
-	}
-	p := diff[0]
-	delta := len(p.Text) - (p.End - p.Start)
-	owner := -1
-	for i, r := range original {
-		if r.leaf.ImageSource == "" && r.start <= p.Start && (p.Start < r.end || p.Start == p.End && p.Start == r.end) {
-			owner = i
-			break
-		}
-	}
-	if owner < 0 && len(original) > 0 {
-		owner = len(original) - 1
-	}
-	var runs []htmlStyleRun
-	for i, r := range original {
-		if r.start < p.Start {
-			end := min(r.end, p.Start)
-			if end > r.start {
-				runs = append(runs, htmlStyleRun{r.start, end, r.leaf})
-			}
-		}
-		if i == owner && len(p.Text) > 0 {
-			runs = append(runs, htmlStyleRun{p.Start, p.Start + len(p.Text), r.leaf})
-		}
-		if r.end > p.End {
-			start := max(r.start, p.End)
-			if r.end > start {
-				runs = append(runs, htmlStyleRun{start + delta, r.end + delta, r.leaf})
-			}
-		}
-		if r.leaf.ImageSource != "" && r.start == r.end {
-			pos := r.start
-			if pos > p.End {
-				pos += delta
-			}
-			runs = append(runs, htmlStyleRun{pos, pos, r.leaf})
-		}
-	}
-	if len(runs) == 0 {
-		runs = append(runs, htmlStyleRun{0, len(value), richedit.Leaf{}})
-	}
-	sort.SliceStable(runs, func(i, j int) bool { return runs[i].start < runs[j].start })
-	return runs
-}
 func (state *model) paintHTMLActiveBlock(canvas *gfx.Canvas, palette colors, block *richedit.Block, index int, left, top, width, size, lineHeight float32) float32 {
 	v := &state.html
 	if state.confirmationCompositionFocus() == htmlInputID {
@@ -78,11 +19,11 @@ func (state *model) paintHTMLActiveBlock(canvas *gfx.Canvas, palette colors, blo
 	value := v.input.String()
 	x, y := left, top
 	v.wrapCanvas = canvas
-	for _, run := range htmlStyleRuns(*block, value) {
-		l := run.leaf
+	for _, run := range htmlcommand.StyleRuns(*block, value) {
+		l := run.Leaf
 		style := gfx.TextStyle{Size: size, Color: palette.ink, Italic: l.Italic, Mono: l.Mono, Face: state.bodyFace(), MonoFace: state.codeFace()}
 		if l.Mono && state.preferences.CodeSize != 0 {
-			style.Size = state.codeSize()
+			style.Size = state.preferences.CodeFontSize()
 		}
 		if l.Bold || block.Kind == richedit.Heading {
 			style.Weight = gfx.WeightSemibold
@@ -111,16 +52,16 @@ func (state *model) paintHTMLActiveBlock(canvas *gfx.Canvas, palette colors, blo
 				canvas.Label("▧", r, style)
 			}
 			canvas.HitWithOptions(htmlImages.At(flat), r, state.local("选择 HTML 图片", "Select HTML image"), gfx.HitOptions{Role: gfx.RoleButton})
-			v.segments = append(v.segments, htmlTextSegment{start: run.start, end: run.end, bounds: r, style: style})
+			v.segments = append(v.segments, htmlTextSegment{start: run.Start, end: run.End, bounds: r, style: style})
 			x, y = left, y+r.Height+8
 			continue
 		}
-		content := value[run.start:run.end]
+		content := value[run.Start:run.End]
 		if content == "" {
 			content = " "
 		}
 		paintRichHTMLRun(canvas, content, style, left, left+width, &x, &y, lineHeight, l.Underline, l.Strike, func(a, z int, bounds ui.Rect) {
-			start, end := min(run.start+a, len(value)), min(run.start+z, len(value))
+			start, end := min(run.Start+a, len(value)), min(run.Start+z, len(value))
 			bounds.Width = max(1, htmlTextAdvance(canvas, value[start:end], style))
 			if start == end {
 				bounds.Width = max(18, bounds.Width)

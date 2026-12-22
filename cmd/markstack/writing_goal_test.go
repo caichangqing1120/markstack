@@ -9,6 +9,7 @@ import (
 
 	"markstack/internal/editorcore"
 	"markstack/internal/markdownmedia"
+	"markstack/internal/workspace"
 )
 
 func TestWritingGoalProgressAndPresets(t *testing.T) {
@@ -49,7 +50,7 @@ func TestMediaManagerToggleSelectAllOrphans(t *testing.T) {
 }
 
 func TestH48DocInfoCardProseWordsLazyCacheAndDailyGoalRollover(t *testing.T) {
-	dir := evalPathClean(t.TempDir())
+	dir := workspace.CleanResolvedPath(t.TempDir())
 	filePath := filepath.Join(dir, "novel.md")
 	initial := "---\ntitle: Chapter One\n---\n\n<!-- hidden comment -->\n\n# 标题\n\n这是**正文**与[链接](https://example.com/very/long/url)。\n"
 	if err := os.WriteFile(filePath, []byte(initial), 0644); err != nil {
@@ -70,22 +71,22 @@ func TestH48DocInfoCardProseWordsLazyCacheAndDailyGoalRollover(t *testing.T) {
 	}
 
 	// Verify lazy cache: before opening DocInfoCard, docInfoValid stays false on edits.
-	state.stats.updateSummary(initial)
-	if state.stats.docInfoValid {
+	state.stats.Update(initial)
+	if state.stats.DocInfoValid {
 		t.Fatal("expected docInfoValid to stay false until DocInfoCard opens")
 	}
 
 	// Open DocInfoCard -> lazily computes prose words and records day1 baseline (net = 0).
 	clickID(t, driver, statusStatsID)
-	if !state.chrome.statsOpen || !state.stats.docInfoValid {
-		t.Fatalf("expected DocInfoCard open with docInfoValid=true, got open=%v valid=%v", state.chrome.statsOpen, state.stats.docInfoValid)
+	if !state.chrome.statsOpen || !state.stats.DocInfoValid {
+		t.Fatalf("expected DocInfoCard open with docInfoValid=true, got open=%v valid=%v", state.chrome.statsOpen, state.stats.DocInfoValid)
 	}
 	wantProse1 := editorcore.CountProseWords(initial).Words
-	if state.stats.docInfoProseWords != wantProse1 {
-		t.Fatalf("docInfoProseWords = %d, want %d", state.stats.docInfoProseWords, wantProse1)
+	if state.stats.DocInfoProseWords != wantProse1 {
+		t.Fatalf("docInfoProseWords = %d, want %d", state.stats.DocInfoProseWords, wantProse1)
 	}
-	if state.stats.wordCount <= wantProse1 {
-		t.Fatalf("expected raw wordCount (%d) > net proseWords (%d)", state.stats.wordCount, wantProse1)
+	if state.stats.WordCount <= wantProse1 {
+		t.Fatalf("expected raw wordCount (%d) > net proseWords (%d)", state.stats.WordCount, wantProse1)
 	}
 	if !hasText(driver, "净字数") || !hasText(driver, strconv.Itoa(wantProse1)) || !hasText(driver, "今日净增") {
 		t.Fatal("DocInfoCard missing net prose words or today's net row")

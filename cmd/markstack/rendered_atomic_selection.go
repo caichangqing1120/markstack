@@ -2,8 +2,10 @@ package main
 
 import (
 	"github.com/vivaui/viva/gfx"
+
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 )
 
 // Atomic ranges come from the source parser, never from visible card text.
@@ -49,7 +51,7 @@ func selectRenderedCard(state *model, row int) (gfx.EventResult, bool) {
 		}
 	}
 	sel := renderedSelection{active: true, documentID: current.ID, source: current.Text(), first: first, last: last,
-		anchorIndex: first, extentIndex: last, firstOffset: 0, lastOffset: len(renderedPlain(&state.parsed, last)),
+		anchorIndex: first, extentIndex: last, firstOffset: 0, lastOffset: len(markdownview.Plain(&state.parsed, last)),
 		visible:         current.Text()[s.Start:s.End],
 		sourceSelection: editing.Selection{Anchor: s.Start, Head: s.End, Card: s.Start}}
 	state.rich, state.table, state.codeBlock = renderedEditor{}, tableEditor{}, codeBlockEditor{}
@@ -86,10 +88,10 @@ func restoreRenderedAtomicSelection(state *model, sel editing.Selection, anchorI
 	}
 	state.rich = renderedEditor{documentID: current.ID, source: current.Text()}
 	state.selection = renderedSelection{active: true, documentID: current.ID, source: current.Text(), sourceSelection: sel,
-		first: first, last: last, anchorIndex: first, extentIndex: last, lastOffset: len(renderedPlain(&state.parsed, last)), visible: current.Text()[a:b]}
+		first: first, last: last, anchorIndex: first, extentIndex: last, lastOffset: len(markdownview.Plain(&state.parsed, last)), visible: current.Text()[a:b]}
 	if anchorIndex >= first && anchorIndex <= last {
 		state.selection.anchorIndex = anchorIndex
-		state.selection.anchorOffset = byteOffsetOfRune(renderedPlain(&state.parsed, anchorIndex), anchorCaret)
+		state.selection.anchorOffset = byteOffsetOfRune(markdownview.Plain(&state.parsed, anchorIndex), anchorCaret)
 	}
 	prepareAtomicSelectionProjection(state)
 	state.focusRequest = renderedSelectionID
@@ -122,7 +124,7 @@ func renderedDeletionSelection(state *model, selection renderedSelection) (editi
 	}{{selection.first, selection.firstOffset, true}, {selection.last, selection.lastOffset, false}} {
 		span, atomic := renderedAtomicRange(state, edge.row)
 		if !atomic {
-			if edge.row >= 0 && edge.row < len(state.parsed.Blocks) && (edge.start && edge.offset == 0 || !edge.start && edge.offset == len(renderedPlain(&state.parsed, edge.row))) {
+			if edge.row >= 0 && edge.row < len(state.parsed.Blocks) && (edge.start && edge.offset == 0 || !edge.start && edge.offset == len(markdownview.Plain(&state.parsed, edge.row))) {
 				l := markdownedit.NewLocator([]byte(selection.source))
 				i := l.BlockAt(state.parsed.Blocks[edge.row].Start)
 				if i >= 0 {
@@ -146,7 +148,7 @@ func renderedDeletionSelection(state *model, selection renderedSelection) (editi
 			}
 			a = span.Start
 		} else {
-			if edge.offset != len(renderedPlain(&state.parsed, edge.row)) {
+			if edge.offset != len(markdownview.Plain(&state.parsed, edge.row)) {
 				return s, false
 			}
 			b = span.End

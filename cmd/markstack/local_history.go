@@ -22,6 +22,8 @@ var (
 )
 
 type localHistoryModal struct {
+	selection    historydiff.Selection
+	layout       localHistoryLayout
 	open         bool
 	filePath     string
 	entries      []session.SnapshotEntry
@@ -108,7 +110,8 @@ func (state *model) deleteLocalSnapshot(index int) {
 func (state *model) syncLocalHistoryPreview() {
 	h := &state.panels.localHistory
 	if !h.open || len(h.entries) == 0 || h.selected < 0 || h.selected >= len(h.entries) {
-		h.previewID, h.previewText, h.previewLines, h.diff = "", "", nil, historydiff.DiffResult{}
+		h.selection, h.layout = historydiff.Selection{}, localHistoryLayout{}
+		h.previewID, h.previewDoc, h.previewText, h.previewLines, h.diff = "", "", "", nil, historydiff.DiffResult{}
 		return
 	}
 	entry := h.entries[h.selected]
@@ -119,6 +122,7 @@ func (state *model) syncLocalHistoryPreview() {
 	if h.previewID == entry.ID && h.previewDoc == curText {
 		return
 	}
+	h.selection, h.layout = historydiff.Selection{}, localHistoryLayout{}
 	raw, err := state.persistence.snapshots.Load(h.filePath, entry.ID)
 	if err != nil {
 		h.previewID, h.previewText, h.previewLines, h.previewDoc, h.diff = entry.ID, "", nil, curText, historydiff.DiffResult{}

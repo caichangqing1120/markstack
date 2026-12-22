@@ -9,6 +9,7 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+
 	"markstack/internal/session"
 )
 
@@ -21,7 +22,7 @@ func openBodyPickerFromSettings(t *testing.T, state *model, driver *app.Driver) 
 	found := false
 	for attempt := 0; attempt < 20 && !found; attempt++ {
 		for _, hit := range driver.Snapshot().Hits {
-			found = found || hit.ID == fontSlotButtons.At(int(fontBody))
+			found = found || hit.ID == fontSlotButtons.At(int(session.FontBody))
 		}
 		if !found {
 			scrollSettings(t, driver, 120)
@@ -30,18 +31,18 @@ func openBodyPickerFromSettings(t *testing.T, state *model, driver *app.Driver) 
 	if !found {
 		t.Fatal("body font picker is unreachable at the minimum window size")
 	}
-	clickID(t, driver, fontSlotButtons.At(int(fontBody)))
+	clickID(t, driver, fontSlotButtons.At(int(session.FontBody)))
 }
 
 func TestFontPickerSearchKeyboardPreviewAndMissingFamily(t *testing.T) {
-	choices := installedFontChoices([]string{"思源宋体", " Inter ", "inter", "Georgia", ""}, "")
+	choices := session.InstalledFontChoices([]string{"思源宋体", " Inter ", "inter", "Georgia", ""}, "")
 	if len(choices) != 3 || choices[0].Family != "Georgia" || choices[1].Family != "Inter" {
 		t.Fatalf("font enumeration is not trimmed, unique and sorted: %+v", choices)
 	}
-	if found := installedFontChoices([]string{"思源宋体", "Inter"}, "宋"); len(found) != 1 || found[0].Family != "思源宋体" {
+	if found := session.InstalledFontChoices([]string{"思源宋体", "Inter"}, "宋"); len(found) != 1 || found[0].Family != "思源宋体" {
 		t.Fatalf("Chinese family search=%+v", found)
 	}
-	if found := installedFontChoices([]string{"Inter", "Georgia"}, "iNT"); len(found) != 1 || found[0].Family != "Inter" {
+	if found := session.InstalledFontChoices([]string{"Inter", "Georgia"}, "iNT"); len(found) != 1 || found[0].Family != "Inter" {
 		t.Fatalf("case-insensitive family search=%+v", found)
 	}
 	previous := enumerateFontFamilies
@@ -66,8 +67,8 @@ func TestFontPickerSearchKeyboardPreviewAndMissingFamily(t *testing.T) {
 	if err := driver.Key(gfx.KeyDown, 0); err != nil {
 		t.Fatal(err)
 	}
-	if !state.settings.fontPicker.preview || state.fontFamily(fontBody) == "" || state.preferences.BodyFontFamily != "" {
-		t.Fatalf("arrow selection did not preview independently: picker=%+v effective=%q saved=%q", state.settings.fontPicker, state.fontFamily(fontBody), state.preferences.BodyFontFamily)
+	if !state.settings.fontPicker.preview || state.fontFamily(session.FontBody) == "" || state.preferences.BodyFontFamily != "" {
+		t.Fatalf("arrow selection did not preview independently: picker=%+v effective=%q saved=%q", state.settings.fontPicker, state.fontFamily(session.FontBody), state.preferences.BodyFontFamily)
 	}
 	after, err := os.ReadFile(store.Path)
 	if err != nil || !bytes.Equal(before, after) {
@@ -76,10 +77,10 @@ func TestFontPickerSearchKeyboardPreviewAndMissingFamily(t *testing.T) {
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
 		t.Fatal(err)
 	}
-	if state.settings.fontPicker.open || !state.settingsOpen || state.fontFamily(fontBody) != "" {
+	if state.settings.fontPicker.open || !state.settingsOpen || state.fontFamily(session.FontBody) != "" {
 		t.Fatal("Escape did not revert only the font preview")
 	}
-	state.openFontPicker(fontBody)
+	state.openFontPicker(session.FontBody)
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +101,7 @@ func TestFontPickerSearchKeyboardPreviewAndMissingFamily(t *testing.T) {
 	if err := state.applyPreferences(loaded); err != nil {
 		t.Fatal(err)
 	}
-	state.openFontPicker(fontBody)
+	state.openFontPicker(session.FontBody)
 	missing := false
 	for _, choice := range state.settings.fontPicker.choices {
 		missing = missing || choice.Family == "Removed Serif" && !choice.Available
@@ -116,7 +117,7 @@ func TestFontPickerSearchKeyboardPreviewAndMissingFamily(t *testing.T) {
 		t.Fatal("fallback overwrote the user's saved family")
 	}
 	enumerateFontFamilies = func() []string { return []string{"Removed Serif", "Inter"} }
-	state.openFontPicker(fontBody)
+	state.openFontPicker(session.FontBody)
 	for _, choice := range state.settings.fontPicker.choices {
 		if choice.Family == "Removed Serif" && choice.Available {
 			return
@@ -161,7 +162,7 @@ func TestFontPickerKeepsCaseVariantAndRestoresPointerFocus(t *testing.T) {
 			if err := driver.Pump(); err != nil {
 				t.Fatal(err)
 			}
-			if state.settings.fontPicker.open || driver.Snapshot().Focused != fontSlotButtons.At(int(fontBody)) {
+			if state.settings.fontPicker.open || driver.Snapshot().Focused != fontSlotButtons.At(int(session.FontBody)) {
 				t.Fatalf("pointer dismissal lost its trigger focus: %v", driver.Snapshot().Focused)
 			}
 		})
@@ -178,12 +179,12 @@ func TestRecommendedFontsRespectSlotsAndInstalledFamilies(t *testing.T) {
 	state.preferences.BodyFontFamily = "Georgia"
 	state.preferences.CodeFontFamily = "Consolas"
 	for _, tc := range []struct {
-		slot  fontSlot
+		slot  session.FontSlot
 		first string
-	}{{fontBody, "Open Sans"}, {fontUI, "Open Sans"}, {fontCode, "JetBrains Mono"}} {
+	}{{session.FontBody, "Open Sans"}, {session.FontUI, "Open Sans"}, {session.FontCode, "JetBrains Mono"}} {
 		state.openFontPicker(tc.slot)
 		choices := state.settings.fontPicker.choices
-		if len(choices) != len(installed)+1 || choices[0].Family != "" || choices[1].Family != tc.first || !recommendedFont(tc.slot, tc.first) {
+		if len(choices) != len(installed)+1 || choices[0].Family != "" || choices[1].Family != tc.first || !session.RecommendedFont(tc.slot, tc.first) {
 			t.Errorf("slot %d recommendations = %+v", tc.slot, choices)
 		}
 		state.closeFontPicker()
@@ -192,8 +193,8 @@ func TestRecommendedFontsRespectSlotsAndInstalledFamilies(t *testing.T) {
 		t.Fatal("recommendations overrode the user's font choices")
 	}
 	installed = append(installed, "Sarasa Mono SC")
-	state.openFontPicker(fontCode)
-	if !recommendedFont(fontCode, "Sarasa Mono SC") || recommendedFont(fontCode, "Open Sans") {
+	state.openFontPicker(session.FontCode)
+	if !session.RecommendedFont(session.FontCode, "Sarasa Mono SC") || session.RecommendedFont(session.FontCode, "Open Sans") {
 		t.Fatal("expected installed Sarasa Mono SC among the recommended code fonts")
 	}
 }

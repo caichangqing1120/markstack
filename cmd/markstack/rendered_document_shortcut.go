@@ -7,6 +7,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/workspace"
@@ -57,7 +58,7 @@ func (state *model) onRenderedDocumentHistoryShortcut(event gfx.KeyEvent) gfx.Ev
 	}
 	state.chrome.fileMenuOpen = false
 	state.syncRendered(current)
-	state.syncCodeBlock(current)
+	state.syncCodeBlockEdit(current, nil)
 	syncTableCell(state, current)
 	eventCommand := vivaapp.TextEvent{Kind: vivaapp.TextCommandEvent, Command: command}
 	var err error
@@ -116,7 +117,7 @@ func (state *model) revealRenderedHistoryTarget(canvas *gfx.Canvas, theme ui.The
 	case state.codeBlock.active && state.codeBlock.documentID == current.ID && state.codeBlock.source == current.Text():
 		index = state.codeBlock.renderedIndex
 	}
-	if index < 0 || index >= len(state.preview.blocks) && !(state.rich.active && state.virtualParagraphNeedsPlaceholder()) {
+	if index < 0 || index >= len(state.preview.blocks) && !(state.rich.active && state.rich.needsPlaceholder(&state.parsed)) {
 		return
 	}
 	top, height := float32(0), float32(26)
@@ -127,14 +128,14 @@ func (state *model) revealRenderedHistoryTarget(canvas *gfx.Canvas, theme ui.The
 	measure.SetTextEngine(&previewMeasurements{canvas: canvas})
 	switch {
 	case state.rich.active:
-		if state.virtualParagraphNeedsPlaceholder() {
+		if state.rich.needsPlaceholder(&state.parsed) {
 			top = state.virtualParagraphTop()
 		}
 		offset := byteOffsetOfRune(state.rich.input.String(), state.rich.input.Caret())
 		if v := state.rich.markers; v != nil && len(v.layout.technical) > 0 {
 			caret := v.layout.technicalCaret(canvas, v.viewAt(offset, state.rich.caretState.upstream), state.rich.caretState.upstream)
 			top, height = top+caret.Y-v.layout.technicalOrigin.Y, caret.Height
-		} else if state.activeMixedSpan() {
+		} else if state.rich.activeMixedSpan(&state.parsed, &state.preview) {
 			view := state.preview.blocks[index].view
 			view.Paint(&measure, components.MarkdownPaint{})
 			if caret, ok := view.CaretAt(offset); ok {
@@ -162,7 +163,7 @@ func (state *model) revealRenderedHistoryTarget(canvas *gfx.Canvas, theme ui.The
 		var view components.CodeEditor
 		view.Paint(&measure, theme, ui.Rect{Y: codeHeaderHeight, Width: width, Height: state.preview.blocks[index].height - codeHeaderHeight}, components.CodeEditorSnapshot{
 			Value: state.codeBlock.input.String(), Caret: byteOffsetOfRune(state.codeBlock.input.String(), state.codeBlock.input.Caret()),
-			Focused: true, ShowCaret: true, Wrap: true, FontSize: state.codeSize(), MonoFace: state.codeFace(),
+			Focused: true, ShowCaret: true, Wrap: true, FontSize: state.preferences.CodeFontSize(), MonoFace: state.codeFace(),
 		})
 		if caret, ok := view.CaretBounds(); ok {
 			top, height = top+caret.Y, caret.Height

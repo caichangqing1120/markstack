@@ -1,16 +1,19 @@
 package main
 
 import (
+	"strings"
+	"unicode"
+
 	"github.com/vivaui/viva/base"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 	"markstack/internal/workspace"
-	"strings"
-	"unicode"
 )
 
 func (state *model) paintDocument(canvas *gfx.Canvas, theme ui.Theme, palette colors, bounds ui.Rect) {
@@ -63,7 +66,6 @@ func (state *model) paintDocument(canvas *gfx.Canvas, theme ui.Theme, palette co
 	}
 	if current.Kind == workspace.RichHTMLKind {
 		if state.mode == readMode && state.preferences.ReadingTheme == "soft" {
-			palette = state.readingPalette(palette)
 			canvas.Fill(bounds, palette.background)
 		}
 		state.paintRichHTML(canvas, theme, palette, bounds)
@@ -120,160 +122,6 @@ func (state *model) paintDocument(canvas *gfx.Canvas, theme ui.Theme, palette co
 	state.paintSource(canvas, theme, palette, ui.Rect{X: x, Y: bounds.Y + topInset, Width: width, Height: bounds.Height - (topInset + 24)})
 }
 
-func (state *model) paintSource(canvas *gfx.Canvas, theme ui.Theme, palette colors, bounds ui.Rect) {
-	if bounds.Width < 40 || bounds.Height < 64 {
-		return
-	}
-	state.sourceRect = bounds
-	sourceTheme := theme
-	sourceTheme.Border = palette.background
-	sourceTheme.Ring = palette.background
-	sourceTheme.Input = ui.Color{}
-	sourceTheme.Metrics.FontSizeM = state.sourceSize()
-	current := state.session.Current()
-	if current.Kind == workspace.CodeKind && state.preferences.CodeSize != 0 {
-		sourceTheme.Metrics.FontSizeM = state.codeSize()
-	}
-	value := current.Text()
-	focused := canvas.Focused() == sourceID
-	selection := current.Editor.Selection()
-	byteAt := current.Editor.ByteOffset
-	if current.Kind == workspace.MarkdownKind && !current.ReadOnly() && !current.Composing() {
-		state.stats.updateSummary(value)
-		if state.stats.offsetsValid {
-			byteAt = state.stats.byteAt
-		}
-	}
-	label := state.local("Markdown 源码编辑器", "Markdown source editor")
-	switch current.Kind {
-	case workspace.RichHTMLKind:
-		label = state.local("HTML 原文编辑器", "HTML source editor")
-	case workspace.CodeKind:
-		label = state.local("代码编辑器", "Code editor")
-	case workspace.PlainKind:
-		label = state.local("纯文本编辑器", "Plain text editor")
-	}
-	snapshot := components.CodeEditorSnapshot{
-		ID: sourceID, Label: label, Value: value,
-		TabWidth:    state.codeTabSize(),
-		ScrollbarID: sourceScrollbarID,
-		Placeholder: state.local("开始写作…", "Start writing…"), Focused: focused, ShowCaret: focused,
-		SelectionStart: byteAt(selection.Start),
-		SelectionEnd:   byteAt(selection.End),
-		Caret:          byteAt(current.Editor.Caret()),
-	}
-	snapshot.MonoFace = state.codeFace()
-	if current.ReadOnly() {
-		snapshot.Label = largeFilePreviewLabel(state.local)
-		snapshot.ReadOnly = true
-		snapshot.ShowCaret = false
-		snapshot.Wrap = true
-		snapshot.FontSize = sourceTheme.Metrics.FontSizeM
-		state.source.Paint(canvas, sourceTheme, bounds, snapshot)
-		return
-	}
-	if marked, composing := current.Editor.Composition(); composing {
-		snapshot.CompositionStart = byteOffsetOfRune(value, marked.Start)
-		snapshot.CompositionEnd = byteOffsetOfRune(value, marked.End)
-	}
-	canvas.Clip(bounds.Inset(gfx.All(4)))
-	snapshot.FontSize, snapshot.Wrap, snapshot.Language = state.sourceSize(), true, "markdown"
-	if current.Kind == workspace.RichHTMLKind {
-		snapshot.Language, snapshot.LineNumbers = "html", true
-	} else if current.Kind == workspace.CodeKind {
-		snapshot.HorizontalScrollbarID = sourceHorizontalScrollbarID
-		language := codeLanguage(current.Path)
-		if language == "" {
-			language = codeLanguage(current.Title)
-		}
-		state.codeHighlight.Prepare(current.ID, value, language, palette, state.dark)
-		snapshot.Language, snapshot.LineNumbers, snapshot.CurrentLine, snapshot.MatchBrackets, snapshot.Wrap = language, true, true, true, false
-		if len(state.codeHighlight.lines) > 0 {
-			snapshot.HighlightLine = func(_ string, lineIndex int, line string, runs []components.CodeEditorRun) []components.CodeEditorRun {
-				return state.codeHighlight.Runs(lineIndex, line, runs)
-			}
-		}
-	} else if current.Kind == workspace.PlainKind {
-		snapshot.Language = ""
-	} else if current.Kind == workspace.MarkdownKind {
-		applySourceFolds(state, &snapshot)
-		snapshot.Decorations = buildSourceSpellDecorations(state, value)
-		if state.writing.sentence && !current.Composing() {
-			state.stats.updateSummary(value)
-			row := state.stats.lineAt(snapshot.Caret)
-			lineStart, lineEnd := state.stats.lineStarts[row], len(value)
-			if row+1 < len(state.stats.lineStarts) {
-				lineEnd = state.stats.lineStarts[row+1]
-			}
-			start, end := sentenceRange(value[lineStart:lineEnd], snapshot.Caret-lineStart)
-			start, end = start+lineStart, end+lineStart
-			snapshot.HighlightLine = func(_ string, index int, line string, runs []components.CodeEditorRun) []components.CodeEditorRun {
-				if index < 0 || index >= len(state.stats.lineStarts) {
-					return markdownSourceRuns(line, palette, runs)
-				}
-				at := state.stats.lineStarts[index]
-				return sentenceSourceRuns(state, line, palette, runs, start-at, end-at)
-			}
-		} else if state.preferences.FocusMode && !current.Composing() {
-			first, last := state.sourceFocusLines(snapshot.Caret)
-			snapshot.HighlightLine = func(_ string, index int, line string, runs []components.CodeEditorRun) []components.CodeEditorRun {
-				return state.sourceFocusRuns(line, palette, runs, index < first || index > last)
-			}
-		} else {
-			snapshot.Highlight = func(_ string, line string, runs []components.CodeEditorRun) []components.CodeEditorRun {
-				return markdownSourceRuns(line, palette, runs)
-			}
-		}
-	}
-	composingConfirmation := state.confirmationCompositionFocus() == sourceID
-	if composingConfirmation {
-		canvas.PushFocusScope(confirmScope)
-	}
-	frame := bounds
-	if current.Kind == workspace.MarkdownKind && state.preferences.TypewriterMode {
-		frame.Y += state.sourceShift
-	}
-	state.source.Paint(canvas, sourceTheme, frame, snapshot)
-	if len(snapshot.FoldMarkers) > 0 {
-		checkSourceFoldClick(state, canvas)
-	}
-	if view := state.navHistory.views[current]; view != nil && view.restoreScroll {
-		view.restoreScroll = false
-		if state.viewport.PendingSourceAnchor < 0 && snapshot.SelectionStart == snapshot.SelectionEnd && snapshot.Caret == view.position.Offset {
-			state.source.SetScrollY(view.position.SourceScroll)
-			canvas.RequestFrame()
-		}
-	}
-	if maxScroll := state.source.MaxScrollY(); maxScroll > 0 {
-		height := max(0, bounds.Height-16)
-		if !snapshot.HorizontalScrollbarID.IsZero() {
-			height = max(0, height-12)
-		}
-		track := ui.Rect{X: frame.X + frame.Width - 13, Y: frame.Y + 8, Width: 10, Height: height}
-		geometry := components.BeginScrollArea(nil, sourceTheme, track, ui.Size{Width: 10, Height: height + maxScroll}).Offset(0, state.source.ScrollY()).Geometry()
-		thumb := palette.muted
-		thumb.Alpha *= 0.65
-		canvas.Rounded(geometry.VerticalThumb, 5, thumb)
-		track.X -= 10
-		paintNavigationMarks(state, canvas, palette, track, true)
-	}
-	if current.Kind == workspace.MarkdownKind && !state.paintSourceAnchor(canvas, snapshot.Caret) && focused && state.preferences.TypewriterMode {
-		key := writingCaret{document: current.ID, mode: state.mode, offset: snapshot.Caret, viewport: bounds, source: value}
-		if caret, ok := state.source.CaretBounds(); ok {
-			previous := state.sourceWritingScroll()
-			target := previous + caret.Y + caret.Height/2 - (bounds.Y + bounds.Height/2)
-			state.setSourceWritingScroll(state.followWritingCaret(canvas, key, previous, target))
-			if previous != state.sourceWritingScroll() {
-				canvas.RequestFrame()
-			}
-		}
-	}
-	if composingConfirmation {
-		canvas.PopFocusScope()
-	}
-	canvas.Unclip()
-}
-
 func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette colors, bounds ui.Rect) (string, []markdownedit.Block) {
 	state.preview.perf.frameSeq++
 	syncRemoteImageResults(state)
@@ -285,7 +133,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		docID = current.ID
 		blocked = state.viewport.PendingAnchor >= 0 || state.anchor.Active || state.historyReveal
 	}
-	glideMinimum, glideMaximum := state.previewLimits(state.previewRect)
+	glideMinimum, glideMaximum := state.preview.scrollLimits(state.mode == renderedMode && state.preferences.TypewriterMode, state.previewRect)
 	if result := state.viewport.Step(canvas.Now(), canvas.HasClock(), canvas.ReduceMotion(), docID, state.mode, state.previewScroll, glideMinimum, glideMaximum, blocked); result.Apply {
 		state.previewScroll = result.Scroll
 		if result.RequestFrame {
@@ -315,7 +163,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		return previewImageBitmap(state, current, destination)
 	}
 	state.preview.hooks.resolveTransclusion = func(target, section string) (string, string, bool) {
-		return state.resolveTransclusionCard(nil, docPath, target, section)
+		return state.session.TransclusionCard(docPath, target, section)
 	}
 	state.preview.hooks.isDetailsOpen = func(blockStart int, defaultOpen bool) bool {
 		return state.cards.isDetailsBlockOpen(docID, blockStart, defaultOpen)
@@ -348,7 +196,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		state.invalidator.Invalidate()
 	}
 	state.preview.hooks.onOpenTransclusion = func(target, section string) {
-		state.openTranscludedTarget(target, section)
+		state.followMarkdownLink(workspace.WikiLinkDestination(target, section))
 	}
 	state.preview.hooks.onToggleFrontBool = nil
 	// Existing Markdown cards allow a single boolean toggle while reading.
@@ -361,8 +209,8 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		}
 	}
 	bindPropertyControls(state, canvas, current, bounds, palette)
-	readingSize := state.readingSize()
-	bodyLineHeight := state.markdownBodyLineHeight(readingSize)
+	readingSize := float32(state.preferences.ReadingSize)
+	bodyLineHeight := state.preferences.BodyLineHeight(readingSize)
 	x, width := state.markdownColumn(bounds)
 	if source == "" && !(state.mode == renderedMode && state.rich.active && state.rich.virtual) {
 		hint := state.local("开始写作，或键入 / 插入标题、表格与代码块…", "Start writing, or type / to insert blocks…")
@@ -383,22 +231,22 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		marked, _ = state.rich.input.Composition()
 	}
 	editingInline := -1
-	if state.mode == renderedMode && state.rich.active && !state.virtualParagraphNeedsPlaceholder() && state.rich.documentID == current.ID {
+	if state.mode == renderedMode && state.rich.active && !state.rich.needsPlaceholder(&state.parsed) && state.rich.documentID == current.ID {
 		editingInline = state.rich.index
 	}
-	cacheable := !state.virtualParagraphNeedsPlaceholder() && state.selection.anchorVirtual == nil
+	cacheable := !state.rich.needsPlaceholder(&state.parsed) && state.selection.anchorVirtual == nil
 	formatted := state.mode == renderedMode && state.chrome.formatBarRect.Height > 0
 	state.preview.bodyFont = state.preferences.BodyFont
 	state.preview.equalTableColumns = !state.preferences.TableAutoWidth
-	state.preview.codeTabSize = state.codeTabSize()
-	state.preview.fontFace, state.preview.codeFace, state.preview.codeSize = state.bodyFace(), state.codeFace(), state.codeSize()
+	state.preview.codeTabSize = state.preferences.TabWidth()
+	state.preview.fontFace, state.preview.codeFace, state.preview.codeSize = state.bodyFace(), state.codeFace(), state.preferences.CodeFontSize()
 	state.preview.cjkVisualSpacing = state.preferences.CJKVisualSpacing
 	key := previewLayoutKey{
 		documentID: current.ID, path: current.Path, source: source,
 		width: width, size: readingSize, scale: canvas.PixelScale(), readingTheme: state.preferences.ReadingTheme, night: state.dark, mode: state.mode, editingInline: editingInline,
 		lineSpacing: state.preferences.LineSpacing, editorWidth: state.preferences.EditorWidth, bodyFont: state.preferences.BodyFont, formatted: formatted, cjkSpacing: state.preferences.CJKVisualSpacing,
-		fontFace: state.bodyFace(), codeFace: state.codeFace(), codeSize: state.codeSize(), fontGeneration: canvas.FontGeneration(),
-		equalTableColumns: !state.preferences.TableAutoWidth, codeTabSize: state.codeTabSize(),
+		fontFace: state.bodyFace(), codeFace: state.codeFace(), codeSize: state.preferences.CodeFontSize(), fontGeneration: canvas.FontGeneration(),
+		equalTableColumns: !state.preferences.TableAutoWidth, codeTabSize: state.preferences.TabWidth(),
 		uiLocale: string(state.effectiveLocale()),
 	}
 	if composing {
@@ -423,7 +271,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		lineNumbers := !state.preferences.HideCodeLineNumbers
 		key.codeBlockActive, key.codeBlockIndex = true, code.renderedIndex
 		key.codeBlockWrap, key.codeBlockLineNums = wrap, lineNumbers
-		key.codeBlockLines = activeCodeBlockVisualLines(canvas, theme, codeVal, width, state.codeSize(), state.codeFace(), state.codeTabSize(), wrap, lineNumbers)
+		key.codeBlockLines = activeCodeBlockVisualLines(canvas, theme, codeVal, width, state.preferences.CodeFontSize(), state.codeFace(), state.preferences.TabWidth(), wrap, lineNumbers)
 	}
 	if !cacheable || state.preview.layoutKey != key || state.media.markdownBlocks == nil {
 		if !composing && state.tryApplyLocalPreviewPatch(canvas, current, source, width, readingSize, bodyLineHeight, key) {
@@ -463,11 +311,11 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 			state.preview.editingInline = editingInline
 			state.preview.composingInline = composing
 			tLinks := perfTraceStart()
-			state.localLinks.update(source)
-			state.localLinks.project(&state.parsed)
+			state.localLinks.Update(source)
+			markdownview.ProjectLinks(&state.localLinks, &state.parsed)
 			perfTracePhase("localLinks", tLinks, "")
 			state.preview.sourceBlocks = sourceBlocks
-			normalizeRenderedTasks(&state.parsed, sourceBlocks)
+			markdownview.NormalizeTasks(&state.parsed, sourceBlocks)
 			state.projectRenderedComposition()
 			images := state.markdownPreviewImagesForSource(current, source)
 			state.preview.night = state.dark
@@ -480,14 +328,14 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 			state.cards.pruneCodeGroupTabs(current.ID, &state.parsed, state.session.Tabs)
 			perfTracePhase("previewLayout", tLayout, "")
 			if state.mode == renderedMode || state.preview.sourceSnapshot != nil {
-				state.preview.mapping = renderedMapping(&state.parsed, sourceBlocks)
+				state.preview.mapping = markdownview.Mapping(&state.parsed, sourceBlocks)
 			}
 			state.preview.taskMarkers = state.preview.taskMarkers[:0]
-			renderedTasks(&state.parsed, sourceBlocks, func(index int, block markdownedit.Block) {
+			markdownview.VisitTasks(&state.parsed, sourceBlocks, func(index int, block markdownedit.Block) {
 				if index < len(state.preview.blocks) && state.preview.blocks[index].folded {
 					return
 				}
-				state.preview.taskMarkers = append(state.preview.taskMarkers, previewTaskMarker{index: index, checked: block.Checked, label: state.local("任务 ", "Task ") + renderedPlain(&state.parsed, index)})
+				state.preview.taskMarkers = append(state.preview.taskMarkers, previewTaskMarker{index: index, checked: block.Checked, label: state.local("任务 ", "Task ") + markdownview.Plain(&state.parsed, index)})
 			})
 			if cacheable {
 				state.preview.layoutKey = key
@@ -514,7 +362,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	}
 	if key.codeBlockActive && key.codeBlockIndex < len(state.preview.blocks) {
 		index := key.codeBlockIndex
-		fontSize := state.codeSize()
+		fontSize := state.preferences.CodeFontSize()
 		_, cellHeight := canvas.MonoCellSize(fontSize, state.codeFace())
 		lineHeight := max(cellHeight, float32(int(fontSize*1.5+0.5)))
 		minimum := max(float32(64), float32(key.codeBlockLines)*lineHeight+26)
@@ -533,11 +381,11 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 			state.preview.reserveBlockHeight(index, layout.editorHeight)
 		}
 	}
-	if state.mode == renderedMode && state.rich.active && !state.virtualParagraphNeedsPlaceholder() && state.rich.documentID == current.ID && state.rich.index >= 0 && state.rich.index < len(state.preview.blocks) {
+	if state.mode == renderedMode && state.rich.active && !state.rich.needsPlaceholder(&state.parsed) && state.rich.documentID == current.ID && state.rich.index >= 0 && state.rich.index < len(state.preview.blocks) {
 		index := state.rich.index
 		block := &state.parsed.Blocks[index]
 		textInset, size, weight := renderedTextGeometry(&state.parsed, index, ui.Rect{Width: width}, state.dark, readingSize)
-		textInset -= state.revealedTaskInset(index, width, readingSize)
+		textInset -= state.rich.revealedTaskInset(&state.parsed, index, width, readingSize)
 		lineHeight := bodyLineHeight
 		if block.Kind == markdown.Heading {
 			_, lineHeight = markdownHeadingGeometry(block.Level, state.dark, readingSize)
@@ -545,7 +393,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		minimum := lineHeight
 		if state.rich.markers != nil {
 			minimum = state.rich.layoutMarkerView(canvas, width-textInset, size, lineHeight, weight)
-		} else if !state.activeMixedSpan() {
+		} else if !state.rich.activeMixedSpan(&state.parsed, &state.preview) {
 			available := width - textInset
 			if state.rich.block.IsCard() {
 				available -= markdownCardInset
@@ -563,7 +411,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	}
 	virtualIndex, virtualDepth := -1, 0
 	textHeight := bodyLineHeight
-	if state.mode == renderedMode && state.rich.active && state.virtualParagraphNeedsPlaceholder() {
+	if state.mode == renderedMode && state.rich.active && state.rich.needsPlaceholder(&state.parsed) {
 		virtualWidth := width
 		if state.rich.block.Kind == markdownedit.Quote {
 			virtualWidth -= 14
@@ -572,7 +420,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		textHeight = float32(max(1, len(state.rich.wrapCache.rows))) * bodyLineHeight
 		virtualIndex, virtualDepth = state.rich.index, state.rich.virtualParagraphDepth()
 	} else if state.mode == renderedMode && state.selection.active && state.selection.anchorVirtual != nil && state.selection.documentID == current.ID && state.selection.source == current.Text() {
-		virtualIndex, virtualDepth = state.selection.anchorIndex, state.selection.anchorVirtual.depth
+		virtualIndex, virtualDepth = state.selection.anchorIndex, state.selection.anchorVirtual.Depth
 	}
 	if virtualIndex >= 0 && virtualIndex <= len(state.preview.blocks) {
 		state.preview.layoutKey = previewLayoutKey{}
@@ -583,7 +431,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	state.anchorInlineReveal(canvas, bounds)
 	restoreTableLayoutAnchor(state, bounds, current)
 	state.revealRenderedHistoryTarget(canvas, theme, bounds)
-	minimum, maximum := state.previewLimits(bounds)
+	minimum, maximum := state.preview.scrollLimits(state.mode == renderedMode && state.preferences.TypewriterMode, bounds)
 	state.previewScroll = max(minimum, min(state.previewScroll, maximum))
 	state.preview.ensureVisibleLaidOut(canvas, state.previewScroll, bounds.Height)
 	state.previewAnchor(canvas, bounds)
@@ -613,7 +461,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 			if state.preview.readingVisibleLength(index) == 0 || top+block.height < bounds.Y {
 				continue
 			}
-			label := renderedPlain(&state.parsed, index)
+			label := markdownview.Plain(&state.parsed, index)
 			if block.card.label != "" {
 				label = block.card.readingText()
 			} else if block.kind == markdown.Table {
@@ -628,8 +476,8 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	firstHit := len(canvas.Hits())
 	if state.mode == renderedMode && state.codeBlock.active && state.codeBlock.documentID == current.ID {
 		state.preview.PaintExcept(canvas, paint, state.codeBlock.renderedIndex)
-	} else if state.mode == renderedMode && state.rich.active && !state.virtualParagraphNeedsPlaceholder() {
-		if state.rich.markers == nil && state.activeMixedSpan() {
+	} else if state.mode == renderedMode && state.rich.active && !state.rich.needsPlaceholder(&state.parsed) {
+		if state.rich.markers == nil && state.rich.activeMixedSpan(&state.parsed, &state.preview) {
 			selection := state.rich.input.Selection()
 			value := state.rich.input.String()
 			state.preview.PaintSelected(canvas, paint, state.rich.index, base.TextRange{
@@ -667,7 +515,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	} else if state.mode == renderedMode && state.selection.active {
 		state.preview.PaintSelectionRange(canvas, paint, &state.selection)
 	} else if state.mode == readMode && !state.reading.Selection.Empty() {
-		selection := state.readingHighlight()
+		selection := readingHighlight(&state.reading)
 		state.preview.PaintSelectionRange(canvas, paint, &selection)
 	} else {
 		state.preview.Paint(canvas, paint)
@@ -688,7 +536,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 				state.message = err.Error()
 			}
 		} else {
-			state.openImageInspector(current, state.preview.clickedImage)
+			state.openImageInspectorBitmap(current, image)
 		}
 	}
 	if state.preview.clickedInlineValid {

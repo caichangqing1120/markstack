@@ -228,7 +228,7 @@ func TestSyncAppliesUnchangedPreferencesAndComparesAgainAfterSkip(t *testing.T) 
 	// to the old remote preferences.
 	local, _ := state.syncCoord().preferenceSnapshot()
 	oldRemote := []byte("{\"old\":true}\n")
-	started := map[string]string{syncPreferencesPath: sha256HexLocal(oldRemote)}
+	started := map[string]string{syncPreferencesPath: syncbackup.ContentHash(oldRemote)}
 	merged := syncbackup.MergeTrees(started, map[string][]byte{syncPreferencesPath: local}, map[string][]byte{syncPreferencesPath: oldRemote}, true, syncbackup.RemoteTreeMeta{}, "d", "d", time.Time{})
 	if _, pulled := merged.ToWriteLocal[syncPreferencesPath]; pulled || string(merged.MergedRemote[syncPreferencesPath]) != string(local) {
 		t.Fatal("the next sync treated the old remote preferences as synchronized")

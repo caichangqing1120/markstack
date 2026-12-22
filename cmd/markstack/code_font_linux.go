@@ -2,7 +2,11 @@
 
 package main
 
-import "github.com/vivaui/viva/gfx"
+import (
+	"github.com/vivaui/viva/gfx"
+
+	"markstack/internal/session"
+)
 
 // Linux resolves "Courier" through fontconfig. Without Liberation Mono or
 // Nimbus Mono installed it can land on a proportional face, which spreads the
@@ -21,7 +25,7 @@ var codeFallbacks = []string{
 
 // installedCodeFamilies are tried, in order, when the bundled font cannot be
 // registered (no fontconfig/Pango at run time).
-var installedCodeFamilies = []string{bundledCodeFamily, "Fira Code", "Noto Sans Mono", "DejaVu Sans Mono", "Liberation Mono", "Ubuntu Mono"}
+var installedCodeFamilies = []string{session.BundledCodeFamily, "Fira Code", "Noto Sans Mono", "DejaVu Sans Mono", "Liberation Mono", "Ubuntu Mono"}
 
 // defaultCodeFace is the face before the bundled font is registered, and the
 // face kept if nothing better is found. It is the previous Linux default, so

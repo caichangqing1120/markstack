@@ -359,15 +359,6 @@ func (state *model) scheduleSessionManifest() {
 	writer.Schedule(manifest)
 }
 
-func (state *model) flushSessionManifest() error {
-	if state.persistence.sessionWriter == nil {
-		return nil
-	}
-	state.persistence.sessionWriter.lastKey.valid = false
-	state.scheduleSessionManifest()
-	return state.persistence.sessionWriter.Flush()
-}
-
 func (state *model) stopSessionManifest() error {
 	if state.persistence.sessionWriter == nil {
 		return nil

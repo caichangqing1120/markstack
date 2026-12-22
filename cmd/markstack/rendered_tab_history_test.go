@@ -99,7 +99,7 @@ func TestRenderedTabNavigationRetainsOwnedHistory(test *testing.T) {
 						clickID(context, driver, renderedRows.At(1))
 						if kind == "format" {
 							state.rich.input.SetSelection(beforeSelection)
-							state.applyBoldBlock()
+							state.runFormat(cmdBold)
 							state.invalidator.Invalidate()
 							if err := driver.Pump(); err != nil {
 								context.Fatal(err)

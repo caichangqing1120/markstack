@@ -11,6 +11,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/icons"
@@ -65,7 +66,7 @@ const tagRowHeight = 36
 func (state *model) syncTags() {
 	panel := &state.tags
 	root := ""
-	if state.outline && panel.selected && !state.aiChat.selected && !state.panels.backlinks.selected && state.session.Root != "" {
+	if state.panes.Outline && panel.selected && !state.aiChat.selected && !state.panels.backlinks.selected && state.session.Root != "" {
 		root = state.session.Root
 	}
 	current := state.session.Current()
@@ -303,7 +304,7 @@ func (state *model) openTaggedFile(relative string) {
 		return
 	}
 	state.resetDocumentView()
-	state.recordRecentFile(doc.Path)
+	state.recordRecentFiles([]string{doc.Path})
 	state.deferEditingFocus()
 	state.invalidator.Invalidate()
 }

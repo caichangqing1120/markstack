@@ -6,6 +6,7 @@ import (
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 )
@@ -123,7 +124,7 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 	tabs := []settingsTabSpec{
 		{settingsGeneral, 0, settingsGeneralID, icons.Settings2, local("外观与通用", "General"), local("全工作台日夜配色主题、界面语言与顶栏标签行为", "Whole-workbench appearance, paired themes, language, and titlebar behavior")},
 		{settingsWriting, 0, settingsWritingID, icons.Pencil, local("写作与导出", "Typography & Export"), local("正文字体与实时排版预览、格式栏开关、PDF 导出与富文本复制", "Body font, live specimen, formatting toolbar, PDF export & rich copy")},
-		{settingsExport, 0, settingsExportID, icons.FileDown, templateText(state, "title"), templateText(state, "intro")},
+		{settingsExport, 0, settingsExportID, icons.FileDown, state.effectiveLocale().ExportTemplate("title"), state.effectiveLocale().ExportTemplate("intro")},
 		{settingsShortcuts, 0, settingsShortcutsID, icons.Keyboard, local("快捷键", "Shortcuts"), local("为写作、格式与命令面板定制高效键位", "Customize tactile keyboard shortcuts for writing and commands")},
 		{settingsImageHost, 1, settingsImageHostID, icons.CloudUpload, local("图片上传", "Image Upload"), local("管理本地 assets/ 保存，或配置自定义 HTTP / S3 对象存储自动上传", "Save images locally in assets/ or auto-upload to HTTP / S3 storage")},
 		{settingsSync, 1, settingsSyncID, icons.RefreshCw, local("备份与同步", "Vault & Sync"), local("端到端 AES-256-GCM 本地加密保险库与多端云同步", "End-to-end encrypted vault backups and multi-device sync")},
@@ -203,9 +204,16 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 		feedbackValue = &state.settingsError
 	}
 	feedback := *feedbackValue
-	tone := settingsFeedbackTone(feedback)
-	if panel.section == settingsSync && state.sync.form != nil {
+	// A preference failure has a known severity in every language. Never
+	// let a translated error fall through to the expiring success banner.
+	var tone feedbackTone
+	switch {
+	case feedbackValue == &state.settingsError:
+		tone = feedbackError
+	case panel.section == settingsSync && state.sync.form != nil:
 		tone = state.sync.feedbackTone
+	default:
+		tone = settingsFeedbackTone(feedback)
 	}
 	notice := &panel.feedbackNotice
 	if notice.label != feedback || notice.tone != tone {
@@ -230,7 +238,7 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 	inlineBanner := false
 	var bannerRect ui.Rect
 	if feedback != "" {
-		pillW := min(max(float32(220), canvas.TextWidthWeight(feedback, state.uiSize(12), gfx.WeightMedium)+48), max(float32(220), rightControlsLeft-colX-190))
+		pillW := min(max(float32(220), canvas.TextWidthWeight(feedback, state.preferences.UISize(12), gfx.WeightMedium)+48), max(float32(220), rightControlsLeft-colX-190))
 		if rightControlsLeft-colX >= 460 {
 			inlineBanner = true
 			bannerRect = ui.Rect{X: rightControlsLeft - pillW - 12, Y: viewport.Y + topSafe + 2, Width: pillW, Height: palette.scaled(32)}

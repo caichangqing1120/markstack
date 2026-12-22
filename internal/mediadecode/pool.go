@@ -92,7 +92,7 @@ type Stats struct {
 	Submitted, Promoted, Evicted       uint64
 }
 type Pool struct {
-	readMu  sync.Mutex
+	reading bool
 	mu      sync.Mutex
 	cond    *sync.Cond
 	queue   jobHeap
@@ -262,42 +262,36 @@ func (p *Pool) markIdle() {
 		}
 	}
 }
-func (p *Pool) reserve(n int64) bool {
-	if n > p.options.MaxInFlightBytes {
-		return false
-	}
+
+// Acquire the read slot, memory reservation and next job together. A worker
+// waiting for I/O or budget must not remove a prefetch job from the priority
+// queue before a newer viewport request can overtake or promote it.
+func (p *Pool) nextJob() *job {
+	reserved := min(int64(imagecodec.MaxBytes), p.options.MaxInFlightBytes)
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	for !p.closed && p.stats.InFlightBytes+n > p.options.MaxInFlightBytes {
+	for !p.closed && (len(p.queue) == 0 || p.reading || p.stats.InFlightBytes+reserved > p.options.MaxInFlightBytes) {
 		p.cond.Wait()
 	}
 	if p.closed {
-		return false
+		return nil
 	}
-	p.stats.InFlightBytes += n
+	j := heap.Pop(&p.queue).(*job)
+	p.reading = true
+	j.reserved = reserved
+	p.stats.InFlightBytes += reserved
 	p.stats.PeakBytes = max(p.stats.PeakBytes, p.stats.InFlightBytes)
-	return true
+	p.stats.Running++
+	return j
 }
-func (p *Pool) release(n int64) {
-	p.mu.Lock()
-	p.stats.InFlightBytes -= n
-	p.cond.Broadcast()
-	p.mu.Unlock()
-}
+
 func (p *Pool) worker() {
 	defer p.wg.Done()
 	for {
-		p.mu.Lock()
-		for !p.closed && len(p.queue) == 0 {
-			p.cond.Wait()
-		}
-		if p.closed {
-			p.mu.Unlock()
+		j := p.nextJob()
+		if j == nil {
 			return
 		}
-		j := heap.Pop(&p.queue).(*job)
-		p.stats.Running++
-		p.mu.Unlock()
 		r := p.decode(j)
 		// Keep the job in the map while delivering callbacks. Concurrent submissions
 		// append to the same list, and are drained before the revision becomes idle.
@@ -324,70 +318,60 @@ func (p *Pool) worker() {
 		}
 	}
 }
-func (p *Pool) decode(j *job) Result {
-	r := Result{Key: j.key}
-	// Only one reader at a time may grow its reservation. Other workers
-	// already decoding can always finish, so growing cannot deadlock readers.
-	p.readMu.Lock()
-	reserved := min(int64(imagecodec.MaxBytes), p.options.MaxInFlightBytes)
-	if !p.reserve(reserved) {
-		p.readMu.Unlock()
-		r.Err = ErrClosed
-		return r
-	}
+
+func (p *Pool) readImage(j *job) ([]byte, int64, error) {
 	data, err := j.read(j.key)
-	if err != nil || len(data) > imagecodec.MaxBytes || int64(len(data)) > reserved {
-		p.readMu.Unlock()
-		p.release(reserved)
-		r.Err = err
-		if err == nil {
-			if len(data) > imagecodec.MaxBytes {
-				r.Err = imagecodec.ErrTooLarge
-			} else {
-				r.Err = ErrBudgetExceeded
-			}
-		}
-		return r
+	if err != nil {
+		return nil, 0, err
 	}
-	actual := int64(len(data)) + pixelReservation(data)
-	if cfg, _, e := image.DecodeConfig(bytes.NewReader(data)); e == nil {
+	if len(data) > imagecodec.MaxBytes {
+		return nil, 0, imagecodec.ErrTooLarge
+	}
+	if int64(len(data)) > j.reserved {
+		return nil, 0, ErrBudgetExceeded
+	}
+	var pixels int64
+	if cfg, _, err := image.DecodeConfig(bytes.NewReader(data)); err == nil {
 		if !imagecodec.ValidDimensions(cfg.Width, cfg.Height) {
-			p.readMu.Unlock()
-			p.release(reserved)
-			r.Err = imagecodec.ErrTooLarge
-			return r
+			return nil, 0, imagecodec.ErrTooLarge
 		}
-		actual = int64(len(data)) + int64(cfg.Width)*int64(cfg.Height)*12
+		pixels = int64(cfg.Width) * int64(cfg.Height) * 12
+	} else {
+		pixels = pixelReservation(data)
 	}
+	actual := int64(len(data)) + pixels
 	if actual > p.options.MaxInFlightBytes {
-		p.readMu.Unlock()
-		p.release(reserved)
-		r.Err = ErrBudgetExceeded
-		return r
+		return nil, 0, ErrBudgetExceeded
 	}
+	return data, actual, nil
+}
+
+func (p *Pool) decode(j *job) Result {
+	data, actual, err := p.readImage(j)
+	// Only the reader may grow its reservation. Decoders already running
+	// can always finish and release theirs while it waits.
 	p.mu.Lock()
-	for !p.closed && p.stats.InFlightBytes-reserved+actual > p.options.MaxInFlightBytes {
+	for !p.closed && p.stats.InFlightBytes-j.reserved+actual > p.options.MaxInFlightBytes {
 		p.cond.Wait()
 	}
 	if p.closed {
-		p.mu.Unlock()
-		p.readMu.Unlock()
-		p.release(reserved)
-		r.Err = ErrClosed
-		return r
+		actual, err = 0, ErrClosed
 	}
-	p.stats.InFlightBytes += actual - reserved
+	p.stats.InFlightBytes += actual - j.reserved
 	p.stats.PeakBytes = max(p.stats.PeakBytes, p.stats.InFlightBytes)
-	reserved = actual
+	j.reserved = actual
+	p.reading = false
 	p.cond.Broadcast()
 	p.mu.Unlock()
-	p.readMu.Unlock()
-	j.reserved = reserved
-	r.DataSize = len(data)
-	r.Digest = sha256.Sum256(data)
+
+	if err != nil {
+		return Result{Key: j.key, Err: err}
+	}
+	r := Result{Key: j.key, DataSize: len(data), Digest: sha256.Sum256(data)}
 	r.Pixels, r.Err = p.options.Decode(data)
 	return r
 }
+
 func readFile(k JobKey) ([]byte, error) {
 	f, e := os.Open(k.CleanPath)
 	if e != nil {

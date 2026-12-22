@@ -2,18 +2,20 @@ package main
 
 import (
 	"fmt"
-	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/text"
-	"github.com/vivaui/viva/ui"
-	"markstack/cmd/markstack/editoradapter"
-	"markstack/internal/aiclient"
-	"markstack/internal/editproposal"
-	"markstack/internal/mcpbridge"
-	"markstack/internal/session"
-	"markstack/internal/workspace"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/text"
+	"github.com/vivaui/viva/ui"
+
+	"markstack/internal/aiclient"
+	"markstack/internal/editproposal"
+	"markstack/internal/i18n"
+	"markstack/internal/mcpbridge"
+	"markstack/internal/session"
+	"markstack/internal/workspace"
 )
 
 const proposalPreviewLines = 120
@@ -287,7 +289,7 @@ func (ctrl aiController) currentProposal() (editproposal.Proposal, *proposalRevi
 	if current == nil {
 		return editproposal.Proposal{}, nil
 	}
-	if identity, tracked := ctrl.state.runtime.docIdentities[current.ID]; tracked && identity != (documentIdentity{current, editoradapter.Native(current.Editor), current.Path}) {
+	if identity, tracked := ctrl.state.runtime.docIdentities[current.ID]; tracked && identity != identifyDocument(current) {
 		ctrl.state.syncDocumentGenerations()
 	}
 	if proposal, ok := ctrl.state.proposals.queue.Active(current.ID); ok {
@@ -343,7 +345,7 @@ func (ctrl aiController) applyEditProposal(mode editproposal.ApplyMode) bool {
 		return false
 	}
 	if review != nil && review.mermaidRepair && (mode != editproposal.ModeReplace || !review.repairValidated || !validMermaidReplacement(committed, proposal, normalizedReplacement)) {
-		review.validationWarning = mermaidInvalidMessage(ctrl.state)
+		review.validationWarning = i18n.Text(ctrl.state.effectiveLocale(), "ui.mermaid.error.invalid")
 		ctrl.state.invalidator.Invalidate()
 		return false
 	}
@@ -488,7 +490,7 @@ func (ctrl aiController) proposalCardVisible() bool {
 	if bar := ctrl.visibleAIBar(); bar != nil && bar.refineID != "" {
 		return false
 	}
-	if ctrl.state.settingsOpen || ctrl.state.palette.query != nil || ctrl.state.session.Pending() != nil || ctrl.state.updates.prompt ||
+	if ctrl.state.settingsOpen || ctrl.state.palette.query != nil || ctrl.state.session.Pending() != nil || ctrl.state.updates.Prompt ||
 		ctrl.state.media.manager.open || ctrl.state.persistence.diskWatch.confirm != nil || ctrl.state.media.imageInspector.open || ctrl.state.tree.fileAction == fileActionTrashConfirm || ctrl.state.quickCapture.open {
 		return false
 	}

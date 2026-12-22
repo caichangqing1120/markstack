@@ -7,8 +7,10 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
+
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownsyntax"
+	"markstack/internal/markdownview"
 )
 
 func runParagraphMenuItemForTest(t *testing.T, state *model, driver *app.Driver, itemID gfx.ID) {
@@ -120,7 +122,7 @@ func TestRenderedCenteredHeadingLeadingSpacesSurviveReopen(test *testing.T) {
 	clickID(test, reopenedDriver, renderedModeID)
 	clickID(test, reopenedDriver, renderedRows.At(0))
 	if reopened.mode != renderedMode || !reopened.rich.active || reopened.rich.block.Kind != markdownedit.Heading || reopened.preview.blocks[0].centerX < 100 || reopened.rich.input.String() != "\u00a0\u00a0\u00a0\u00a0文件标题" {
-		test.Fatalf("reopen lost centered title and spaces: mode=%v visible=%q center=%v", reopened.mode, renderedPlain(&reopened.parsed, 0), reopened.preview.blocks[0].centerX)
+		test.Fatalf("reopen lost centered title and spaces: mode=%v visible=%q center=%v", reopened.mode, markdownview.Plain(&reopened.parsed, 0), reopened.preview.blocks[0].centerX)
 	}
 }
 
@@ -133,7 +135,7 @@ func TestHeadingCenterMarkerDoesNotHideCodeOrUnknownComment(test *testing.T) {
 	} {
 		test.Run(scenario.name, func(test *testing.T) {
 			var document markdown.Document
-			parseTechnicalMarkdown(&document, scenario.source, true)
+			markdownview.Parse(&document, scenario.source, true)
 			if len(document.Blocks) != 1 {
 				test.Fatalf("blocks = %+v", document.Blocks)
 			}
@@ -141,7 +143,7 @@ func TestHeadingCenterMarkerDoesNotHideCodeOrUnknownComment(test *testing.T) {
 			if document.Blocks[0].Kind == markdown.Code {
 				visible = document.Blocks[0].Text
 			} else {
-				visible = renderedPlain(&document, 0)
+				visible = markdownview.Plain(&document, 0)
 			}
 			if !strings.Contains(visible, scenario.visible) {
 				test.Fatalf("marker was hidden in unrelated content: %q", visible)

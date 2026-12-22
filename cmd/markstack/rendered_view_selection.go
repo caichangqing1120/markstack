@@ -4,14 +4,15 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"markstack/cmd/markstack/vivaapp"
-
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
+
 	"markstack/cmd/markstack/editoradapter"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
+	"markstack/internal/markdownview"
 	"markstack/internal/session"
 )
 
@@ -69,10 +70,10 @@ func (state *model) captureViewTarget(current *session.Document) session.ViewTar
 		t.Selection = state.selection.sourceSelection
 		t.CrossBlock = state.selection.tableText != nil || !state.selection.editable
 		t.Index = state.selection.anchorIndex
-		at := utf8.RuneCountInString(renderedPlain(&state.parsed, t.Index)[:min(state.selection.anchorOffset, len(renderedPlain(&state.parsed, t.Index)))])
+		at := utf8.RuneCountInString(markdownview.Plain(&state.parsed, t.Index)[:min(state.selection.anchorOffset, len(markdownview.Plain(&state.parsed, t.Index)))])
 		t.InputSelection = text.Range{Start: at, End: at}
 		if v := state.selection.anchorVirtual; v != nil {
-			t.Virtual = &session.VirtualSelection{Kind: string(v.kind), Start: v.start, End: v.end, Depth: v.depth, SuffixBytes: len(v.suffix), Insert: v.insert, Literal: v.literal}
+			t.Virtual = &session.VirtualSelection{Kind: string(v.Kind), Start: v.Start, End: v.End, Depth: v.Depth, SuffixBytes: len(v.Suffix), Insert: v.Insert, Literal: v.Literal}
 		}
 		return t
 	}
@@ -106,14 +107,14 @@ func (state *model) captureViewTarget(current *session.Document) session.ViewTar
 			t.Virtual = &session.VirtualSelection{Kind: string(rich.block.Kind), Start: rich.virtualBlock.start, End: rich.virtualBlock.end, Depth: rich.virtualBlock.depth, SuffixBytes: len(rich.virtualBlock.suffix), Insert: strings.Clone(rich.virtualBlock.insert), Literal: rich.virtualBlock.literal}
 			a, b := byteOffsetOfRune(rich.block.Visible, t.InputSelection.Start), byteOffsetOfRune(rich.block.Visible, t.InputSelection.End)
 			if rich.virtualBlock.literal {
-				a = len(literalMarkdown(rich.block.Visible[:a]))
-				b = len(literalMarkdown(rich.block.Visible[:b]))
+				a = len(markdownedit.LiteralMarkdown(rich.block.Visible[:a]))
+				b = len(markdownedit.LiteralMarkdown(rich.block.Visible[:b]))
 			}
 			t.Selection = editing.TextSelection(rich.virtualBlock.start+a, rich.virtualBlock.start+b)
 			return t
 		}
 		if rich.revealState.active != nil {
-			t.Selection = rich.revealState.active.selection(rich.input)
+			t.Selection = revealSelection(rich.revealState.active, rich.input)
 			return t
 		}
 		if rich.block.Start >= 0 && rich.block.End <= len(rich.source) && rich.source[rich.block.Start:rich.block.End] == rich.block.Visible {
@@ -151,23 +152,23 @@ func (state *model) restoreViewTarget(t session.ViewTarget) bool {
 	if t.Index < 0 {
 		return false
 	}
-	var v *renderedVirtualState
+	var v *markdownview.VirtualBlock
 	if p := t.Virtual; p != nil {
 		source := current.Text()
 		if p.Start < 0 || p.End < p.Start || p.End > len(source) || p.SuffixBytes < 0 || p.SuffixBytes > p.End-p.Start {
 			return false
 		}
 		suffix := source[p.End-p.SuffixBytes : p.End]
-		v = &renderedVirtualState{kind: markdownedit.Kind(p.Kind), start: p.Start, end: p.End, depth: p.Depth, suffix: suffix, insert: p.Insert, literal: p.Literal}
+		v = &markdownview.VirtualBlock{Kind: markdownedit.Kind(p.Kind), Start: p.Start, End: p.End, Depth: p.Depth, Suffix: suffix, Insert: p.Insert, Literal: p.Literal}
 	}
-	state.restoreFormatTarget(formatViewTarget{index: t.Index, cell: t.Cell, selection: t.InputSelection, virtual: v, continueLink: t.ContinueLink})
+	state.restoreFormatTarget(markdownview.FormatTarget{Index: t.Index, Cell: t.Cell, Selection: t.InputSelection, Virtual: v, ContinueLink: t.ContinueLink})
 	_, input := state.renderedStructureInput()
 	if input == nil {
 		return false
 	}
 	if t.Reveal && state.rich.active {
-		inlines := state.parseMarkdownInlines(current.Text())
-		if p := buildInlineReveal(current.Text(), state.rich.block, inlines, t.Selection.Head); p != nil {
+		inlines := state.preview.parseInlines(current.Text())
+		if p := markdownedit.BuildInlineReveal(current.Text(), state.rich.block, inlines, t.Selection.Head); p != nil {
 			state.rich.installInlineRevealSelection(t.Selection, p, inlines)
 		}
 	}
@@ -231,7 +232,7 @@ func (state *model) restoreNativeViewSelection(current *session.Document) bool {
 	blocks := markdownedit.Parse([]byte(src))
 	for row := range state.parsed.Blocks {
 		for _, block := range blocks {
-			if !specialBlockMatches(src, &state.parsed, row, block) {
+			if !markdownview.SpecialBlockMatches(src, &state.parsed, row, block) {
 				continue
 			}
 			if block.Kind == markdownedit.FencedCode && a >= block.Code.Start && b <= block.Code.End {
@@ -277,7 +278,7 @@ func (state *model) restoreNativeViewSelection(current *session.Document) bool {
 			return state.restoreMarkdownCommandCaret(sel)
 		}
 	}
-	if a == b && (a == len(src) || strings.Trim(src[a:sourceLineEnd(src, a)], " \t\r\n") == "") {
+	if a == b && (a == len(src) || strings.Trim(src[a:markdownedit.SourceLineEnd(src, a)], " \t\r\n") == "") {
 		return state.restoreMarkdownCommandCaret(sel)
 	}
 	return false
@@ -294,18 +295,14 @@ func (state *model) deactivateRenderedView(current *session.Document) {
 
 // Navigation carries no history of its own. Each document owns its view journal.
 func (state *model) storeDocumentView() {
-	if d := state.viewDocument; d != nil && editoradapter.Native(d.Editor) == state.viewEditor {
+	if d := state.documentView.document; d != nil && state.documentView.sameEditor(d) {
 		captureLongDocument(state, d)
 		state.rich.storeNavigationView(d)
 	}
 }
 func (state *model) restoreDocumentView() {
-	state.viewDocument = state.session.Current()
-	state.viewEditor = nil
-	if state.viewDocument != nil {
-		state.viewEditor = editoradapter.Native(state.viewDocument.Editor)
-	}
-	if d := state.viewDocument; d != nil && editoradapter.Native(d.Editor) == state.viewEditor {
+	state.documentView = identifyDocument(state.session.Current())
+	if d := state.documentView.document; d != nil {
 		state.rich = renderedEditor{documentID: d.ID, source: d.Text()}
 		if t, ok := d.NavigationView(); ok && t.Virtual != nil {
 			p := t.Virtual
@@ -315,13 +312,13 @@ func (state *model) restoreDocumentView() {
 	restoreLongDocument(state)
 }
 func (state *model) syncDocumentView() {
-	if state.viewDocument == nil && state.session.Current() != nil {
-		state.viewDocument = state.session.Current()
-		state.viewEditor = editoradapter.Native(state.viewDocument.Editor)
+	current := state.session.Current()
+	if state.documentView.document == nil && current != nil {
+		state.documentView = identifyDocument(current)
 		syncLongDocument(state)
 		return
 	}
-	if state.viewDocument != state.session.Current() || state.viewDocument != nil && state.viewEditor != editoradapter.Native(state.viewDocument.Editor) {
+	if !state.documentView.sameEditor(current) {
 		state.resetDocumentView()
 	}
 }
@@ -396,8 +393,8 @@ func (state *model) applyRenderedTyping(current *session.Document, before string
 		return err
 	}
 	afterSource := current.Text()
-	state.stats.applyLocalLineEdit(before, afterSource, start, end, start+len(inserted))
-	state.outlinePanel.applyTypingShift(before, afterSource, start, end, block.Kind == markdownedit.Heading)
+	state.stats.ApplyLocalLineEdit(before, afterSource, start, end, start+len(inserted))
+	state.outlinePanel.ApplyTypingShift(before, afterSource, start, end, block.Kind == markdownedit.Heading)
 	return nil
 }
 
@@ -422,19 +419,9 @@ func (state *model) applyRenderedTypingPatch(current *session.Document, patch se
 	}
 	beforeSource := state.rich.source
 	afterSource := current.Text()
-	state.stats.applyLocalLineEdit(beforeSource, afterSource, patch.Start, patch.End, patch.Start+len(patch.Text))
+	state.stats.ApplyLocalLineEdit(beforeSource, afterSource, patch.Start, patch.End, patch.Start+len(patch.Text))
 	if state.rich.block.Start <= patch.Start && patch.End <= state.rich.block.End {
-		state.outlinePanel.applyTypingShift(beforeSource, afterSource, patch.Start, patch.End, state.rich.block.Kind == markdownedit.Heading)
+		state.outlinePanel.ApplyTypingShift(beforeSource, afterSource, patch.Start, patch.End, state.rich.block.Kind == markdownedit.Heading)
 	}
 	return nil
-}
-
-// A visible input boundary also terminates the authoritative typing unit.
-func (state *model) breakRenderedUndoGroup() {
-	if state.rich.input != nil {
-		state.rich.input.BreakUndoGroup()
-	}
-	if d := state.session.Current(); d != nil {
-		d.Editor.BreakUndoGroup()
-	}
 }

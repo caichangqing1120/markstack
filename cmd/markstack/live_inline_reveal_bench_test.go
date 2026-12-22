@@ -71,8 +71,8 @@ func BenchmarkLiveInlineRevealKeystroke(b *testing.B) {
 			b.Fatal("live draft not active")
 		}
 		value := state.rich.input.String()
-		start := utf8.RuneCountInString(value[:draft.viewPrefix])
-		end := utf8.RuneCountInString(value[:len(value)-draft.viewSuffix])
+		start := utf8.RuneCountInString(value[:draft.ViewPrefix])
+		end := utf8.RuneCountInString(value[:len(value)-draft.ViewSuffix])
 		if err := driver.SelectText(start, end); err != nil {
 			b.Fatal(err)
 		}

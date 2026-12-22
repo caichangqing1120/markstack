@@ -227,7 +227,7 @@ func TestFilteringClampsStaleTreeScroll(t *testing.T) {
 	}
 	clickID(t, driver, openFolderID)
 	state.tree.scroll = 900
-	state.search.Insert("note-59")
+	state.searchInput.Editor.Insert("note-59")
 	if err := driver.Resize(1100, 740); err != nil {
 		t.Fatal(err)
 	}

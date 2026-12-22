@@ -19,6 +19,12 @@ var (
 	footnoteRefPattern = regexp.MustCompile(`\[\^([^\s\]]+)\]`)
 )
 
+// IsFootnoteReference matches one complete reference. A link whose label
+// starts with a caret still has a destination outside the closing bracket.
+func IsFootnoteReference(raw []byte) bool {
+	return len(raw) >= 4 && raw[0] == '[' && raw[1] == '^' && len(footnoteRefPattern.Find(raw)) == len(raw)
+}
+
 // ParseFootnotes extracts footnote definitions and references outside fenced code blocks and inline code spans,
 // assigning 1-based display numbers in order of first reference (falling back to definition order for unreferenced defs).
 func ParseFootnotes(source string) (refs []FootnoteItem, defs []FootnoteItem) {

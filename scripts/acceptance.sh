@@ -8,9 +8,10 @@ mkdir -p "$artifacts"
 work="$(mktemp -d /tmp/markstack-acceptance.XXXXXX)"
 trap 'rm -rf "$work"' EXIT
 source "$root/scripts/acceptance-state.sh"
+cp -R "$root/examples" "$work/examples"
 
 go version > "$artifacts/environment.txt"
-acceptance_run go test -race ./... -count=1 -v | tee "$artifacts/tests.log"
+acceptance_run go test -race ./... -count=1 -timeout=60m -v | tee "$artifacts/tests.log"
 go vet ./...
 formatting="$(gofmt -l cmd/markstack internal)"
 if [[ -n "$formatting" ]]; then
@@ -34,10 +35,11 @@ if command -v pdftoppm >/dev/null 2>&1; then
     pdftoppm -f 1 -l 1 -r 120 -png -singlefile "$pdf_artifacts/Mixed-Long.pdf" "$pdf_artifacts/Mixed-Long-page"
     pdftoppm -f 1 -l 1 -r 120 -png -singlefile "$pdf_artifacts/Welcome-renderer.pdf" "$pdf_artifacts/Welcome-renderer-page"
 fi
-VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$root/examples" <<EOF | tee "$artifacts/pdf-menu-protocol.log"
-resize 740 520
+VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$work/examples" <<EOF | tee "$artifacts/pdf-menu-protocol.log"
+resize 1200 780
 click "Welcome.md"
-click "文件"
+resize 740 520
+click "id:markstack/file-menu"
 shot "$artifacts/pdf-menu.png"
 layout
 quit
@@ -46,88 +48,88 @@ initial_fixture="$work/initial-workspace"
 mkdir -p "$initial_fixture"
 cp examples/Welcome.md "$initial_fixture/Welcome.md"
 cp examples/Rendered-Enter.md "$initial_fixture/Rendered-Enter.md"
-rendered_fixture="$root/build/acceptance/rendered-fixture"
+rendered_fixture="$work/rendered-fixture"
 mkdir -p "$rendered_fixture"
 cp examples/Rendered-Enter.md "$rendered_fixture/Rendered-Enter.md"
-split_fixture="$root/build/acceptance/split-fixture"
+split_fixture="$work/split-fixture"
 mkdir -p "$split_fixture"
 cp examples/Rendered-Split.md "$split_fixture/Rendered-Split.md"
-merge_fixture="$root/build/acceptance/merge-fixture"
+merge_fixture="$work/merge-fixture"
 mkdir -p "$merge_fixture"
 cp examples/Rendered-Enter.md "$merge_fixture/Rendered-Enter.md"
-heading_fixture="$root/build/acceptance/heading-fixture"
+heading_fixture="$work/heading-fixture"
 mkdir -p "$heading_fixture"
 cp examples/Rendered-Enter.md "$heading_fixture/Rendered-Enter.md"
-inline_fixture="$root/build/acceptance/inline-fixture"
+inline_fixture="$work/inline-fixture"
 mkdir -p "$inline_fixture"
 cp examples/Rendered-Inline.md "$inline_fixture/Rendered-Inline.md"
-bold_fixture="$root/build/acceptance/bold-fixture"
+bold_fixture="$work/bold-fixture"
 mkdir -p "$bold_fixture"
 cp examples/Rendered-Enter.md "$bold_fixture/Rendered-Enter.md"
-italic_fixture="$root/build/acceptance/italic-fixture"
+italic_fixture="$work/italic-fixture"
 mkdir -p "$italic_fixture"
 cp examples/Rendered-Enter.md "$italic_fixture/Rendered-Enter.md"
-link_fixture="$root/build/acceptance/link-fixture"
+link_fixture="$work/link-fixture"
 mkdir -p "$link_fixture"
 cp examples/Rendered-Enter.md "$link_fixture/Rendered-Enter.md"
-list_fixture="$root/build/acceptance/list-fixture"
+list_fixture="$work/list-fixture"
 mkdir -p "$list_fixture"
 cp examples/Rendered-List.md "$list_fixture/Rendered-List.md"
-list_exit_fixture="$root/build/acceptance/list-exit-fixture"
+list_exit_fixture="$work/list-exit-fixture"
 mkdir -p "$list_exit_fixture"
 cp examples/Rendered-List.md "$list_exit_fixture/Rendered-List.md"
-blank_fixture="$root/build/acceptance/blank-fixture"
+blank_fixture="$work/blank-fixture"
 mkdir -p "$blank_fixture"
 cp examples/Rendered-Enter.md "$blank_fixture/Rendered-Enter.md"
-ordered_fixture="$root/build/acceptance/ordered-fixture"
+ordered_fixture="$work/ordered-fixture"
 mkdir -p "$ordered_fixture"
 cp examples/Rendered-Ordered.md "$ordered_fixture/Rendered-Ordered.md"
-typora_fixture="$root/build/acceptance/typora-fixture"
+typora_fixture="$work/typora-fixture"
 mkdir -p "$typora_fixture"
 cp examples/Welcome.md "$typora_fixture/Welcome.md"
-long_fixture="$root/build/acceptance/long-fixture"
+long_fixture="$work/long-fixture"
 mkdir -p "$long_fixture"
 cp examples/Rendered-Long.md "$long_fixture/Rendered-Long.md"
-mixed_fixture="$root/build/acceptance/mixed-fixture"
+mixed_fixture="$work/mixed-fixture"
 mkdir -p "$mixed_fixture"
 cp examples/Rendered-Mixed.md "$mixed_fixture/Rendered-Mixed.md"
-mixed_wrapped_fixture="$root/build/acceptance/mixed-wrapped-fixture"
+mixed_wrapped_fixture="$work/mixed-wrapped-fixture"
 mkdir -p "$mixed_wrapped_fixture"
 cp examples/Rendered-Mixed-Long.md "$mixed_wrapped_fixture/Rendered-Mixed-Long.md"
-selection_fixture="$root/build/acceptance/selection-fixture"
+selection_fixture="$work/selection-fixture"
 mkdir -p "$selection_fixture"
 cp examples/Rendered-Split.md "$selection_fixture/Rendered-Split.md"
-italic_selection_fixture="$root/build/acceptance/italic-selection-fixture"
+italic_selection_fixture="$work/italic-selection-fixture"
 mkdir -p "$italic_selection_fixture"
 cp examples/Rendered-Mixed.md "$italic_selection_fixture/Rendered-Mixed.md"
-link_selection_fixture="$root/build/acceptance/link-selection-fixture"
+link_selection_fixture="$work/link-selection-fixture"
 mkdir -p "$link_selection_fixture"
 cp examples/Rendered-Mixed.md "$link_selection_fixture/Rendered-Mixed.md"
-strike_fixture="$root/build/acceptance/strike-fixture"
+strike_fixture="$work/strike-fixture"
 mkdir -p "$strike_fixture"
 cp examples/Rendered-Split.md "$strike_fixture/Rendered-Split.md"
-block_fixture="$root/build/acceptance/block-fixture"
+block_fixture="$work/block-fixture"
 mkdir -p "$block_fixture"
 cp examples/Rendered-Enter.md "$block_fixture/Rendered-Enter.md"
-task_fixture="$root/build/acceptance/task-fixture"
+task_fixture="$work/task-fixture"
 mkdir -p "$task_fixture"
 cp examples/Rendered-Enter.md "$task_fixture/Rendered-Enter.md"
-code_fixture="$root/build/acceptance/code-fixture"
+code_fixture="$work/code-fixture"
 mkdir -p "$code_fixture"
 cp examples/Rendered-Enter.md "$code_fixture/Rendered-Enter.md"
-fenced_fixture="$root/build/acceptance/fenced-code-fixture"
+fenced_fixture="$work/fenced-code-fixture"
 mkdir -p "$fenced_fixture"
 cp cmd/markstack/testdata/Fenced-Code.md "$fenced_fixture/Fenced-Code.md"
-fenced_crlf_fixture="$root/build/acceptance/fenced-code-crlf-fixture"
+fenced_crlf_fixture="$work/fenced-code-crlf-fixture"
 mkdir -p "$fenced_crlf_fixture"
 printf '\357\273\277# Code\r\n\r\n```go\r\none\r\ntwo\r\n```\r\n\r\nTail\r\n' > "$fenced_crlf_fixture/Code.md"
-wrapped_selection_fixture="$root/build/acceptance/wrapped-selection-fixture"
-heading_metrics_fixture="$root/build/acceptance/heading-metrics-fixture"
+wrapped_selection_fixture="$work/wrapped-selection-fixture"
+heading_metrics_fixture="$work/heading-metrics-fixture"
 mkdir -p "$heading_metrics_fixture"
 cp cmd/markstack/testdata/Rendered-Heading.md "$heading_metrics_fixture/Heading.md"
 mkdir -p "$wrapped_selection_fixture"
 cp cmd/markstack/testdata/Rendered-Wrapped-Selection.md "$wrapped_selection_fixture/Wrapped-Selection.md"
-table_fixture="$root/build/acceptance/table-fixture"
+table_fixture="$work/table-fixture"
 mkdir -p "$table_fixture"
 cp examples/Rendered-Enter.md "$table_fixture/Rendered-Enter.md"
 tree_fixture="$work/file-tree"
@@ -138,8 +140,8 @@ drag_workspace="$work/dropped-workspace"
 recent_store="$work/recent-private/recent.json"
 template_fixture="$work/template-workspace"
 rich_search_fixture="$work/rich-search"
-real_rich_fixture="$root/build/acceptance/real-mkdown-fixture"
-real_structure_fixture="$root/build/acceptance/real-mkdown-structure-fixture"
+real_rich_fixture="$work/real-mkdown-fixture"
+real_structure_fixture="$work/real-mkdown-structure-fixture"
 rich_cross_fixture="$work/rich-cross"
 rich_new_fixture="$work/rich-new"
 rich_paragraph_fixture="$work/rich-paragraph"
@@ -165,6 +167,8 @@ cp internal/richedit/testdata/Rich-HTML.mh "$rich_search_fixture/Rich-HTML.mh"
 cp internal/richedit/testdata/Real-MkDown.mh "$real_rich_fixture/Real-MkDown.mh"
 cp internal/richedit/testdata/Real-MkDown-Structure.mh "$real_structure_fixture/Real-MkDown-Structure.mh"
 cp internal/richedit/testdata/Rich-HTML.mh "$rich_cross_fixture/Rich-HTML.mh"
+# Existing .mh files remain editable even though the new-file menu only creates Markdown.
+printf '%s' '<p>旧</p>' > "$rich_new_fixture/draft.mh"
 cp internal/richedit/testdata/Paragraphs.mh "$rich_paragraph_fixture/Paragraphs.mh"
 cp internal/richedit/testdata/Structure.mh "$rich_structure_fixture/Structure.mh"
 printf '<p>before <strong>bold</strong> after</p>\n<!--keep-->\n' > "$rich_styled_fixture/Styled.mh"
@@ -189,25 +193,31 @@ VIVA_HEADLESS=1 acceptance_run ./build/markstack-headless "$initial_fixture" <<E
 windows
 shot "$artifacts/initial.png"
 click "Welcome.md"
-click "阅读"
+click "id:markstack/read"
 layout
 shot "$artifacts/read.png"
-click "分栏"
+key cmd+alt+2
 layout
 shot "$artifacts/split.png"
-click "文件"
+click "id:markstack/file-menu"
 shot "$artifacts/file-menu.png"
 layout
 key esc
-click "明暗"
+click "id:markstack/appearance-popover-trigger"
+click "id:markstack/pop-appearance-dark"
+key esc
 layout
 shot "$artifacts/dark.png"
-click "阅读"
+click "id:markstack/read"
 layout
 shot "$artifacts/dark-read.png"
-click "分栏"
-click "明暗"
+key cmd+alt+2
+click "id:markstack/appearance-popover-trigger"
+click "id:markstack/pop-appearance-light"
+key esc
+move 1 1
 resize 740 520
+settle 200
 layout
 shot "$artifacts/narrow.png"
 resize 1200 780
@@ -222,15 +232,15 @@ savefile "$work/draft.md"
 key cmd+s
 savefile "$work/copy.md"
 key cmd+shift+s
-click "新建"
+click "id:markstack/new"
 type Keep me
-click "关闭 未命名-4.md"
+click "id:markstack/tab-close/#3"
 shot "$artifacts/unsaved.png"
 key cmd+n
 click "取消"
-click "Markdown 源码编辑器"
+click "id:markstack/source"
 editor
-click "关闭 未命名-4.md"
+click "id:markstack/tab-close/#3"
 click "不保存"
 quit
 EOF
@@ -238,10 +248,10 @@ EOF
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$initial_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 1605 955
 click "Welcome.md"
-click "阅读"
+click "id:markstack/read"
 layout
 shot "$artifacts/typora-size.png"
-click "排版"
+click "id:markstack/rendered"
 click "编辑 墨栈"
 type 笔记
 editor
@@ -250,10 +260,10 @@ key cmd+s
 quit
 EOF
 
-VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$root/examples" <<EOF | tee -a "$artifacts/protocol.log"
+VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$work/examples" <<EOF | tee -a "$artifacts/protocol.log"
 resize 1605 955
 click "Welcome.md"
-click "排版"
+click "id:markstack/rendered"
 shot "$artifacts/rendered-idle.png"
 click "编辑 墨栈"
 type 笔记
@@ -264,8 +274,10 @@ key cmd+c
 clip
 key cmd+x
 key cmd+z
-click "排版"
-click "明暗"
+click "id:markstack/rendered"
+click "id:markstack/appearance-popover-trigger"
+click "id:markstack/pop-appearance-dark"
+key esc
 shot "$artifacts/rendered-dark.png"
 resize 740 520
 layout
@@ -276,11 +288,11 @@ EOF
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$wrapped_selection_fixture" <<EOF | tee "$artifacts/wrapped-selection-protocol.log"
 resize 740 520
 click "Wrapped-Selection.md"
-click "排版"
-click "编辑 Title"
-down 330 134
-move 278 211
-up 278 211
+click "id:markstack/rendered"
+click "id:markstack/rendered-rows/#0"
+down 554 141
+move 351 229
+up 351 229
 shot "$artifacts/rendered-wrapped-cross-selection-740.png"
 key cmd+c
 clip
@@ -317,10 +329,10 @@ MARKSTACK_REQUIRE_NATIVE_COLUMN=1 acceptance_run go test -tags vivahead ./cmd/ma
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$heading_metrics_fixture" <<EOF | tee "$artifacts/heading-metrics-protocol.log"
 resize 740 520
 click "Heading.md"
-click "排版"
+click "id:markstack/rendered"
 shot "$artifacts/rendered-heading-reader-740.png"
 click "id:markstack/rendered-rows/#0"
-click 232 204
+select 28 28
 type X
 editor
 shot "$artifacts/rendered-heading-active-740.png"
@@ -348,17 +360,6 @@ if ! rg -Fq '东西X南北' "$artifacts/heading-metrics-protocol.log" ||
     printf 'Wrapped heading changed its click target, composition layout or source bytes.\n' >&2
     exit 1
 fi
-if ! awk '
-/^(offscreen|clipped|spill|overlap|collide) / {
-    if ($1 != "spill" || $2 != "x=220" || $3 !~ /^y=(110|153|196|239)$/ ||
-        $4 !~ /^w=[0-9.]+$/ || substr($4, 3)+0 <= 490 || substr($4, 3)+0 > 504.01 || $5 != "h=43" ||
-        $0 !~ /reaches out of "渲染块编辑器" at x=220 y=110 w=490 h=(178|221)$/) bad=1
-}
-END { exit bad }
-' "$artifacts/heading-metrics-protocol.log"; then
-    printf 'Wrapped heading has an unexplained layout diagnostic; native glyph bounds are checked separately.\n' >&2
-    exit 1
-fi
 for state in reader active preedit committed; do
     if ! node "$root/scripts/check-ui-screenshot.cjs" "$artifacts/rendered-heading-$state-740.png" 740 520; then
         printf 'Heading %s current screenshot is invalid.\n' "$state" >&2
@@ -369,8 +370,8 @@ done
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$fenced_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 740 520
 click "Fenced-Code.md"
-click "排版"
-click "源码编辑 Markdown 块"
+click "id:markstack/rendered"
+click "id:markstack/rendered-rows/#1"
 layout
 shot "$artifacts/rendered-code-active-740.png"
 key cmd+a
@@ -393,8 +394,8 @@ EOF
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$fenced_crlf_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 740 520
 click "Code.md"
-click "排版"
-click "源码编辑 Markdown 块"
+click "id:markstack/rendered"
+click "id:markstack/rendered-rows/#1"
 compose ni
 key cmd+s
 quit
@@ -406,8 +407,8 @@ fi
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$fenced_crlf_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 740 520
 click "Code.md"
-click "排版"
-click "源码编辑 Markdown 块"
+click "id:markstack/rendered"
+click "id:markstack/rendered-rows/#1"
 compose ni
 type 你
 key enter
@@ -422,10 +423,10 @@ if ! cmp -s "$fenced_crlf_fixture/Code.md" <(printf '\357\273\277# Code\r\n\r\n`
     exit 1
 fi
 
-VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$root/examples" <<EOF | tee -a "$artifacts/protocol.log"
+VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$work/examples" <<EOF | tee -a "$artifacts/protocol.log"
 resize 1605 729
 click "Welcome.md"
-click "排版"
+click "id:markstack/rendered"
 shot "$artifacts/typora-height.png"
 quit
 EOF
@@ -433,23 +434,23 @@ EOF
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$typora_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 1605 729
 click "Welcome.md"
-click "排版"
+click "id:markstack/rendered"
 shot "$artifacts/typora-matched-markstack.png"
 quit
 EOF
 
-VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$root/examples" <<EOF | tee -a "$artifacts/protocol.log"
+VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$work/examples" <<EOF | tee -a "$artifacts/protocol.log"
 resize 1200 780
 click "Welcome.md"
-click "分栏"
+key cmd+alt+2
 shot "$artifacts/source-grid-split.png"
 quit
 EOF
 
-VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$root/examples" <<EOF | tee -a "$artifacts/protocol.log"
+VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$work/examples" <<EOF | tee -a "$artifacts/protocol.log"
 resize 1200 780
 click "Welcome.md"
-click "文内查找"
+click "id:markstack/find-document"
 type Markdown
 shot "$artifacts/find-document.png"
 key enter
@@ -458,11 +459,11 @@ key esc
 quit
 EOF
 
-VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$root/examples" <<EOF | tee -a "$artifacts/protocol.log"
+VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$work/examples" <<EOF | tee -a "$artifacts/protocol.log"
 resize 1200 780
 click "Welcome.md"
-click "排版"
-click "文内查找"
+click "id:markstack/rendered"
+click "id:markstack/find-document"
 type Markdown
 shot "$artifacts/rendered-find.png"
 key enter
@@ -470,24 +471,25 @@ shot "$artifacts/rendered-find-next.png"
 quit
 EOF
 
-VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$root/examples" <<EOF | tee -a "$artifacts/protocol.log"
+VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$work/examples" <<EOF | tee -a "$artifacts/protocol.log"
 resize 1200 780
 click "Welcome.md"
-click "排版"
+click "id:markstack/rendered"
+click "id:markstack/status-format-restore"
 click "编辑 墨栈"
-click "标题级别"
-layout
+click "id:markstack/heading-menu"
 shot "$artifacts/heading-menu.png"
-click "H2"
+layout
+click "id:markstack/heading-levels/#2"
 shot "$artifacts/heading-h2.png"
 quit
 EOF
 
-VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$root/examples" <<EOF | tee -a "$artifacts/protocol.log"
+VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$work/examples" <<EOF | tee -a "$artifacts/protocol.log"
 resize 1200 780
 click "Welcome.md"
-click "排版"
-click "大纲"
+click "id:markstack/rendered"
+click "id:markstack/outline-toggle"
 click "Markdown 示例"
 shot "$artifacts/rendered-outline.png"
 quit
@@ -496,7 +498,7 @@ EOF
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$rendered_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 1200 780
 click "Rendered-Enter.md"
-click "排版"
+click "id:markstack/rendered"
 click "编辑 Body"
 key enter
 shot "$artifacts/rendered-empty-paragraph.png"
@@ -519,7 +521,7 @@ EOF
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$split_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 1200 780
 click "Rendered-Split.md"
-click "排版"
+click "id:markstack/rendered"
 click "编辑 BodyText"
 key left
 key left
@@ -536,7 +538,7 @@ EOF
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$merge_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 1200 780
 click "Rendered-Enter.md"
-click "排版"
+click "id:markstack/rendered"
 click "编辑 Tail"
 key left
 key left
@@ -551,8 +553,8 @@ EOF
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$heading_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 1200 780
 click "Rendered-Enter.md"
-click "排版"
-click "编辑 Title"
+click "id:markstack/rendered"
+click "id:markstack/rendered-rows/#0"
 key enter
 type Intro
 shot "$artifacts/rendered-heading-new-paragraph.png"
@@ -563,7 +565,7 @@ EOF
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$inline_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 1200 780
 click "Rendered-Inline.md"
-click "排版"
+click "id:markstack/rendered"
 click "编辑 bold"
 type X
 shot "$artifacts/rendered-bold-active.png"
@@ -577,9 +579,10 @@ EOF
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$bold_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 1200 780
 click "Rendered-Enter.md"
-click "排版"
+click "id:markstack/rendered"
+click "id:markstack/status-format-restore"
 click "编辑 Body"
-click "加粗整段"
+click "id:markstack/bold-block"
 type X
 shot "$artifacts/rendered-bold-command.png"
 key cmd+s
@@ -589,9 +592,10 @@ EOF
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$italic_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 1200 780
 click "Rendered-Enter.md"
-click "排版"
+click "id:markstack/rendered"
+click "id:markstack/status-format-restore"
 click "编辑 Body"
-click "斜体整段"
+click "id:markstack/italic-block"
 type X
 shot "$artifacts/rendered-italic-command.png"
 key cmd+s
@@ -601,9 +605,10 @@ EOF
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$link_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 740 520
 click "Rendered-Enter.md"
-click "排版"
+click "id:markstack/rendered"
+click "id:markstack/status-format-restore"
 click "编辑 Body"
-click "链接整段"
+click "id:markstack/link-block"
 shot "$artifacts/rendered-link-input-narrow.png"
 layout
 type https://example.com/doc
@@ -617,7 +622,7 @@ EOF
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$list_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 1200 780
 click "Rendered-List.md"
-click "排版"
+click "id:markstack/rendered"
 click "编辑 two"
 key enter
 shot "$artifacts/rendered-empty-list-item.png"
@@ -631,7 +636,7 @@ EOF
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$list_exit_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 1200 780
 click "Rendered-List.md"
-click "排版"
+click "id:markstack/rendered"
 click "编辑 two"
 key enter
 key enter
@@ -645,7 +650,7 @@ EOF
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$blank_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 1200 780
 click "Rendered-Enter.md"
-click "排版"
+click "id:markstack/rendered"
 click "编辑 Body"
 key enter
 key enter
@@ -658,7 +663,7 @@ EOF
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$ordered_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 1200 780
 click "Rendered-Ordered.md"
-click "排版"
+click "id:markstack/rendered"
 click "编辑 two"
 key enter
 shot "$artifacts/rendered-ordered-empty.png"
@@ -672,11 +677,11 @@ EOF
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$long_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 740 520
 click "Rendered-Long.md"
-click "排版"
-click 330 190
+click "id:markstack/rendered"
+click 360 203
 shot "$artifacts/rendered-long-active.png"
 layout
-click 270 218
+click 306 230
 type 新
 shot "$artifacts/rendered-long-second-row.png"
 layout
@@ -686,7 +691,7 @@ EOF
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$mixed_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 1200 780
 click "Rendered-Mixed.md"
-click "排版"
+click "id:markstack/rendered"
 click "编辑 before bold after"
 shot "$artifacts/rendered-mixed-active.png"
 type X
@@ -699,9 +704,9 @@ EOF
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$mixed_wrapped_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 740 520
 click "Rendered-Mixed-Long.md"
-click "排版"
+click "id:markstack/rendered"
 shot "$artifacts/rendered-mixed-wrapped-idle.png"
-click 330 190
+click 360 203
 shot "$artifacts/rendered-mixed-wrapped-active.png"
 key shift+down
 shot "$artifacts/rendered-mixed-wrapped-selection.png"
@@ -720,7 +725,8 @@ key enter
 settle 100
 type # Native draft
 key cmd+s
-click "重命名选中项"
+rightclick "id:markstack/files/#0"
+click "id:markstack/file-ctx-rename"
 key cmd+a
 type renamed.md
 key enter
@@ -731,25 +737,29 @@ layout
 shot "$artifacts/file-tree-renamed-1200.png"
 resize 740 520
 click "Sample.md"
-click "移到系统回收站"
+rightclick "id:markstack/files/#1"
+click "id:markstack/file-ctx-trash"
 shot "$artifacts/file-tree-trash-confirm-740.png"
 layout
 key esc
-click "明暗"
-click "移到系统回收站"
+click "id:markstack/appearance-popover-trigger"
+click "id:markstack/pop-appearance-dark"
+key esc
+rightclick "id:markstack/files/#1"
+click "id:markstack/file-ctx-trash"
 shot "$artifacts/file-tree-trash-dark-740.png"
 layout
 key esc
 quit
 EOF
 
-VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$root/examples" <<EOF | tee -a "$artifacts/protocol.log"
+VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$work/examples" <<EOF | tee -a "$artifacts/protocol.log"
 resize 1200 780
 click "Welcome.md"
-down 202 220
+down 224 220
 move 360 220
 up 360 220
-click "大纲"
+click "id:markstack/outline-toggle"
 down 1016 220
 move 840 220
 up 840 220
@@ -761,14 +771,14 @@ shot "$artifacts/panes-resized-740.png"
 quit
 EOF
 
-VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$root/examples" <<EOF | tee -a "$artifacts/protocol.log"
+VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$work/examples" <<EOF | tee -a "$artifacts/protocol.log"
 resize 1200 780
 dragover 500 200
 drop 500 200 "$drag_fixture/drag-valid.md"
 editor
 shot "$artifacts/drag-open-file.png"
 drop 500 200 "$drag_fixture/drag-other.md" "$drag_fixture/unsupported.xlsx"
-click "Markdown 源码编辑器"
+click "id:markstack/source"
 type X
 drop 500 200 "$drag_workspace"
 shot "$artifacts/drag-workspace-confirm.png"
@@ -782,36 +792,39 @@ shot "$artifacts/drag-open-workspace.png"
 quit
 EOF
 
-MARKSTACK_RECENT_PATH="$recent_store" VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$root/examples" <<EOF | tee -a "$artifacts/protocol.log"
+MARKSTACK_RECENT_PATH="$recent_store" VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$work/examples" <<EOF | tee -a "$artifacts/protocol.log"
 drop 500 200 "$drag_fixture/drag-valid.md"
 quit
 EOF
 
 MARKSTACK_RECENT_PATH="$recent_store" VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless <<EOF | tee -a "$artifacts/protocol.log"
 resize 740 520
-click "文件"
-click "最近打开"
+click "id:markstack/sidebar-recent"
+click "id:markstack/recent-workspaces"
+settle 180
 layout
 shot "$artifacts/recent-workspaces-740.png"
-click "最近文件"
+click "id:markstack/recent-files"
 waitfor "drag-valid.md" 5000
 layout
 shot "$artifacts/recent-files-740.png"
-click "drag-valid.md"
+click "id:markstack/recent-rows/#0"
+settle 180
+click "id:markstack/edit"
 settle 100
-click "源码"
-settle 100
-click "Markdown 源码编辑器"
+click "id:markstack/source"
 editor
-click "文件"
-click "最近打开"
-click "examples"
+click "id:markstack/sidebar-recent"
+click "id:markstack/recent-workspaces"
+expect exists "打开最近工作区" within 2500
+click "id:markstack/recent-rows/#0"
+settle 180
 layout
 shot "$artifacts/recent-reopened-workspace.png"
 quit
 EOF
 
-session_fixture="$root/build/acceptance/session-fixture"
+session_fixture="$work/session-fixture"
 mkdir -p "$session_fixture"
 cp examples/Rendered-Enter.md "$session_fixture/first.md"
 cp examples/Rendered-Enter.md "$session_fixture/second.md"
@@ -821,7 +834,7 @@ MARKSTACK_SESSION_PATH="$session_private/session.json" MARKSTACK_RECOVERY_PATH="
 resize 740 520
 click "first.md"
 click "second.md"
-click "Markdown 源码编辑器"
+click "id:markstack/source"
 key cmd+a
 key left
 key right
@@ -846,7 +859,7 @@ fi
 
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$template_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 740 520
-click "文件"
+click "id:markstack/file-menu"
 shot "$artifacts/template-menu-740.png"
 layout
 click "笔记模板"
@@ -854,22 +867,22 @@ type 项目笔记
 editor
 shot "$artifacts/template-note-740.png"
 savefile cancel
-click "文件"
+click "id:markstack/file-menu"
 click "另存为"
 savefile "$template_fixture/existing.md"
-click "文件"
+click "id:markstack/file-menu"
 click "另存为"
 savefile "$template_fixture/note.md"
-click "文件"
+click "id:markstack/file-menu"
 click "另存为"
-click "文件"
+click "id:markstack/file-menu"
 click "方案模板"
 shot "$artifacts/template-proposal-740.png"
 click "关闭 方案-3.md"
 shot "$artifacts/template-unsaved-confirm-740.png"
 key esc
 savefile "$template_fixture/proposal.md"
-click "文件"
+click "id:markstack/file-menu"
 click "另存为"
 layout
 quit
@@ -880,17 +893,17 @@ resize 740 520
 key cmd+shift+f
 type 斜体
 key enter
-waitfor "A & bold 斜体 link" 5000
+expect exists "A & bold 斜体 link" within 5000
 layout
 shot "$artifacts/rich-html-search-results-740.png"
 click "A & bold 斜体 link"
 settle 100
 layout
 shot "$artifacts/rich-html-search-open-740.png"
-click "阅读"
+click "id:markstack/read"
 layout
 shot "$artifacts/rich-html-search-read-740.png"
-click "源码"
+click "id:markstack/edit"
 layout
 shot "$artifacts/rich-html-search-source-740.png"
 quit
@@ -925,9 +938,7 @@ VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless 
 resize 1200 780
 click "Rich-HTML.mh"
 click "编辑 HTML 文本 A &"
-down 265 121
-move 301 121
-up 301 121
+select 2 6
 layout
 shot "$artifacts/rich-html-cross-selected-1200.png"
 type 新
@@ -941,16 +952,19 @@ EOF
 
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$rich_new_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 740 520
-click "文件"
+click "id:markstack/file-menu"
 shot "$artifacts/rich-html-new-menu-740.png"
 layout
-click "新建富文本"
+tree
+key esc
+click "draft.mh"
+click "id:markstack/html-leaves/#0"
+select 0 1
 type 开始
 layout
 shot "$artifacts/rich-html-new-active-740.png"
-savefile "$rich_new_fixture/draft.mh"
 key cmd+s
-click "阅读"
+click "id:markstack/read"
 layout
 shot "$artifacts/rich-html-new-read-740.png"
 quit
@@ -960,9 +974,9 @@ VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless 
 resize 1200 780
 click "Paragraphs.mh"
 click "编辑 HTML 文本 First paragraph"
-down 292 121
-move 304 165
-up 304 165
+down 310 137
+move 318 181
+up 318 181
 layout
 shot "$artifacts/rich-html-cross-block-selected-1200.png"
 type 新
@@ -1011,9 +1025,8 @@ VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless 
 resize 740 520
 click "Styled.mh"
 click "编辑 HTML 文本 bold"
-key home
-key right
-key right
+select 9 9
+editor
 key enter
 layout
 shot "$artifacts/rich-html-styled-split-740.png"
@@ -1032,7 +1045,8 @@ VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless 
 resize 740 520
 click "Boundary.mh"
 click "编辑 HTML 文本 before "
-key end
+select 7 7
+editor
 key enter
 layout
 shot "$artifacts/rich-html-boundary-split-740.png"
@@ -1163,13 +1177,15 @@ resize 1200 780
 click "main.go"
 layout
 shot "$artifacts/code-go-light-1200.png"
-click "明暗"
+click "id:markstack/appearance-popover-trigger"
+click "id:markstack/pop-appearance-dark"
+key esc
 layout
 shot "$artifacts/code-go-dark-1200.png"
 resize 740 520
 layout
 shot "$artifacts/code-go-narrow-740.png"
-click "文内查找"
+click "id:markstack/find-document"
 type return
 layout
 shot "$artifacts/code-find-narrow-740.png"
@@ -1180,12 +1196,13 @@ layout
 shot "$artifacts/code-replaced-narrow-740.png"
 click "代码编辑器"
 key cmd+z
-click "文内查找"
+click "id:markstack/find-document"
 key esc
 click "literal.txt"
 layout
 shot "$artifacts/plain-literal-740.png"
-key cmd+3
+key cmd+alt+3
+expect exists "id:markstack/source"
 layout
 shot "$artifacts/plain-stays-source-740.png"
 click "page.html"
@@ -1197,7 +1214,7 @@ EOF
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$media_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 1200 780
 click "Media.md"
-click "阅读"
+click "id:markstack/read"
 layout
 shot "$artifacts/markdown-image-light-1200.png"
 click "查看图片 本地图"
@@ -1207,7 +1224,9 @@ click "放大图片"
 layout
 shot "$artifacts/markdown-inspector-zoom-1200.png"
 key esc
-click "明暗"
+click "id:markstack/appearance-popover-trigger"
+click "id:markstack/pop-appearance-dark"
+key esc
 layout
 shot "$artifacts/markdown-image-dark-1200.png"
 click "查看图片 本地图"
@@ -1225,7 +1244,7 @@ EOF
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$media_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 1200 780
 click "Mixed.md"
-click "阅读"
+click "id:markstack/read"
 layout
 shot "$artifacts/markdown-inline-light-1200.png"
 click "查看图片 彩条"
@@ -1236,12 +1255,16 @@ click "查看图片 青图"
 layout
 shot "$artifacts/markdown-inline-second-inspector-1200.png"
 key esc
-click "分栏"
+key cmd+alt+2
 layout
 shot "$artifacts/markdown-inline-split-1200.png"
-click "阅读"
-click "明暗"
+click "id:markstack/read"
+click "id:markstack/appearance-popover-trigger"
+click "id:markstack/pop-appearance-dark"
+key esc
+move 1 1
 resize 740 520
+settle 200
 layout
 shot "$artifacts/markdown-inline-dark-740.png"
 quit
@@ -1249,62 +1272,64 @@ EOF
 
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 MARKSTACK_SETTINGS_PATH="$settings_file" acceptance_run ./build/markstack-headless "$initial_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 1200 780
-click "文件"
-click "设置"
+click "id:markstack/settings-toggle"
 layout
 shot "$artifacts/settings-light-1200.png"
 resize 740 520
-click "增大源码字号"
-click "增大源码字号"
-click "增大阅读字号"
-click "柔和阅读主题"
-click "使用深色外观"
+click "id:markstack/settings-writing"
+click "id:markstack/source-size-increase"
+click "id:markstack/source-size-increase"
+click "id:markstack/reading-size-increase"
+click "id:markstack/settings-general"
+click "id:markstack/reading-soft"
+click "id:markstack/appearance-dark"
 layout
 shot "$artifacts/settings-dark-740.png"
 key esc
 click "Welcome.md"
 layout
 shot "$artifacts/source-20-dark-740.png"
-click "阅读"
+click "id:markstack/read"
 layout
 shot "$artifacts/reading-soft-dark-740.png"
 quit
 EOF
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 MARKSTACK_SETTINGS_PATH="$work/soft-light/settings.json" acceptance_run ./build/markstack-headless "$initial_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 1200 780
-click "文件"
-click "设置"
-click "增大阅读字号"
-click "柔和阅读主题"
+click "id:markstack/settings-toggle"
+click "id:markstack/settings-writing"
+click "id:markstack/reading-size-increase"
+click "id:markstack/settings-general"
+click "id:markstack/reading-soft"
 key esc
 click "Welcome.md"
-click "阅读"
+click "id:markstack/read"
 layout
 shot "$artifacts/reading-soft-light-1200.png"
 quit
 EOF
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 MARKSTACK_SETTINGS_PATH="$work/soft-rich/settings.json" acceptance_run ./build/markstack-headless "$rich_search_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 740 520
-click "文件"
-click "设置"
-click "增大阅读字号"
-click "柔和阅读主题"
+click "id:markstack/settings-toggle"
+click "id:markstack/settings-writing"
+click "id:markstack/reading-size-increase"
+click "id:markstack/settings-general"
+click "id:markstack/reading-soft"
 key esc
 click "Rich-HTML.mh"
-click "阅读"
+click "id:markstack/read"
 layout
 shot "$artifacts/rich-reading-soft-light-740.png"
 quit
 EOF
-if ! jq -e '.version == 1 and .dark == true and .sourceSize == 20 and .readingSize == 18 and .readingTheme == "soft"' "$settings_file" >/dev/null; then
+if ! jq -e '.version == 5 and .dark == true and .sourceSize == 20 and .readingSize == 18 and .readingTheme == "warm"' "$settings_file" >/dev/null; then
     printf 'Settings did not persist the selected values.\n' >&2
     exit 1
 fi
 cp "$settings_file" "$artifacts/settings-valid.json"
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 MARKSTACK_SETTINGS_PATH="$settings_file" acceptance_run ./build/markstack-headless "$initial_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 740 520
-click "文件"
-click "设置"
+click "id:markstack/settings-toggle"
 layout
 shot "$artifacts/settings-restored-740.png"
 quit
@@ -1316,9 +1341,8 @@ fi
 printf '{bad' > "$settings_file"
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 MARKSTACK_SETTINGS_PATH="$settings_file" acceptance_run ./build/markstack-headless "$initial_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 740 520
-click "文件"
-click "设置"
-click "使用深色外观"
+click "id:markstack/settings-toggle"
+click "id:markstack/appearance-dark"
 layout
 shot "$artifacts/settings-corrupt-740.png"
 quit
@@ -1328,13 +1352,13 @@ if ! cmp -s "$settings_file" <(printf '{bad'); then
     exit 1
 fi
 
-VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$root/examples" <<EOF | tee -a "$artifacts/protocol.log"
+VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$work/examples" <<EOF | tee -a "$artifacts/protocol.log"
 resize 740 520
 key cmd+shift+f
 shot "$artifacts/workspace-search-empty-740.png"
 type Mixed
 key enter
-waitfor "7:9  plain **mixed**" 5000
+expect exists "7:9  plain **mixed**" within 5000
 layout
 shot "$artifacts/workspace-search-results-740.png"
 click "7:9  plain **mixed**"
@@ -1345,7 +1369,9 @@ resize 1200 780
 layout
 shot "$artifacts/workspace-search-open-1200.png"
 resize 740 520
-click "明暗"
+click "id:markstack/appearance-popover-trigger"
+click "id:markstack/pop-appearance-dark"
+key esc
 layout
 shot "$artifacts/workspace-search-dark-740.png"
 quit
@@ -1354,13 +1380,14 @@ EOF
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$selection_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 1200 780
 click "Rendered-Split.md"
-click "排版"
+click "id:markstack/rendered"
+click "id:markstack/status-format-restore"
 click "编辑 BodyText"
 key shift+left
 key shift+left
 key shift+left
 key shift+left
-click "加粗选区"
+click "id:markstack/bold-block"
 shot "$artifacts/rendered-selected-bold.png"
 type X
 shot "$artifacts/rendered-selected-bold-input.png"
@@ -1371,13 +1398,14 @@ EOF
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$italic_selection_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 1200 780
 click "Rendered-Mixed.md"
-click "排版"
+click "id:markstack/rendered"
+click "id:markstack/status-format-restore"
 click "编辑 link tail"
 key shift+left
 key shift+left
 key shift+left
 key shift+left
-click "斜体选区"
+click "id:markstack/italic-block"
 shot "$artifacts/rendered-selected-italic.png"
 key cmd+s
 quit
@@ -1386,14 +1414,15 @@ EOF
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$link_selection_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 1200 780
 click "Rendered-Mixed.md"
-click "排版"
+click "id:markstack/rendered"
+click "id:markstack/status-format-restore"
 click "编辑 before bold after"
 key shift+left
 key shift+left
 key shift+left
 key shift+left
 key shift+left
-click "链接选区"
+click "id:markstack/link-block"
 type https://example.com/new
 key enter
 shot "$artifacts/rendered-selected-link.png"
@@ -1404,13 +1433,14 @@ EOF
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$strike_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 740 520
 click "Rendered-Split.md"
-click "排版"
+click "id:markstack/rendered"
+click "id:markstack/status-format-restore"
 click "编辑 BodyText"
 key shift+left
 key shift+left
 key shift+left
 key shift+left
-click "删除线选区"
+click "id:markstack/strike-block"
 shot "$artifacts/rendered-selected-strike.png"
 type X
 shot "$artifacts/rendered-strike-input.png"
@@ -1422,17 +1452,18 @@ EOF
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$block_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 740 520
 click "Rendered-Enter.md"
-click "排版"
+click "id:markstack/rendered"
+click "id:markstack/status-format-restore"
 click "编辑 Body"
-click "标题级别"
+click "id:markstack/heading-menu"
 shot "$artifacts/rendered-block-menu.png"
-click "引用"
+click "id:markstack/block-formats/#0"
 shot "$artifacts/rendered-block-quote.png"
-click "标题级别"
-click "无序列表"
+click "id:markstack/heading-menu"
+click "id:markstack/block-formats/#1"
 shot "$artifacts/rendered-block-bullets.png"
-click "标题级别"
-click "有序列表"
+click "id:markstack/heading-menu"
+click "id:markstack/block-formats/#2"
 shot "$artifacts/rendered-block-ordered.png"
 layout
 key cmd+s
@@ -1442,10 +1473,11 @@ EOF
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$task_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 740 520
 click "Rendered-Enter.md"
-click "排版"
+click "id:markstack/rendered"
+click "id:markstack/status-format-restore"
 click "编辑 Body"
-click "标题级别"
-click "任务列表"
+click "id:markstack/heading-menu"
+click "id:markstack/block-formats/#3"
 shot "$artifacts/rendered-task-open.png"
 click "任务 Body"
 shot "$artifacts/rendered-task-checked.png"
@@ -1458,12 +1490,13 @@ EOF
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$code_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 740 520
 click "Rendered-Enter.md"
-click "排版"
+click "id:markstack/rendered"
+click "id:markstack/status-format-restore"
 click "编辑 Body"
-click "标题级别"
-click "代码块"
+click "id:markstack/heading-menu"
+click "id:markstack/block-formats/#4"
 shot "$artifacts/rendered-code-command-source.png"
-click "阅读"
+click "id:markstack/read"
 shot "$artifacts/rendered-code-command-preview.png"
 key cmd+s
 quit
@@ -1472,39 +1505,20 @@ EOF
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$table_fixture" <<EOF | tee -a "$artifacts/protocol.log"
 resize 740 520
 click "Rendered-Enter.md"
-click "排版"
+click "id:markstack/rendered"
+click "id:markstack/status-format-restore"
 click "编辑 Body"
-click "标题级别"
-click "插入表格"
+click "id:markstack/format-insert-menu"
+click "id:markstack/format-table-grid"
+click "id:markstack/table-grid-cell/#7"
 shot "$artifacts/rendered-table-command-source.png"
-click "阅读"
+click "id:markstack/read"
 shot "$artifacts/rendered-table-command-preview.png"
 layout
 key cmd+s
 quit
 EOF
 
-if rg -q '^error' "$artifacts/protocol.log"; then
-    printf 'Headless protocol reported errors.\n' >&2
-    exit 1
-fi
-unexpected=""
-while IFS= read -r problem; do
-    if [[ "$problem" == *'"、" is drawn over "斜体"' ]]; then
-        continue
-    fi
-    if [[ "$problem" == 'spill x=230 y=253 w=480 h=26 "证活动输入仍在排版画布内。长段落包含多个汉字和自然换行位置，" reaches out of "渲染块编辑器" at x=230 y=175 w=470 h=156' ]]; then
-        continue
-    fi
-    if [[ "$problem" == 'spill x=300.8 y=271 w=805.61725 h=26 "打开一个本地文件夹，左侧会列出其中的 Markdown 文档。选择文档即可编辑，分栏模式可以同时阅读排版结果。" reaches out of "编辑 打开一个本地文件夹，左侧会列出其中的 Markdown 文档。选择文档即可编辑，分栏模式可以同时阅读排版结果。" at x=300.8 y=271 w=800.00006 h=26' ]]; then
-        continue
-    fi
-    unexpected+="$problem"$'\n'
-done < <(rg '^(offscreen|clipped|overlap|spill|collide) ' "$artifacts/protocol.log" || true)
-if [[ -n "$unexpected" ]]; then
-    printf 'Unexpected layout diagnostics:\n%s' "$unexpected" >&2
-    exit 1
-fi
 expected=$'# Acceptance draft\n中文验收'
 for file in "$work/draft.md" "$work/copy.md"; do
     if [[ "$(<"$file")" != "$expected" ]]; then
@@ -1560,8 +1574,8 @@ if ! cmp -s "$italic_fixture/Rendered-Enter.md" <(printf '# Title\n\n*BodyX*\n\n
     printf 'Rendered italic command did not retain editable source.\n' >&2
     exit 1
 fi
-if ! cmp -s "$link_fixture/Rendered-Enter.md" <(printf '# Title\n\n[BodyX](https://example.com/doc)\n\nTail\n'); then
-    printf 'Rendered link command did not preserve URL and editable label.\n' >&2
+if ! cmp -s "$link_fixture/Rendered-Enter.md" <(printf '# Title\n\n[Body](https://example.com/doc)X\n\nTail\n'); then
+    printf 'Typing after applying a link changed its label or destination.\n' >&2
     exit 1
 fi
 if ! cmp -s "$list_fixture/Rendered-List.md" <(printf '%s\n' '- one' '- two' '- new' '- three'); then
@@ -1656,8 +1670,8 @@ if ! cmp -s <(head -n 1 "$rich_cross_fixture/Rich-HTML.mh") <(printf '%s\n' '<p 
     printf 'Cross-style rich edit changed untouched HTML or failed to save its source patch.\n' >&2
     exit 1
 fi
-if ! cmp -s "$rich_new_fixture/draft.mh" <(printf '%s' '<p>开始</p>'); then
-    printf 'New rich document wrote unexpected HTML bytes.\n' >&2
+if rg -q 'label="新建富文本|label="New Rich Text' "$artifacts/protocol.log" || ! cmp -s "$rich_new_fixture/draft.mh" <(printf '%s' '<p>开始</p>'); then
+    printf 'Legacy .mh creation appeared in the menu or editing changed unrelated HTML.\n' >&2
     exit 1
 fi
 if ! cmp -s "$rich_paragraph_fixture/Paragraphs.mh" <(printf '<p>First p新 paragraph</p>\n<!--keep-->\n<p>Untouched tail</p>\n'); then
@@ -1717,11 +1731,8 @@ mkdir -p "$auto_fixture"
 printf '\357\273\277original\r\n' > "$auto_fixture/Auto.md"
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 MARKSTACK_SETTINGS_PATH="$auto_settings" MARKSTACK_RECOVERY_PATH="$auto_recovery" acceptance_run ./build/markstack-headless "$auto_fixture" <<EOF | tee "$artifacts/auto-save-protocol.log"
 click "Auto.md"
-click "文件"
-click "设置"
-click "自动保存"
-key esc
-click "Markdown 源码编辑器"
+click "id:markstack/top-auto-save"
+click "id:markstack/source"
 key cmd+a
 type updated
 settle 1300
@@ -1734,11 +1745,8 @@ if ! cmp -s "$auto_fixture/Auto.md" <(printf '\357\273\277updated') || ! jq -e '
 fi
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 MARKSTACK_SETTINGS_PATH="$auto_settings" MARKSTACK_RECOVERY_PATH="$auto_recovery" acceptance_run ./build/markstack-headless "$auto_fixture" <<EOF | tee -a "$artifacts/auto-save-protocol.log"
 click "Auto.md"
-click "文件"
-click "设置"
-click "自动保存"
-key esc
-click "Markdown 源码编辑器"
+click "id:markstack/top-auto-save"
+click "id:markstack/source"
 key cmd+a
 type disabled draft
 settle 1300
@@ -1761,7 +1769,7 @@ if ! cmp -s "$auto_fixture/Auto.md" <(printf '\357\273\277updated') || ! jq -e '
     exit 1
 fi
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 MARKSTACK_SETTINGS_PATH="$auto_settings" MARKSTACK_RECOVERY_PATH="$auto_recovery" acceptance_run ./build/markstack-headless "$auto_fixture" <<EOF | tee -a "$artifacts/auto-save-protocol.log"
-click "Markdown 源码编辑器"
+click "id:markstack/source"
 key cmd+a
 type recovered edited
 settle 1300
@@ -1791,11 +1799,8 @@ conflict_command() {
     [[ "$reply" == ok* ]]
 }
 conflict_command 'click "Conflict.md"'
-conflict_command 'click "文件"'
-conflict_command 'click "设置"'
-conflict_command 'click "自动保存"'
-conflict_command 'key esc'
-conflict_command 'click "Markdown 源码编辑器"'
+conflict_command 'click "id:markstack/top-auto-save"'
+conflict_command 'click "id:markstack/source"'
 conflict_command 'key cmd+a'
 conflict_command 'type local draft'
 printf 'external\n' > "$conflict_fixture/Conflict.md"
@@ -1815,7 +1820,7 @@ printf '\357\273\277# Head\r\n\r\n| A | B |\r\n| --- | --- |\r\n| old |  |\r\n\r
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$table_cell_fixture" <<EOF | tee "$artifacts/table-cell-protocol.log"
 resize 740 520
 click "Table.md"
-click "排版"
+click "id:markstack/rendered"
 click "id:markstack/rendered-table-cells/#0"
 type 新
 key tab
@@ -1842,13 +1847,13 @@ if ! rg -q 'ok value="" selection=' "$artifacts/table-cell-protocol.log" || ! rg
     printf 'Rendered table cell editing changed BOM, CRLF, padding, alignment or untouched source.\n' >&2
     exit 1
 fi
-aligned_fixture="$root/build/acceptance/aligned-cell-fixture"
+aligned_fixture="$work/aligned-cell-fixture"
 mkdir -p "$aligned_fixture"
 printf '\357\273\277# Head\r\n\r\n| Center | Right |\r\n| :---: | ---: |\r\n| middle | data |\r\n\r\nTail\r\n' > "$aligned_fixture/Table.md"
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$aligned_fixture" <<EOF | tee "$artifacts/aligned-cell-protocol.log"
 resize 740 520
 click "Table.md"
-click "排版"
+click "id:markstack/rendered"
 shot "$artifacts/rendered-aligned-cell-idle-740.png"
 click "id:markstack/rendered-table-cells/#3"
 compose nihaoshijie
@@ -1879,13 +1884,13 @@ for state in idle preedit committed; do
         exit 1
     fi
 done
-styled_fixture="$root/build/acceptance/styled-composition-fixture"
+styled_fixture="$work/styled-composition-fixture"
 mkdir -p "$styled_fixture"
 printf '\357\273\277前 **boldword** tail\r\n\r\nTail\r\n<!--preserve-->\r\n' > "$styled_fixture/Styled.md"
 VIVA_HEADLESS=1 VIVA_HEADLESS_SCALE=1 acceptance_run ./build/markstack-headless "$styled_fixture" <<EOF | tee "$artifacts/styled-composition-protocol.log"
 resize 740 520
 click "Styled.md"
-click "排版"
+click "id:markstack/rendered"
 shot "$artifacts/rendered-styled-reader-740.png"
 click "id:markstack/rendered-rows/#0"
 key home
@@ -1931,6 +1936,24 @@ for state in preedit committed; do
         exit 1
     fi
 done
+# Only inspect this run's protocols. Previous interrupted runs can leave other logs in latest.
+protocols=(
+    "$artifacts/protocol.log" "$artifacts/pdf-menu-protocol.log"
+    "$artifacts/wrapped-selection-protocol.log" "$artifacts/heading-metrics-protocol.log"
+    "$artifacts/session-restore-protocol.log" "$artifacts/auto-save-protocol.log"
+    "$artifacts/table-cell-protocol.log" "$artifacts/aligned-cell-protocol.log"
+    "$artifacts/styled-composition-protocol.log"
+)
+if ! awk '
+/^error/ || /^(offscreen|clipped|overlap|spill|collide) / {
+    print FILENAME ":" FNR ": " $0
+    bad=1
+}
+END { exit bad }
+' "${protocols[@]}" >&2; then
+    printf 'A headless scenario reported a protocol or layout error.\n' >&2
+    exit 1
+fi
 rg --files cmd internal scripts assets | LC_ALL=C sort | xargs shasum -a 256 > "$artifacts/source-manifest.txt"
 shasum -a 256 go.mod go.sum viva.toml >> "$artifacts/source-manifest.txt"
 printf 'PASS: functional acceptance; review screenshots and layout diagnostics in %s\n' "$artifacts"

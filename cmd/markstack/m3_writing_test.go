@@ -12,7 +12,11 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
+	"markstack/internal/editorcore"
+	"markstack/internal/markdownedit"
 	"markstack/internal/session"
+	"markstack/internal/workspace"
 )
 
 func TestM3StatisticsAndSourceSelection(t *testing.T) {
@@ -100,30 +104,30 @@ func TestM3SourceTypewriterCentersShortDocumentEdges(t *testing.T) {
 }
 
 func TestM3StatsCacheAndMixedUnicode(t *testing.T) {
-	var stats documentStats
+	var stats editorcore.DocumentStats
 	value := "中文ABC don't cafe\u0301 한국語。🙂\r\n終\r"
-	stats.update(value)
-	if stats.wordCount != 9 || stats.cjk != 6 || stats.lines != 3 || stats.selected(0, 8) != 3 {
+	stats.Update(value)
+	if stats.WordCount != 9 || stats.Cjk != 6 || stats.Lines != 3 || stats.Selected(0, 8) != 3 {
 		t.Fatalf("unexpected statistics: %+v", stats)
 	}
 	large := strings.Repeat("hello world markdown 1234567890\n", 1<<15)
-	stats.update(large)
+	stats.Update(large)
 	if allocations := testing.AllocsPerRun(100, func() {
-		stats.update(large)
-		if stats.selected(stats.byteAt(7), stats.byteAt(stats.characters)) != (1<<17)-1 {
+		stats.Update(large)
+		if stats.Selected(stats.ByteAt(7), stats.ByteAt(stats.Characters)) != (1<<17)-1 {
 			panic("incorrect selection range")
 		}
 	}); allocations != 0 {
 		t.Fatalf("cached 1 MiB stats allocated %v", allocations)
 	}
-	stats.update("changed")
-	if stats.wordCount != 1 || stats.characters != 7 {
+	stats.Update("changed")
+	if stats.WordCount != 1 || stats.Characters != 7 {
 		t.Fatalf("cached stats survived changed text: %+v", stats)
 	}
 }
 
 func TestM3StatsLocalEditMatchesFullRecountAtWordBoundaries(t *testing.T) {
-	prefix := strings.Repeat("前文 abc ", largeDocumentStatsThreshold/8)
+	prefix := strings.Repeat("前文 abc ", editorcore.LargeDocumentStatsThreshold/8)
 	for _, test := range []struct {
 		name, before, after string
 	}{
@@ -141,41 +145,41 @@ func TestM3StatsLocalEditMatchesFullRecountAtWordBoundaries(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			const tail = "e\u0301末尾\r\n下一行\n"
 			source, next := prefix+test.before+tail, prefix+test.after+tail
-			patch := formatStringPatch(test.before, test.after)
+			patch := markdownedit.FormatStringPatch(test.before, test.after)
 			start := len(prefix) + patch.Start
-			var local, full documentStats
-			local.updateSummary(source)
-			full.updateSummary(next)
-			if !local.applyLocalLineEdit(source, next, start, len(prefix)+patch.End, start+len(patch.Text)) {
+			var local, full editorcore.DocumentStats
+			local.Update(source)
+			full.Update(next)
+			if !local.ApplyLocalLineEdit(source, next, start, len(prefix)+patch.End, start+len(patch.Text)) {
 				t.Fatal("local edit rejected")
 			}
-			if local.source != next || local.wordCount != full.wordCount || local.cjk != full.cjk || local.characters != full.characters || !slices.Equal(local.lineStarts, full.lineStarts) {
-				t.Fatalf("word count %d/%d, CJK %d/%d, characters %d/%d, lines %v/%v", local.wordCount, full.wordCount, local.cjk, full.cjk, local.characters, full.characters, local.lineStarts, full.lineStarts)
+			if local.Source != next || local.WordCount != full.WordCount || local.Cjk != full.Cjk || local.Characters != full.Characters || !slices.Equal(local.LineStarts, full.LineStarts) {
+				t.Fatalf("word count %d/%d, CJK %d/%d, characters %d/%d, lines %v/%v", local.WordCount, full.WordCount, local.Cjk, full.Cjk, local.Characters, full.Characters, local.LineStarts, full.LineStarts)
 			}
 		})
 	}
 }
 
 func TestM3StatsJoiningCRLFRequiresLineRecount(t *testing.T) {
-	prefix := strings.Repeat("中", largeDocumentStatsThreshold/3+1) + "\r"
-	var stats documentStats
-	stats.updateSummary(prefix + "X\nend")
+	prefix := strings.Repeat("中", editorcore.LargeDocumentStatsThreshold/3+1) + "\r"
+	var stats editorcore.DocumentStats
+	stats.Update(prefix + "X\nend")
 	next := prefix + "\nend"
-	stats.applyLocalLineEdit(stats.source, next, len(prefix), len(prefix)+1, len(prefix))
-	stats.updateSummary(next)
-	if stats.lines != 2 || stats.lineStarts[1] != len(prefix)+1 {
-		t.Fatalf("joined CRLF counted as separate lines: %v", stats.lineStarts)
+	stats.ApplyLocalLineEdit(stats.Source, next, len(prefix), len(prefix)+1, len(prefix))
+	stats.Update(next)
+	if stats.Lines != 2 || stats.LineStarts[1] != len(prefix)+1 {
+		t.Fatalf("joined CRLF counted as separate lines: %v", stats.LineStarts)
 	}
 }
 
 func BenchmarkM3StatsCache1MiB(b *testing.B) {
 	source := strings.Repeat("hello world markdown 1234567890\n", 1<<15)
-	var stats documentStats
-	stats.update(source)
+	var stats editorcore.DocumentStats
+	stats.Update(source)
 	b.ReportAllocs()
 	for b.Loop() {
-		stats.update(source)
-		_ = stats.selected(stats.byteAt(121), stats.byteAt(stats.characters-121))
+		stats.Update(source)
+		_ = stats.Selected(stats.ByteAt(121), stats.ByteAt(stats.Characters-121))
 	}
 }
 
@@ -187,13 +191,13 @@ func TestM3OneMiBOutlineAndPreviewReuseUnchangedLayout(t *testing.T) {
 	state.session.Current().Replace(source)
 	clickID(t, driver, readModeID)
 	clickID(t, driver, outlineToggleID)
-	entry := &state.outlinePanel.entries[0]
+	entry := &state.outlinePanel.Entries[0]
 	block := &state.preview.sourceBlocks[0]
 	for range 6 {
 		if err := driver.Scroll(gfx.ScrollEvent{X: state.previewRect.X + 40, Y: state.previewRect.Y + 80, DeltaY: 600, Precise: true}); err != nil {
 			t.Fatal(err)
 		}
-		if entry != &state.outlinePanel.entries[0] || block != &state.preview.sourceBlocks[0] {
+		if entry != &state.outlinePanel.Entries[0] || block != &state.preview.sourceBlocks[0] {
 			t.Fatal("unchanged scroll reparsed the 1 MiB document")
 		}
 	}
@@ -433,16 +437,16 @@ func TestM3MarkdownRelativePathRejectsEscapeForms(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "docs", "from.md")
 	for _, destination := range []string{"../../outside.md", "/absolute.md", `..\..\outside.md`, "C:/outside.md", "../.. /outside.md", "else.md:stream", "nested/a\x00.md"} {
-		if _, err := relativeMarkdownPath(root, path, destination); err == nil {
+		if _, err := workspace.RelativeMarkdownPath(root, path, destination); err == nil {
 			t.Errorf("accepted unsafe %q", destination)
 		}
 	}
 	for _, destination := range []string{"file:///unsafe.md", "https://example.org/doc.md", "//host/absolute.md", "javascript:alert(1)", "./x.md?anything=1"} {
-		if _, ok := markdownLinkURL(destination); ok {
+		if _, ok := workspace.MarkdownLinkURL(destination); ok {
 			t.Errorf("parsed non-local %q as local", destination)
 		}
 	}
-	if resolved, err := relativeMarkdownPath(root, path, "../read me.md"); err != nil || resolved != "read me.md" {
+	if resolved, err := workspace.RelativeMarkdownPath(root, path, "../read me.md"); err != nil || resolved != "read me.md" {
 		t.Fatalf("valid parent link = %q, %v", resolved, err)
 	}
 }

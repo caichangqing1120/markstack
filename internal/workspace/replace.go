@@ -365,27 +365,28 @@ func planTextReplacePatches(
 	}
 	lfSource, lfToOrig, newline := normalizeSourceForReplace(source)
 	literalReplacement := ""
-	if !isRegex {
+	expandGroups := isRegex && strings.Contains(replacement, "$")
+	if !expandGroups {
 		literalReplacement = normalizeReplaceNewlines(replacement, newline)
-		if caseSensitive {
+		if !isRegex && caseSensitive {
 			return planLiteralCaseSensitivePatches(ctx, source, lfSource, lfToOrig, literalNeedle, literalReplacement, maxMatches)
 		}
 	}
 
-	return planStreamingRegexPatches(ctx, source, lfSource, lfToOrig, newline, matcher, afterStartMatcher, replacement, literalReplacement, isRegex, profile.skipTrailingEOF, maxMatches)
+	return planStreamingRegexPatches(ctx, source, lfSource, lfToOrig, newline, matcher, afterStartMatcher, replacement, literalReplacement, expandGroups, profile.skipTrailingEOF, maxMatches)
 }
 
 func planStreamingRegexPatches(
 	ctx context.Context,
 	source string,
 	lfSource string,
-	lfToOrig []int,
+	lfToOrig []int32,
 	newline string,
 	matcher *regexp.Regexp,
 	afterStartMatcher *regexp.Regexp,
 	replacement string,
 	literalReplacement string,
-	isRegex bool,
+	expandGroups bool,
 	skipTrailingEOF bool,
 	maxMatches int,
 ) ([]TextPatch, int, bool, error) {
@@ -394,7 +395,7 @@ func planStreamingRegexPatches(
 	truncated := false
 	pos := 0
 	prevNonEmptyEnd := -1
-	lastOrigEnd := 0
+	lastOrigEnd, outputBytes := 0, 0
 	hasTrailingLF := len(lfSource) > 0 && lfSource[len(lfSource)-1] == '\n'
 
 	for pos <= len(lfSource) {
@@ -473,8 +474,12 @@ func planStreamingRegexPatches(
 		}
 
 		expanded := literalReplacement
-		if isRegex {
-			expanded = normalizeReplaceNewlines(string(matcher.ExpandString(nil, replacement, lfSource, loc)), newline)
+		if expandGroups {
+			var err error
+			expanded, err = expandReplaceTemplate(ctx, matcher, replacement, lfSource, loc, newline)
+			if err != nil {
+				return nil, 0, false, err
+			}
 		}
 		if source[origStart:origEnd] == expanded {
 			continue
@@ -482,6 +487,10 @@ func planStreamingRegexPatches(
 		if matches >= maxMatches {
 			truncated = true
 			break
+		}
+		outputBytes += origStart - lastOrigEnd + len(expanded)
+		if outputBytes > MaxDocumentSize {
+			return nil, 0, false, ErrDocumentTooLarge
 		}
 		patches = append(patches, TextPatch{
 			Start: origStart,
@@ -501,7 +510,7 @@ func planLiteralCaseSensitivePatches(
 	ctx context.Context,
 	source string,
 	lfSource string,
-	lfToOrig []int,
+	lfToOrig []int32,
 	needle string,
 	literalReplacement string,
 	maxMatches int,
@@ -513,7 +522,7 @@ func planLiteralCaseSensitivePatches(
 	matches := 0
 	truncated := false
 	pos := 0
-	lastOrigEnd := 0
+	lastOrigEnd, outputBytes := 0, 0
 	steps := 0
 
 	for pos <= len(lfSource)-len(needle) {
@@ -554,6 +563,10 @@ func planLiteralCaseSensitivePatches(
 			truncated = true
 			break
 		}
+		outputBytes += origStart - lastOrigEnd + len(literalReplacement)
+		if outputBytes > MaxDocumentSize {
+			return nil, 0, false, ErrDocumentTooLarge
+		}
 		patches = append(patches, TextPatch{
 			Start: origStart,
 			End:   origEnd,
@@ -568,33 +581,33 @@ func planLiteralCaseSensitivePatches(
 	return patches, matches, truncated, nil
 }
 
-func normalizeSourceForReplace(source string) (lf string, lfToOrig []int, newline string) {
-	if !strings.Contains(source, "\r\n") {
+func normalizeSourceForReplace(source string) (lf string, lfToOrig []int32, newline string) {
+	count := strings.Count(source, "\r\n")
+	if count == 0 {
 		return source, nil, "\n"
 	}
+	// Store only collapsed CRLF positions. The document byte ceiling fits
+	// int32, even for a file where every character is a newline.
 	var out strings.Builder
-	out.Grow(len(source))
-	mapping := make([]int, 0, len(source)+1)
-	for i := 0; i < len(source); {
-		if source[i] == '\r' && i+1 < len(source) && source[i+1] == '\n' {
-			out.WriteByte('\n')
-			mapping = append(mapping, i)
-			i += 2
-			continue
+	out.Grow(len(source) - count)
+	breaks := make([]int32, 0, count)
+	for {
+		i := strings.Index(source, "\r\n")
+		if i < 0 {
+			out.WriteString(source)
+			break
 		}
-		out.WriteByte(source[i])
-		mapping = append(mapping, i)
-		i++
+		out.WriteString(source[:i])
+		breaks = append(breaks, int32(out.Len()))
+		out.WriteByte('\n')
+		source = source[i+2:]
 	}
-	mapping = append(mapping, len(source))
-	return out.String(), mapping, "\r\n"
+	return out.String(), breaks, "\r\n"
 }
 
-func mapLFOffsetToOrig(offset int, lfToOrig []int) int {
-	if lfToOrig == nil {
-		return offset
-	}
-	return lfToOrig[offset]
+func mapLFOffsetToOrig(offset int, breaks []int32) int {
+	previous, _ := slices.BinarySearch(breaks, int32(offset))
+	return offset + previous
 }
 
 func advanceUTF8RuneBoundary(text string, offset int) int {

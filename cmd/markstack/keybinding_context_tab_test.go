@@ -180,11 +180,11 @@ func TestListMenuHintsFollowReboundAndDisabledTabActions(t *testing.T) {
 	}{
 		{cmdIndent, indent}, {cmdOutdent, outdent},
 	} {
-		if got := state.menuCtrl().formatMenuItem(paragraphItems.At(18), "列表", "List", sample.command).option.Shortcut; got != state.keybindingLabel(sample.action) {
+		if got := state.menuCtrl().formatMenuItem(paragraphItems.At(18), "列表", "List", sample.command).option.Shortcut; got != state.preferences.Shortcuts.Label(sample.action) {
 			t.Fatalf("default menu hint %v = %q", sample.command, got)
 		}
 		bindContextTab(t, state, sample.action.ID(), gfx.KeyF5)
-		if got := state.menuCtrl().formatMenuItem(paragraphItems.At(18), "列表", "List", sample.command).option.Shortcut; got != state.keybindingLabel(sample.action) {
+		if got := state.menuCtrl().formatMenuItem(paragraphItems.At(18), "列表", "List", sample.command).option.Shortcut; got != state.preferences.Shortcuts.Label(sample.action) {
 			t.Fatalf("rebound menu hint %v = %q", sample.command, got)
 		}
 		var err error

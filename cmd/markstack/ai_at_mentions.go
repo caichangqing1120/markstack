@@ -2,7 +2,6 @@ package main
 
 import (
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -10,29 +9,18 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/aicontext"
 	"markstack/internal/workspace"
 )
-
-const maxAIVaultCapsules = 5
 
 var (
 	aiMentionRowIDs   = controlTree.Sub(page, controlTree.Name("ai-mention-rows"))
 	aiBarVaultChipIDs = controlTree.Sub(page, controlTree.Name("ai-bar-vault-chips"))
 )
 
-var inlineAtMentionPattern = regexp.MustCompile(`@\[\[([^\]\r\n]+)\]\]`)
-
-type aiVaultCapsule struct {
-	DocumentID int
-	Path       string
-	Relative   string
-	Heading    string
-	Label      string
-}
-
 type aiMentionCandidate struct {
-	Capsule  aiVaultCapsule
+	Capsule  aicontext.VaultCapsule
 	SubLabel string
 	IsMCP    bool
 }
@@ -117,7 +105,7 @@ func (ctrl aiController) aiMentionCandidates(query string, target gfx.ID) []aiMe
 			if document.Path == "" {
 				subtitle = ctrl.state.local("未保存标签", "Unsaved tab")
 			}
-			items = append(items, aiMentionCandidate{Capsule: aiVaultCapsule{DocumentID: document.ID, Label: "@" + document.Title}, SubLabel: subtitle})
+			items = append(items, aiMentionCandidate{Capsule: aicontext.VaultCapsule{DocumentID: document.ID, Label: "@" + document.Title}, SubLabel: subtitle})
 			if len(items) >= 7 {
 				break
 			}
@@ -143,7 +131,7 @@ func (ctrl aiController) aiMentionCandidates(query string, target gfx.ID) []aiMe
 			lbl += "#" + cand.Heading
 		}
 		items = append(items, aiMentionCandidate{
-			Capsule: aiVaultCapsule{
+			Capsule: aicontext.VaultCapsule{
 				Path:     absPath,
 				Relative: cand.RelPath,
 				Heading:  cand.Heading,
@@ -157,7 +145,7 @@ func (ctrl aiController) aiMentionCandidates(query string, target gfx.ID) []aiMe
 	}
 	if query == "" && ctrl.state.mcpCoord().resourcesEnabled() {
 		items = append(items, aiMentionCandidate{
-			Capsule:  aiVaultCapsule{Label: ctrl.state.local("外部 MCP 资源…", "External MCP resources…")},
+			Capsule:  aicontext.VaultCapsule{Label: ctrl.state.local("外部 MCP 资源…", "External MCP resources…")},
 			SubLabel: "MCP",
 			IsMCP:    true,
 		})
@@ -190,7 +178,7 @@ func (ctrl aiController) acceptAIMention(index int) bool {
 	m := ctrl.state.ai.mention
 	cand := m.items[index]
 	var editor *text.Editor
-	var targetRefs *[]aiVaultCapsule
+	var targetRefs *[]aicontext.VaultCapsule
 	switch m.target {
 	case aiInputID:
 		if m.bar != nil && ctrl.visibleAIBar() == m.bar {
@@ -228,14 +216,14 @@ func (ctrl aiController) acceptAIMention(index int) bool {
 	}
 
 	if targetRefs != nil {
-		exists := slices.ContainsFunc(*targetRefs, func(c aiVaultCapsule) bool {
+		exists := slices.ContainsFunc(*targetRefs, func(c aicontext.VaultCapsule) bool {
 			if cand.Capsule.DocumentID != 0 {
 				return c.DocumentID == cand.Capsule.DocumentID
 			}
 			return c.Path == cand.Capsule.Path && c.Heading == cand.Capsule.Heading
 		})
 		if !exists {
-			limit := maxAIVaultCapsules
+			limit := aicontext.MaxVaultCapsules
 			if m.target == aiChatInputID {
 				limit = maxAIChatAttachments - len(ctrl.state.aiChat.resources)
 				if ctrl.state.aiChat.includeDoc {
@@ -379,104 +367,4 @@ func (ctrl aiController) aiMentionAnchorRect(viewport ui.Rect, width, height flo
 	x = min(x, viewport.Width-width-8)
 	y := max(topBarHeight+8, viewport.Height-190-height)
 	return ui.Rect{X: x, Y: y, Width: width, Height: height}
-}
-
-func vaultCapsulesForPrompt(root string, capsules []aiVaultCapsule, rawPrompt string, limit int) []aiVaultCapsule {
-	merged := slices.Clone(capsules)
-	if root == "" {
-		return merged
-	}
-	daemon, err := workspace.GetVaultDaemon(root)
-	if err == nil && daemon != nil {
-		for _, m := range inlineAtMentionPattern.FindAllStringSubmatch(rawPrompt, limit) {
-			if len(m) < 2 {
-				continue
-			}
-			target, heading, _ := strings.Cut(strings.TrimSpace(m[1]), "#")
-			notes := daemon.MatchWikilinks(target, 2)
-			var chosen *workspace.WikilinkCandidate
-			for i := range notes {
-				if !notes[i].CreateNew && notes[i].RelPath != "" {
-					chosen = &notes[i]
-					break
-				}
-			}
-			if chosen == nil {
-				continue
-			}
-			absPath := filepath.Join(root, filepath.FromSlash(chosen.RelPath))
-			short := strings.TrimSuffix(filepath.Base(chosen.RelPath), filepath.Ext(chosen.RelPath))
-			lbl := "@" + short
-			if heading != "" {
-				lbl += "#" + heading
-			}
-			if !slices.ContainsFunc(merged, func(c aiVaultCapsule) bool { return c.Path == absPath && c.Heading == heading }) {
-				merged = append(merged, aiVaultCapsule{Path: absPath, Relative: chosen.RelPath, Heading: heading, Label: lbl})
-			}
-		}
-	}
-	return merged
-}
-
-func resolveVaultCapsulesForPrompt(root string, capsules []aiVaultCapsule, rawPrompt string) (string, []workspace.NoteSnippet) {
-	if root == "" {
-		return "", nil
-	}
-	merged := vaultCapsulesForPrompt(root, capsules, rawPrompt, maxAIVaultCapsules)
-	if len(merged) == 0 {
-		return "", nil
-	}
-	var buf strings.Builder
-	var snippets []workspace.NoteSnippet
-	for _, cap := range merged[:min(len(merged), maxAIVaultCapsules)] {
-		snapshot, err := workspace.LoadWorkspaceMarkdown(root, filepath.FromSlash(cap.Relative))
-		if err != nil {
-			continue
-		}
-		textBody := strings.ReplaceAll(snapshot.Text, "\r\n", "\n")
-		if cap.Heading != "" {
-			if sec := extractMarkdownSectionByHeading(textBody, cap.Heading); sec != "" {
-				textBody = sec
-			}
-		}
-		textBody = aicontext.BoundedUTF8Slice(strings.TrimSpace(textBody), 12<<10)
-		if textBody == "" {
-			continue
-		}
-		buf.WriteString("[[")
-		buf.WriteString(cap.Relative)
-		if cap.Heading != "" {
-			buf.WriteByte('#')
-			buf.WriteString(cap.Heading)
-		}
-		buf.WriteString("]]\n")
-		buf.WriteString(textBody)
-		buf.WriteString("\n\n")
-		snippets = append(snippets, workspace.NoteSnippet{
-			Path:     cap.Path,
-			Relative: cap.Relative,
-			Heading:  cap.Heading,
-			Snippet:  aicontext.BoundedUTF8Slice(textBody, 360),
-		})
-	}
-	return strings.TrimSpace(buf.String()), snippets
-}
-
-func extractMarkdownSectionByHeading(source, targetHeading string) string {
-	headings := aicontext.ExtractHeadings(source)
-	want := strings.ToLower(strings.TrimSpace(targetHeading))
-	for i, h := range headings {
-		if strings.ToLower(strings.TrimSpace(h.Title)) != want {
-			continue
-		}
-		secEnd := len(source)
-		for j := i + 1; j < len(headings); j++ {
-			if headings[j].Level <= h.Level {
-				secEnd = headings[j].Start
-				break
-			}
-		}
-		return source[h.Start:secEnd]
-	}
-	return ""
 }

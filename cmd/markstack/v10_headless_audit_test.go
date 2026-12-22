@@ -19,6 +19,7 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/aiclient"
+	"markstack/internal/aicontext"
 	"markstack/internal/editproposal"
 	"markstack/internal/exporthtml"
 	"markstack/internal/markdownedit"
@@ -64,7 +65,7 @@ func TestV10HeadlessEnginesAndWorkflows(t *testing.T) {
 	defer promptSSE.Close()
 
 	state, hs, driver, _ := openV05HeadlessSession(t, 1280, 820)
-	wsRoot := evalPathClean(t.TempDir())
+	wsRoot := workspace.CleanResolvedPath(t.TempDir())
 
 	// Seed notes, .bib, .csv, .markstack/prompts, .markstack/themes
 	sysSpec := "---\ntags: [draft, architecture]\n---\n\n# 系统架构总览\n\n导语说明。\n\n## 核心数据流\n\n输入事件经增量解析器直达 GPU 矢量场景树。\n\n## 附录说明\n\n其他参考。\n"
@@ -123,7 +124,7 @@ func TestV10HeadlessEnginesAndWorkflows(t *testing.T) {
 	if string(diskHubAfterRead) != hubRaw {
 		t.Fatal("transclusion rendering must never mutate underlying .md file on disk")
 	}
-	exportedHTML, err := exporthtml.RenderMarkdownWithOptions(state.expandDocumentBytesForExport(state.session.Current(), []byte(hubRaw)), nil, exporthtml.Options{})
+	exportedHTML, err := exporthtml.RenderMarkdownWithOptions(state.session.ExpandDocumentBytesForExport(state.session.Current(), []byte(hubRaw)), nil, exporthtml.Options{})
 	if err != nil || !bytes.Contains(exportedHTML, []byte("输入事件经增量解析器直达 GPU 矢量场景树")) {
 		t.Fatalf("expected HTML export to include transcluded section, err=%v", err)
 	}
@@ -213,7 +214,7 @@ func TestV10HeadlessEnginesAndWorkflows(t *testing.T) {
 	}
 
 	// 7. Custom Theme Pack (.markstack/themes/amber.json) + Custom AI Skill (.markstack/prompts/polish.md)
-	themes := state.workspaceCustomThemes()
+	themes := state.chrome.workspaceThemes(state.session.Root, state.settingsStore)
 	if len(themes) != 1 || themes[0].Key != "custom:amber" {
 		t.Fatalf("expected custom:amber theme pack, got %+v", themes)
 	}
@@ -230,7 +231,7 @@ func TestV10HeadlessEnginesAndWorkflows(t *testing.T) {
 	state.ai.config.BaseURL = promptSSE.URL + "/v1"
 	state.ai.config.APIKey = "test-skill-key"
 	state.ai.config.Model = "gpt-4o-mini"
-	prompts := state.workspaceCustomPrompts()
+	prompts := aicontext.LoadWorkspacePrompts(state.session.Root)
 	if len(prompts) != 1 || prompts[0].Name != "技术规格润色" {
 		t.Fatalf("expected custom workspace prompt, got %+v", prompts)
 	}
@@ -258,7 +259,7 @@ func TestV10HeadlessEnginesAndWorkflows(t *testing.T) {
 		return nil
 	}
 	state.openActiveTabInNewWindow()
-	if spawnedExe == "" || len(spawnedArgs) != 1 || evalPathClean(spawnedArgs[0]) != evalPathClean(hubPath) {
+	if spawnedExe == "" || len(spawnedArgs) != 1 || workspace.CleanResolvedPath(spawnedArgs[0]) != workspace.CleanResolvedPath(hubPath) {
 		t.Fatalf("unexpected multi-window spawn: exe=%q args=%v want=%q", spawnedExe, spawnedArgs, hubPath)
 	}
 }
@@ -275,7 +276,7 @@ func TestV10HeadlessVisualSurfacesAudit(t *testing.T) {
 	}
 
 	state, hs, driver, _ := openV05HeadlessSession(t, 1280, 820)
-	wsRoot := evalPathClean(t.TempDir())
+	wsRoot := workspace.CleanResolvedPath(t.TempDir())
 
 	capture := func(name string, width, height int, dark bool) {
 		t.Helper()
@@ -325,15 +326,15 @@ func TestV10HeadlessVisualSurfacesAudit(t *testing.T) {
 	// 1. Updater "更新已准备好" Modal + Settings "关于与更新": MUST show release notes & delta size ONLY (NO 全量包!)
 	releaseNotes := "• 新增交互式全库/局部知识图谱与 Cmd+悬停即时预览\n• 新增 Mermaid 思维导图、甘特图与表格智能排序/求和\n• 新增多章合订 PDF/DOCX 成书导出与中英排版精修\n• 精简增量更新体积徽章展示"
 	state.openSettingsSection(settingsAbout)
-	state.updates.phase = updateReady
-	state.updates.offer = &updater.Offer{
+	state.updates.Phase = updateReady
+	state.updates.Offer = &updater.Offer{
 		Version:   "1.0.0",
 		PatchSize: 1258291,  // 1.2 MiB
 		FullSize:  16357785, // 15.6 MiB — MUST NOT be shown!
 		Notes:     releaseNotes,
 		NotesURL:  "https://github.com/caichangqing1120/markstack/releases/tag/v1.0.0",
 	}
-	state.updates.prepared = &updater.Prepared{}
+	state.updates.Prepared = &updater.Prepared{}
 	capture("01-settings-about-release-notes-delta-only-light", 1280, 820, false)
 	if snapshotContainsText(hs, "全量包") || snapshotContainsText(hs, "15.6 MiB") {
 		t.Fatal("About update card must NOT display full package size!")
@@ -342,7 +343,7 @@ func TestV10HeadlessVisualSurfacesAudit(t *testing.T) {
 		t.Fatal("About update card missing delta size badge or release notes preview!")
 	}
 
-	state.updates.prompt = true
+	state.updates.Prompt = true
 	capture("02-update-ready-modal-with-notes-light", 1280, 820, false)
 	capture("03-update-ready-modal-with-notes-dark", 1280, 820, true)
 	if snapshotContainsText(hs, "全量包") || snapshotContainsText(hs, "15.6 MiB") {
@@ -358,7 +359,7 @@ func TestV10HeadlessVisualSurfacesAudit(t *testing.T) {
 	// 2. Local Graph in Right Backlinks Pane + Global Vault Knowledge Graph Modal
 	state.dark = false
 	state.preferences.Dark = false
-	state.outline = true
+	state.panes.Outline = true
 	state.aiCtrl().selectRightPane("backlinks")
 	state.panels.vaultGraph.localMode = true
 	capture("04-local-graph-right-pane-light", 1280, 820, false)
@@ -378,10 +379,10 @@ func TestV10HeadlessVisualSurfacesAudit(t *testing.T) {
 	if err := hs.Resize(1280, 820); err != nil {
 		t.Fatal(err)
 	}
-	state.outline = false
+	state.panes.Outline = false
 	state.dark = false
 	state.preferences.Dark = false
-	if !state.showHoverPreviewForLink(wikiLinkDestString("01-engine", "渲染管线参数"), ui.Rect{X: 360, Y: 180, Width: 110, Height: 22}) {
+	if !state.showHoverPreviewForLink(workspace.WikiLinkDestination("01-engine", "渲染管线参数"), ui.Rect{X: 360, Y: 180, Width: 110, Height: 22}) {
 		t.Fatal("showHoverPreviewForLink failed for [[01-engine#渲染管线参数]]")
 	}
 	capture("07-hover-page-preview-card-light", 1280, 820, false)

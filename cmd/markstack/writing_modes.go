@@ -11,11 +11,12 @@ import (
 )
 
 type writingMotion struct {
-	sentence bool
-	proof    writingProof
-	key      writingCaret
-	tracking bool
-	scroll   scrollMotion
+	focusRuns []components.CodeEditorRun
+	sentence  bool
+	proof     writingProof
+	key       writingCaret
+	tracking  bool
+	scroll    scrollMotion
 }
 
 type writingCaret struct {
@@ -33,8 +34,7 @@ func (motion *scrollMotion) step(canvas *gfx.Canvas, current, target float32) fl
 	return motion.Motion.Step(canvas.Now(), canvas.RequestFrameIn, current, target)
 }
 
-func (state *model) followWritingCaret(canvas *gfx.Canvas, key writingCaret, current, target float32) float32 {
-	motion := &state.writing
+func (motion *writingMotion) followCaret(canvas *gfx.Canvas, key writingCaret, current, target float32) float32 {
 	if motion.key != key {
 		motion.key, motion.tracking = key, true
 	}
@@ -56,13 +56,8 @@ func (state *model) setSourceWritingScroll(position float32) {
 func (state *model) sourceFocusLines(offset int) (int, int) {
 	current := state.session.Current()
 	state.outlinePanel.index(current.ID, current.CommittedText())
-	blocks := state.outlinePanel.parsed.Blocks
-	index := sort.Search(len(blocks), func(index int) bool { return blocks[index].End >= offset })
-	if index < len(blocks) && blocks[index].Start <= offset {
-		return state.stats.lineAt(blocks[index].Start), state.stats.lineAt(blocks[index].End)
-	}
-	line := state.stats.lineAt(offset)
-	return line, line
+	start, end := state.outlinePanel.FocusRange(offset)
+	return state.stats.LineAt(start), state.stats.LineAt(end)
 }
 
 func dimmed(color, background ui.Color) ui.Color {
@@ -73,14 +68,14 @@ func dimmed(color, background ui.Color) ui.Color {
 	return color
 }
 
-func (state *model) sourceFocusRuns(line string, palette colors, runs []components.CodeEditorRun, dim bool) []components.CodeEditorRun {
+func (writing *writingMotion) sourceFocusRuns(line string, palette colors, runs []components.CodeEditorRun, dim bool) []components.CodeEditorRun {
 	if !dim {
 		return markdownSourceRuns(line, palette, runs)
 	}
-	state.focusRuns = markdownSourceRuns(line, palette, state.focusRuns)
+	writing.focusRuns = markdownSourceRuns(line, palette, writing.focusRuns)
 	runs = runs[:0]
 	position := 0
-	for _, run := range state.focusRuns {
+	for _, run := range writing.focusRuns {
 		if position < run.Start {
 			runs = append(runs, components.CodeEditorRun{Start: position, End: run.Start, Color: dimmed(palette.ink, palette.background)})
 		}
@@ -117,8 +112,8 @@ func (state *model) renderedWritingCaret(canvas *gfx.Canvas, bounds ui.Rect) (wr
 	case state.selection.active:
 		key.block, key.offset = state.selection.extentIndex, state.selection.lastOffset
 	default:
-		state.stats.update(key.source)
-		offset := state.stats.byteAt(current.Editor.Caret())
+		state.stats.Update(key.source)
+		offset := state.stats.ByteAt(current.Editor.Caret())
 		key.block = sort.Search(len(state.parsed.Blocks), func(index int) bool { return state.parsed.Blocks[index].End >= offset })
 	}
 	return key, caret, visible
@@ -142,7 +137,7 @@ func (state *model) paintRenderedWritingModes(canvas *gfx.Canvas, palette colors
 			if y >= bounds.Y+bounds.Height {
 				break
 			}
-			if index == key.block && !state.virtualParagraphNeedsPlaceholder() {
+			if index == key.block && !state.rich.needsPlaceholder(&state.parsed) {
 				if state.writing.sentence {
 					paintSentenceMask(state, canvas, ui.Rect{X: bounds.X, Y: y, Width: bounds.Width, Height: block.height}, color)
 				}
@@ -158,20 +153,20 @@ func (state *model) paintRenderedWritingModes(canvas *gfx.Canvas, palette colors
 		if key.block < 0 || key.block >= len(state.preview.blocks) || state.writing.key == key && !state.writing.tracking {
 			return
 		}
-		caret = ui.Rect{Y: origin + state.preview.blocks[key.block].top, Height: state.markdownBodyLineHeight(state.readingSize())}
+		caret = ui.Rect{Y: origin + state.preview.blocks[key.block].top, Height: state.preferences.BodyLineHeight(float32(state.preferences.ReadingSize))}
 	}
 	current := state.previewScroll
 	target := current + caret.Y + caret.Height/2 - (bounds.Y + bounds.Height/2)
-	minimum, maximum := state.previewLimits(bounds)
-	state.previewScroll = state.followWritingCaret(canvas, key, current, min(maximum, max(minimum, target)))
+	minimum, maximum := state.preview.scrollLimits(state.mode == renderedMode && state.preferences.TypewriterMode, bounds)
+	state.previewScroll = state.writing.followCaret(canvas, key, current, min(maximum, max(minimum, target)))
 	if current != state.previewScroll {
 		canvas.RequestFrame()
 	}
 }
 
-func (state *model) previewLimits(bounds ui.Rect) (float32, float32) {
-	if state.mode == renderedMode && state.preferences.TypewriterMode {
-		return -bounds.Height / 2, max(0, state.preview.Height()-bounds.Height/2+46)
+func (view *previewView) scrollLimits(typewriter bool, bounds ui.Rect) (float32, float32) {
+	if typewriter {
+		return -bounds.Height / 2, max(0, view.Height()-bounds.Height/2+46)
 	}
-	return 0, max(0, state.preview.Height()-bounds.Height+60)
+	return 0, max(0, view.Height()-bounds.Height+60)
 }

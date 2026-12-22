@@ -13,6 +13,9 @@ func PlanOrdinaryBlockPatch(source []byte, block Block, visibleText string) (Sou
 	if !block.Editable || block.Start < 0 || block.End > len(source) || block.Start > block.End {
 		return SourcePatch{}, false
 	}
+	if !utf8.ValidString(visibleText) || sourceFingerprint(source) != block.source {
+		return SourcePatch{}, false
+	}
 	if block.literalInline != nil {
 		return planLiteralInlinePatch(source, block, visibleText)
 	}
@@ -84,9 +87,6 @@ func styledWhitespaceAppend(block Block, visibleText string) bool {
 }
 
 func planLiteralInlinePatch(source []byte, block Block, visibleText string) (SourcePatch, bool) {
-	if sourceFingerprint(source) != block.source || !utf8.ValidString(visibleText) {
-		return SourcePatch{}, false
-	}
 	start, end, newEnd := visibleDiff(block.Visible, visibleText)
 	if start == end && start == newEnd {
 		return SourcePatch{Start: block.Start, End: block.Start, Text: ""}, true

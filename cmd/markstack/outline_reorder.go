@@ -8,7 +8,9 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -34,61 +36,8 @@ type outlineDrag struct {
 	autoScroll float32
 }
 
-// outlineSectionRange returns the byte interval [start, end) covering heading
-// entry index and its subordinate body up to (but not including) the next
-// heading with level <= entries[index].Level, or EOF.
-func outlineSectionRange(source string, entries []outlineEntry, index int) (int, int) {
-	if index < 0 || index >= len(entries) || len(source) == 0 {
-		return 0, 0
-	}
-	headings := make([]markdownedit.OutlineHeading, len(entries))
-	for i, e := range entries {
-		headings[i] = markdownedit.OutlineHeading{Start: e.start, Level: e.Level}
-	}
-	return markdownedit.OutlineSectionRange(source, headings, index)
-}
-
-func siblingSectionNeighbor(entries []outlineEntry, index, delta int) (int, bool) {
-	if index < 0 || index >= len(entries) {
-		return -1, false
-	}
-	targetLevel := entries[index].Level
-	if delta < 0 {
-		for i := index - 1; i >= 0; i-- {
-			if entries[i].Level < targetLevel {
-				return -1, false
-			}
-			if entries[i].Level == targetLevel {
-				return i, true
-			}
-		}
-		return -1, false
-	}
-	for i := index + 1; i < len(entries); i++ {
-		if entries[i].Level < targetLevel {
-			return -1, false
-		}
-		if entries[i].Level == targetLevel {
-			return i, true
-		}
-	}
-	return -1, false
-}
-
-func (panel *outlinePanel) headings() []markdownedit.OutlineHeading {
-	headings := make([]markdownedit.OutlineHeading, len(panel.entries))
-	for i, e := range panel.entries {
-		end := 0
-		if i < len(panel.headingEnds) {
-			end = panel.headingEnds[i]
-		}
-		headings[i] = markdownedit.OutlineHeading{Start: e.start, End: end, Level: e.Level}
-	}
-	return headings
-}
-
 func (panel *outlinePanel) isFiltered() bool {
-	if panel.query != "" {
+	if panel.Query != "" {
 		return true
 	}
 	if panel.filter != nil && panel.filter.String() != "" {
@@ -106,7 +55,7 @@ func (panel *outlinePanel) canDragReorder(state *model) bool {
 	if current == nil || current.Kind != workspace.MarkdownKind || current.ReadOnly() {
 		return false
 	}
-	if panel.recent || panel.isFiltered() || len(panel.entries) == 0 || panel.documentID != current.ID {
+	if panel.recent || panel.isFiltered() || len(panel.Entries) == 0 || panel.documentID != current.ID {
 		return false
 	}
 	if hasBlockingOverlay(state) || state.documentComposing(current) || !state.pendingCompositionFocus().IsZero() {
@@ -135,7 +84,7 @@ func (panel *outlinePanel) onDragPointer(state *model, event gfx.PointerEvent) g
 			return gfx.EventResult{}
 		}
 		idx, ok := event.Target.In(outlineRows)
-		if !ok || idx < 0 || idx >= len(panel.entries) || !panel.canDragReorder(state) {
+		if !ok || idx < 0 || idx >= len(panel.Entries) || !panel.canDragReorder(state) {
 			return gfx.EventResult{}
 		}
 		current := state.session.Current()
@@ -178,8 +127,8 @@ func (panel *outlinePanel) onDragPointer(state *model, event gfx.PointerEvent) g
 			}
 			committed := current.Editor.CommittedString()
 			panel.index(current.ID, committed)
-			state.outlines = panel.entries
-			if drag.fromIdx < 0 || drag.fromIdx >= len(panel.entries) {
+			state.outlines = panel.Entries
+			if drag.fromIdx < 0 || drag.fromIdx >= len(panel.Entries) {
 				panel.drag = nil
 				return gfx.EventResult{}
 			}
@@ -235,14 +184,14 @@ func (drag *outlineDrag) updateTarget(panel *outlinePanel, newline string, pt ui
 	drag.autoScroll = 0
 
 	rowsRect := panel.rowsRect
-	if len(panel.rows) == 0 || rowsRect.Width <= 0 || rowsRect.Height <= 0 {
+	if len(panel.Rows) == 0 || rowsRect.Width <= 0 || rowsRect.Height <= 0 {
 		return
 	}
 	if pt.X < rowsRect.X-24 || pt.X > rowsRect.Right()+24 || pt.Y < rowsRect.Y-16 || pt.Y > rowsRect.Bottom()+16 {
 		return
 	}
 
-	maxScroll := max(float32(0), float32(len(panel.rows)*outlineRowHeightPx)-rowsRect.Height)
+	maxScroll := max(float32(0), float32(len(panel.Rows)*outlineRowHeightPx)-rowsRect.Height)
 	if pt.Y >= rowsRect.Y && pt.Y < rowsRect.Y+outlineAutoScrollZone && panel.scroll > 0 {
 		ratio := (rowsRect.Y + outlineAutoScrollZone - pt.Y) / outlineAutoScrollZone
 		drag.autoScroll = -(2 + 8*ratio)
@@ -254,22 +203,22 @@ func (drag *outlineDrag) updateTarget(panel *outlinePanel, newline string, pt ui
 	relY := pt.Y - rowsRect.Y + panel.scroll
 	var visRow int
 	var frac float32
-	totalH := float32(len(panel.rows) * outlineRowHeightPx)
+	totalH := float32(len(panel.Rows) * outlineRowHeightPx)
 	switch {
 	case relY < 0:
 		visRow = 0
 		frac = 0
 	case relY >= totalH:
-		visRow = len(panel.rows) - 1
+		visRow = len(panel.Rows) - 1
 		frac = 1
 	default:
 		visRow = int(relY / outlineRowHeightPx)
 		frac = (relY - float32(visRow*outlineRowHeightPx)) / outlineRowHeightPx
 	}
-	if visRow < 0 || visRow >= len(panel.rows) {
+	if visRow < 0 || visRow >= len(panel.Rows) {
 		return
 	}
-	targetIdx := panel.rows[visRow]
+	targetIdx := panel.Rows[visRow]
 	var placement markdownedit.OutlineDropPlacement
 	switch {
 	case frac < 0.30:
@@ -280,7 +229,7 @@ func (drag *outlineDrag) updateTarget(panel *outlinePanel, newline string, pt ui
 		placement = markdownedit.DropAfter
 	}
 
-	if _, ok := markdownedit.PlanOutlineMove(drag.source, newline, panel.headings(), drag.fromIdx, targetIdx, placement); !ok {
+	if _, ok := markdownedit.PlanOutlineMove(drag.source, newline, panel.Headings(), drag.fromIdx, targetIdx, placement); !ok {
 		return
 	}
 
@@ -312,7 +261,7 @@ func (panel *outlinePanel) paintDragOverlay(state *model, canvas *gfx.Canvas, pa
 		return
 	}
 	if drag.autoScroll != 0 {
-		maxScroll := max(float32(0), float32(len(panel.rows)*outlineRowHeightPx)-panel.rowsRect.Height)
+		maxScroll := max(float32(0), float32(len(panel.Rows)*outlineRowHeightPx)-panel.rowsRect.Height)
 		nextScroll := max(float32(0), min(panel.scroll+drag.autoScroll, maxScroll))
 		if nextScroll != panel.scroll {
 			panel.scroll = nextScroll
@@ -342,8 +291,8 @@ func (state *model) moveOutlineSection(index, delta int) bool {
 	}
 	panel := &state.outlinePanel
 	panel.index(current.ID, current.Editor.CommittedString())
-	state.outlines = panel.entries
-	neighbor, ok := siblingSectionNeighbor(panel.entries, index, delta)
+	state.outlines = panel.Entries
+	neighbor, ok := markdownview.SiblingSectionNeighbor(panel.Entries, index, delta)
 	if !ok {
 		return false
 	}
@@ -367,8 +316,8 @@ func (panel *outlinePanel) moveSection(state *model, fromIdx, targetIdx int, pla
 	}
 	source := current.Editor.CommittedString()
 	panel.index(current.ID, source)
-	state.outlines = panel.entries
-	headings := panel.headings()
+	state.outlines = panel.Entries
+	headings := panel.Headings()
 	plan, ok := markdownedit.PlanOutlineMove(source, current.Newline(), headings, fromIdx, targetIdx, placement)
 	if !ok {
 		return false
@@ -390,8 +339,8 @@ func (panel *outlinePanel) shiftSubtree(state *model, index, delta int) bool {
 	}
 	source := current.Editor.CommittedString()
 	panel.index(current.ID, source)
-	state.outlines = panel.entries
-	headings := panel.headings()
+	state.outlines = panel.Entries
+	headings := panel.Headings()
 	plan, ok := markdownedit.PlanOutlineSubtreeShift(source, current.Newline(), headings, index, delta)
 	if !ok {
 		return false
@@ -410,9 +359,9 @@ func (panel *outlinePanel) applyOutlinePlan(state *model, source string, plan ma
 	}
 
 	// Capture outline tree folds and document body folds before mutating source.
-	oldEntries := slices.Clone(panel.entries)
-	oldOutlineFolded := make(map[string]bool, len(panel.folded))
-	for k, folded := range panel.folded {
+	oldEntries := slices.Clone(panel.Entries)
+	oldOutlineFolded := make(map[string]bool, len(panel.Folded))
+	for k, folded := range panel.Folded {
 		if folded {
 			oldOutlineFolded[k] = true
 		}
@@ -453,33 +402,33 @@ func (panel *outlinePanel) applyOutlinePlan(state *model, source string, plan ma
 	state.viewport.PendingSourceAnchor = afterRune
 	nextSource := current.Editor.CommittedString()
 	panel.index(current.ID, nextSource)
-	state.outlines = panel.entries
+	state.outlines = panel.Entries
 
 	// Migrate both outline tree folds and document body folds after syncing the edit journal.
 	v := syncLongDocument(state)
-	if len(perm) == len(oldEntries) && len(panel.entries) == len(oldEntries) {
+	if len(perm) == len(oldEntries) && len(panel.Entries) == len(oldEntries) {
 		if len(oldOutlineFolded) > 0 {
 			nextOutlineFolded := make(map[string]bool, len(oldOutlineFolded))
 			for newIdx, oldIdx := range perm {
-				if oldOutlineFolded[oldEntries[oldIdx].anchor] {
-					nextOutlineFolded[panel.entries[newIdx].anchor] = true
+				if oldOutlineFolded[oldEntries[oldIdx].Anchor] {
+					nextOutlineFolded[panel.Entries[newIdx].Anchor] = true
 				}
 			}
-			panel.folded = nextOutlineFolded
-			panel.indexDirty = true
+			panel.Folded = nextOutlineFolded
+			panel.IndexDirty = true
 		}
 		if v != nil && len(oldBodyFolded) > 0 {
 			var nextBodyFolded []int
 			for newIdx, oldIdx := range perm {
-				if oldBodyFolded[oldEntries[oldIdx].start] {
-					nextBodyFolded = append(nextBodyFolded, panel.entries[newIdx].start)
+				if oldBodyFolded[oldEntries[oldIdx].Start] {
+					nextBodyFolded = append(nextBodyFolded, panel.Entries[newIdx].Start)
 				}
 			}
 			slices.Sort(nextBodyFolded)
 			v.position.Folded = nextBodyFolded
 		}
 	} else if v != nil && len(oldBodyFoldedSlice) > 0 {
-		v.position.Folded = matchSectionFolds(source, nextSource, oldBodyFoldedSlice)
+		v.position.Folded = markdownview.MatchSectionFolds(source, nextSource, oldBodyFoldedSlice)
 	}
 
 	state.preview.layoutKey = previewLayoutKey{}

@@ -4,6 +4,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
 	"markstack/internal/icons"
@@ -28,7 +29,7 @@ func runReadingBubbleAction(state *model, action int) gfx.EventResult {
 	if current.ReadOnly() {
 		return gfx.EventResult{Handled: true}
 	}
-	highlight := state.readingHighlight()
+	highlight := readingHighlight(&state.reading)
 	locator := markdownedit.NewLocator([]byte(current.Text()))
 	first := locator.BlockAt(state.parsed.Blocks[highlight.first].Start)
 	last := locator.BlockAt(state.parsed.Blocks[highlight.last].Start)
@@ -75,7 +76,7 @@ func paintReadingSelectionBubble(state *model, canvas *gfx.Canvas, palette color
 	if !readingBubbleVisible(state) || state.preview.readingSelectedText(&state.reading, &state.parsed) == "" {
 		return
 	}
-	highlight := state.readingHighlight()
+	highlight := readingHighlight(&state.reading)
 	if highlight.first < 0 || highlight.last >= len(state.preview.blocks) {
 		return
 	}

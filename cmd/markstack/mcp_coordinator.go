@@ -6,6 +6,7 @@ import (
 	"markstack/internal/editproposal"
 	"markstack/internal/mcpbridge"
 	"markstack/internal/session"
+	"markstack/internal/workspace"
 )
 
 // mcpCoordinator encapsulates local MCP server lifecycle, MCP tool/resource
@@ -88,7 +89,7 @@ func (c mcpCoordinator) tabState(targetAbs string) mcpbridge.TabState {
 
 func (c mcpCoordinator) changesetTabState(fullDest string) mcpbridge.TabState {
 	for _, tab := range c.state.session.Tabs {
-		if tab.Path != "" && evalPathClean(tab.Path) == evalPathClean(fullDest) {
+		if tab.Path != "" && workspace.CleanResolvedPath(tab.Path) == workspace.CleanResolvedPath(fullDest) {
 			if c.documentComposing(tab) {
 				return mcpbridge.TabState{Open: true, Composing: true}
 			}

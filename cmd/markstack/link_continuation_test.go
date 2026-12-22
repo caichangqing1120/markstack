@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/gfx"
+
 	"markstack/internal/markdownedit"
 )
 
@@ -50,7 +51,7 @@ func TestPastedURLWithChinesePunctuationKeepsTrailingText(t *testing.T) {
 
 func TestPastedWebAddressRejectsProseAndControls(t *testing.T) {
 	for _, address := range []string{"https://example.com\nhttps://example.org", "https://example.com/ 说明", "https://example.com/\u3000说明", "https://example.com/\t", "https://example.com/\n", "https://example.com/\x00", "https://[not-ipv6]/docs"} {
-		if got := pastedWebAddress(address); got != "" {
+		if got := markdownedit.PastedWebAddress(address); got != "" {
 			t.Errorf("accepted %q as %q", address, got)
 		}
 	}
@@ -126,7 +127,7 @@ func TestPastedLinkExitsAtVisibleBoundary(t *testing.T) {
 				t.Fatal(err)
 			}
 			spans := markdownedit.ParseInlines([]byte(doc.Text()))
-			if len(spans) != 1 || spans[0].Kind != "link" || !strings.HasPrefix(doc.Text()[spans[0].Span.End:], tc.tail) || visibleLiteralMarkdown(doc.Text()[spans[0].Content.Start:spans[0].Content.End]) != tc.label {
+			if len(spans) != 1 || spans[0].Kind != "link" || !strings.HasPrefix(doc.Text()[spans[0].Span.End:], tc.tail) || markdownedit.VisibleLiteralMarkdown(doc.Text()[spans[0].Content.Start:spans[0].Content.End]) != tc.label {
 				t.Fatalf("typing after paste = %q spans=%+v %s", doc.Text(), spans, s.message)
 			}
 			m1Shortcut(t, d, primaryModifier(), 'z')

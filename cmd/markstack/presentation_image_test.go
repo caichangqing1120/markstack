@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/markdown"
+
+	"markstack/internal/markdownview"
 )
 
 func TestPresentationImageFormatsAndAttributesUseSharedPreview(t *testing.T) {
@@ -24,7 +26,7 @@ func TestPresentationImageFormatsAndAttributesUseSharedPreview(t *testing.T) {
 		t.Fatal(state.message)
 	}
 	var doc markdown.Document
-	parseTechnicalMarkdown(&doc, source, true)
+	markdownview.Parse(&doc, source, true)
 	images := loadSlidePreviewImages(state, state.session.Current(), &doc, source)
 	if len(images) != 2 {
 		t.Fatalf("presentation lost Markdown/HTML image: images=%+v blocks=%+v", images, doc.Blocks)

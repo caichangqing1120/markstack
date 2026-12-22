@@ -10,6 +10,7 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/icons"
 	"markstack/internal/workspace"
 )
@@ -91,7 +92,7 @@ func (state *model) syncBacklinks() {
 	panel := &state.panels.backlinks
 	current := state.session.Current()
 	root, target := state.session.Root, ""
-	if state.outline && panel.selected && !state.aiChat.selected && root != "" && current != nil && current.Kind == workspace.MarkdownKind && current.Path != "" {
+	if state.panes.Outline && panel.selected && !state.aiChat.selected && root != "" && current != nil && current.Kind == workspace.MarkdownKind && current.Path != "" {
 		if relative, err := filepath.Rel(root, current.SavedLocation()); err == nil && filepath.IsLocal(relative) {
 			target = current.SavedLocation()
 		}
@@ -373,6 +374,6 @@ func (state *model) openBacklink(link workspace.Backlink) {
 	} else {
 		state.deferEditingFocus()
 	}
-	state.recordRecentFile(document.Path)
+	state.recordRecentFiles([]string{document.Path})
 	state.invalidator.Invalidate()
 }

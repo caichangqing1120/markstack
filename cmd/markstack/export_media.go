@@ -1,66 +1,29 @@
 package main
 
 import (
-	"crypto/sha256"
 	"errors"
-	"fmt"
-	"path"
-	"path/filepath"
-	"strings"
 
 	"markstack/internal/markdownmedia"
-	"markstack/internal/remotemedia"
+	"markstack/internal/publication"
 	"markstack/internal/session"
-	"markstack/internal/workspace"
 )
 
-type exportMediaSnapshot struct {
-	access         assetAccess
-	cachedRemote   bool
-	remoteCache    *remotemedia.Cache
-	remoteCacheErr error
-	missingMsg     string
-}
-
-func newExportMediaSnapshot(root, docPath, saved string, roots []string, cachedRemote bool, remote *remoteImageState, missingMsg string) exportMediaSnapshot {
-	snap := exportMediaSnapshot{
-		access: assetAccess{
-			root:  root,
-			path:  docPath,
-			saved: saved,
-			roots: append([]string(nil), roots...),
+func newExportMediaSnapshot(root, docPath, saved string, roots []string, cachedRemote bool, remote *remoteImageState, missingMsg string) publication.ExportMedia {
+	snap := publication.ExportMedia{
+		Access: markdownmedia.Access{
+			Root:  root,
+			Path:  docPath,
+			Saved: saved,
+			Roots: append([]string(nil), roots...),
 		},
-		cachedRemote: cachedRemote,
-		missingMsg:   missingMsg,
+		CachedRemote: cachedRemote,
+		MissingMsg:   missingMsg,
 	}
 	if cachedRemote && remote != nil {
-		snap.remoteCache = remote.cache
-		snap.remoteCacheErr = remote.err
+		snap.RemoteCache = remote.cache
+		snap.RemoteCacheErr = remote.err
 	}
 	return snap
-}
-
-// prepareExportMediaSnapshot runs strictly off an immutable media snapshot with
-// zero *model/*Document access and zero network requests (reading only
-// authorized local files and already-cached remote blobs).
-func prepareExportMediaSnapshot(snap exportMediaSnapshot, source []byte) ([]byte, func(string) ([]byte, error), error) {
-	var cached func(string) ([]byte, error)
-	if snap.cachedRemote {
-		cached = func(destination string) ([]byte, error) {
-			if snap.remoteCacheErr != nil {
-				return nil, snap.remoteCacheErr
-			}
-			if snap.remoteCache == nil {
-				return nil, errors.New(snap.missingMsg)
-			}
-			data, err := snap.remoteCache.ReadCached(destination)
-			if err != nil {
-				return nil, errors.New(snap.missingMsg)
-			}
-			return data, nil
-		}
-	}
-	return snap.access.prepare(source, cached)
 }
 
 // prepareExportMedia builds a source projection and an alias loader. Remote
@@ -72,9 +35,9 @@ func prepareExportMedia(state *model, current *session.Document, source []byte) 
 }
 
 func prepareDocumentMedia(state *model, current *session.Document, source []byte, cachedRemote bool) ([]byte, func(string) ([]byte, error), error) {
-	access := assetAccess{root: state.session.Root, roots: append([]string(nil), state.imageHost.cfg.Local.AuthorizedRoots...)}
+	access := markdownmedia.Access{Root: state.session.Root, Roots: append([]string(nil), state.imageHost.cfg.Local.AuthorizedRoots...)}
 	if current != nil {
-		access.path, access.saved = current.Path, current.SavedLocation()
+		access.Path, access.Saved = current.Path, current.SavedLocation()
 	}
 	var cached func(string) ([]byte, error)
 	if cachedRemote {
@@ -90,108 +53,5 @@ func prepareDocumentMedia(state *model, current *session.Document, source []byte
 			return data, nil
 		}
 	}
-	return access.prepare(source, cached)
-}
-
-// preparedMarkdownMedia is the projected Markdown source plus its alias loader
-// and alias-to-original-destination mapping for one export build.
-type preparedMarkdownMedia struct {
-	Source      []byte
-	Load        func(string) ([]byte, error)
-	AliasToDest map[string]string
-}
-
-// prepare runs against an immutable path snapshot, including when the
-// publication preview is built outside the event loop.
-func (access assetAccess) prepare(source []byte, cached func(string) ([]byte, error)) ([]byte, func(string) ([]byte, error), error) {
-	prep, err := access.prepareWithLoader(source, func(destination string) ([]byte, string, error) {
-		return readDocumentImageAt(access.root, access.path, access.saved, destination, access.roots)
-	}, cached)
-	if err != nil {
-		return nil, nil, err
-	}
-	return prep.Source, prep.Load, nil
-}
-
-// prepareWithLoader projects Markdown image references through an injected
-// local/remote loader so a single build shares the exact same bytes across
-// check, prepare and compile phases. AliasToDest maps synthesized aliases back
-// to their original reference destinations.
-func (access assetAccess) prepareWithLoader(
-	source []byte,
-	readLocal func(destination string) (data []byte, resolved string, err error),
-	cached func(destination string) ([]byte, error),
-) (preparedMarkdownMedia, error) {
-	aliases := make(map[string][]byte)
-	aliasToDest := make(map[string]string)
-	documentPath, location, roots := access.path, access.saved, access.roots
-	load := func(relative string) ([]byte, error) {
-		if data, ok := aliases[relative]; ok {
-			return data, nil
-		}
-		data, _, err := readLocal(relative)
-		return data, err
-	}
-	var patches []workspace.TextPatch
-	for _, reference := range markdownmedia.ImageReferences(source) {
-		var data []byte
-		if isRemoteImage(reference.Destination) {
-			if cached == nil {
-				continue
-			}
-			var err error
-			data, err = cached(reference.Destination)
-			if err != nil {
-				return preparedMarkdownMedia{}, err
-			}
-		} else {
-			if documentPath == "" {
-				continue
-			}
-			destination := reference.Destination
-			for strings.HasPrefix(destination, "./") {
-				destination = strings.TrimPrefix(destination, "./")
-			}
-			uri := workspace.IsFileURI(reference.Destination)
-			if !uri && len(roots) == 0 && !strings.HasPrefix(destination, "../") {
-				continue
-			}
-			var resolved string
-			var err error
-			data, resolved, err = readLocal(reference.Destination)
-			if err != nil {
-				continue
-			}
-			// Generic exporters only understand relative child paths.
-			relative, err := filepath.Rel(filepath.Dir(location), resolved)
-			if !uri && err == nil && filepath.IsLocal(relative) {
-				continue
-			}
-		}
-		extension := ".image"
-		if !isRemoteImage(reference.Destination) {
-			switch suffix := strings.ToLower(path.Ext(reference.Destination)); suffix {
-			case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg":
-				extension = suffix
-			}
-		}
-		alias := fmt.Sprintf("__markstack_media__/%x%s", sha256.Sum256(data), extension)
-		aliases[alias] = data
-		aliasToDest[alias] = reference.Destination
-		patches = append(patches, workspace.TextPatch(reference.Rename(alias)))
-	}
-	if len(patches) == 0 {
-		return preparedMarkdownMedia{Source: source, Load: load, AliasToDest: aliasToDest}, nil
-	}
-	if err := markdownmedia.OrderAssetPatches(patches, len(source)); err != nil {
-		return preparedMarkdownMedia{}, err
-	}
-	projection := make([]byte, 0, len(source))
-	last := 0
-	for _, patch := range patches {
-		projection = append(projection, source[last:patch.Start]...)
-		projection = append(projection, patch.Text...)
-		last = patch.End
-	}
-	return preparedMarkdownMedia{Source: append(projection, source[last:]...), Load: load, AliasToDest: aliasToDest}, nil
+	return access.Prepare(source, cached, markdownmedia.NewImageBudget(0))
 }

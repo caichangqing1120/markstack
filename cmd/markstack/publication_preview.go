@@ -7,13 +7,17 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
+
+	"markstack/internal/markdownview"
 	"markstack/internal/publication"
+	"markstack/internal/session"
+	"markstack/internal/themepack"
 )
 
 var publicationPreviewLinks = controlTree.Sub(page, controlTree.Name("publication-links"))
 
 func (p *publicationPanel) paintPDF(s *model, c *gfx.Canvas, pal colors, box ui.Rect) {
-	proof := &p.result.proof
+	proof := &p.result.Proof
 	if proof.Width <= 0 || proof.Height <= 0 || len(proof.Pages) == 0 {
 		return
 	}
@@ -48,19 +52,19 @@ func (p *publicationPanel) paintPDF(s *model, c *gfx.Canvas, pal colors, box ui.
 // A proof may contain both portrait and landscape sheets. Cache their
 // offsets per proof and width so scrolling only visits the visible sheets.
 func (p *publicationPanel) paintContinuousPDF(s *model, c *gfx.Canvas, box ui.Rect) {
-	proof := &p.result.proof
+	proof := &p.result.Proof
 	width := max(1, box.Width-32)
-	if p.result.sheetWidth != width || len(p.result.sheetStarts) != len(proof.Pages)+1 {
-		p.result.sheetWidth = width
+	if p.sheetWidth != width || len(p.sheetStarts) != len(proof.Pages)+1 {
+		p.sheetWidth = width
 		starts := make([]float32, len(proof.Pages)+1)
 		for i := range proof.Pages {
 			pw, ph := proof.PageSize(i)
 			starts[i+1] = starts[i] + width*float32(ph/pw) + 16
 		}
-		p.result.sheetStarts = starts
+		p.sheetStarts = starts
 		p.previousPage = -1
 	}
-	starts := p.result.sheetStarts
+	starts := p.sheetStarts
 	p.extent = max(0, starts[len(proof.Pages)]+12-box.Height)
 	if p.page != p.previousPage {
 		p.scroll = starts[p.page]
@@ -83,14 +87,14 @@ func (p *publicationPanel) paintContinuousPDF(s *model, c *gfx.Canvas, box ui.Re
 }
 
 // The publication and comparison screens share the PDF writer's display list.
-func (p *publicationPanel) paintProofPage(s *model, c *gfx.Canvas, box, pageBox ui.Rect, result *publicationResult, i, highlight int, tint ui.Color) {
-	proof := &result.proof
+func (p *publicationPanel) paintProofPage(s *model, c *gfx.Canvas, box, pageBox ui.Rect, result *publication.Result, i, highlight int, tint ui.Color) {
+	proof := &result.Proof
 	left, y := pageBox.X, pageBox.Y
 	width, _ := proof.PageSize(i)
 	scale := pageBox.Width / float32(width)
-	spec, _ := lookupThemeFamily("paper")
+	spec, _ := themepack.LookupFamily("paper")
 	appearance := markdownAppearanceFor(false, workbenchPaletteForSpec(spec, false))
-	serif := gfx.FontFamily(resolveBodyFontFamily("serif", s.aux.fontFamilies))
+	serif := gfx.FontFamily(session.ResolveBodyFontFamily("serif", s.aux.fontFamilies))
 	c.Elevate(pageBox, 1, gfx.ShadowXS)
 	paper := ui.RGB(255, 255, 255)
 	if proof.Paper != 0 {
@@ -116,7 +120,7 @@ func (p *publicationPanel) paintProofPage(s *model, c *gfx.Canvas, box, pageBox 
 			}
 			if op.Mono {
 				style.Mono = true
-				style.Face = gfx.FontFamily(bundledCodeFamily)
+				style.Face = gfx.FontFamily(session.BundledCodeFamily)
 				style.MonoFace = markdownCodeFace
 			}
 			rect.Height = max(size*1.4, rect.Height)
@@ -132,8 +136,8 @@ func (p *publicationPanel) paintProofPage(s *model, c *gfx.Canvas, box, pageBox 
 		case op.Scene != nil && op.Scene.Width > 0:
 			paintVector(c, *op.Scene, x, top, rect.Width/float32(op.Scene.Width), box, appearance, ui.RGB(35, 41, 49))
 		case op.Image != "":
-			if bitmap, ok := result.images[op.Image]; ok {
-				c.DrawBitmap(bitmap, rect)
+			if bitmap, ok := result.Images[op.Image]; ok {
+				c.DrawBitmap(previewBitmap(bitmap), rect)
 			}
 		default:
 			if op.Fill != 0 {
@@ -144,9 +148,9 @@ func (p *publicationPanel) paintProofPage(s *model, c *gfx.Canvas, box, pageBox 
 			}
 			continue
 		}
-		if p.repair == nil && op.Block > 0 && op.Block <= len(result.starts) && !op.Running && !p.request.rich {
+		if p.repair == nil && op.Block > 0 && op.Block <= len(result.Starts) && !op.Running && !p.request.Rich {
 			index := i*300001 + j
-			p.jumpHit(s, c, publicationBlocks.At(index), rect, result.starts[op.Block-1])
+			p.jumpHit(s, c, publicationBlocks.At(index), rect, result.Starts[op.Block-1])
 			if !p.open {
 				break
 			}
@@ -156,7 +160,7 @@ func (p *publicationPanel) paintProofPage(s *model, c *gfx.Canvas, box, pageBox 
 }
 
 func (p *publicationPanel) jumpHit(s *model, c *gfx.Canvas, id gfx.ID, r ui.Rect, offset int) {
-	if p.request.offset < 0 || offset < 0 || r.Height <= 0 || r.Width <= 0 {
+	if p.request.Offset < 0 || offset < 0 || r.Height <= 0 || r.Width <= 0 {
 		return
 	}
 	c.HitWithOptions(id, r, s.local("返回原文", "Go to source"), gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true})
@@ -166,7 +170,7 @@ func (p *publicationPanel) jumpHit(s *model, c *gfx.Canvas, id gfx.ID, r ui.Rect
 }
 
 func (p *publicationPanel) paintArticle(s *model, c *gfx.Canvas, box ui.Rect) {
-	src := p.result.source
+	src := p.result.Source
 	if src == "" {
 		return
 	}
@@ -178,10 +182,10 @@ func (p *publicationPanel) paintArticle(s *model, c *gfx.Canvas, box ui.Rect) {
 	left := box.X + (box.Width-paperWidth)/2
 	pv := &p.proofView
 	if p.width != column || pv.source != src {
-		*pv = previewView{mode: readMode, source: src, appearance: appearance, passiveImages: true, readingTheme: "paper", editingInline: -1, cjkVisualSpacing: p.request.prefs.CJKVisualSpacing}
+		*pv = previewView{mode: readMode, source: src, appearance: appearance, passiveImages: true, readingTheme: "paper", editingInline: -1, cjkVisualSpacing: p.request.Prefs.CJKVisualSpacing}
 		pv.hooks.local, pv.hooks.locale = s.local, string(s.effectiveLocale())
-		pv.hooks.resolveLocalImage = func(dest string) (gfx.Bitmap, bool) { img, ok := p.result.images[dest]; return img, ok }
-		pv.formulas, pv.displayMath = parseTechnicalMarkdown(&p.parsed, src, true)
+		pv.hooks.resolveLocalImage = func(dest string) (gfx.Bitmap, bool) { img, ok := p.result.Images[dest]; return previewBitmap(img), ok }
+		pv.formulas, pv.displayMath = markdownview.Parse(&p.parsed, src, true)
 		images := map[int]markdownPreviewImage{}
 		for i := range p.parsed.Blocks {
 			b := &p.parsed.Blocks[i]
@@ -190,8 +194,8 @@ func (p *publicationPanel) paintArticle(s *model, c *gfx.Canvas, box ui.Rect) {
 			}
 			spans := p.parsed.Spans(b)
 			if b.Kind == markdown.Paragraph && len(spans) == 1 && spans[0].Image != "" {
-				if bitmap, ok := p.result.images[spans[0].Image]; ok {
-					images[i] = markdownPreviewImage{bitmap: bitmap, alt: spans[0].Text}
+				if bitmap, ok := p.result.Images[spans[0].Image]; ok {
+					images[i] = markdownPreviewImage{bitmap: previewBitmap(bitmap), alt: spans[0].Text}
 				}
 			}
 		}
@@ -219,7 +223,7 @@ func (p *publicationPanel) paintArticle(s *model, c *gfx.Canvas, box ui.Rect) {
 	}
 	origin := paper.Y + st.top
 	pv.Paint(c, components.MarkdownPaint{X: left + st.left, Y: origin, Clip: box, Look: look, Links: publicationPreviewLinks})
-	if p.result.rawStart < 0 {
+	if p.result.RawStart < 0 {
 		return
 	}
 	for i := pv.firstVisible(box.Y - origin); i < len(pv.blocks) && i >= 0; i++ {
@@ -228,10 +232,10 @@ func (p *publicationPanel) paintArticle(s *model, c *gfx.Canvas, box ui.Rect) {
 			break
 		}
 		start := p.parsed.Blocks[i].Start
-		if start < p.result.bodyFrom || start >= p.result.bodyTo {
+		if start < p.result.BodyFrom || start >= p.result.BodyTo {
 			continue
 		}
-		off, _ := p.result.sourceOffset(p.result.rawStart + start - p.result.bodyFrom)
+		off, _ := p.result.SourceOffset(p.result.RawStart + start - p.result.BodyFrom)
 		r := ui.Rect{X: left + st.left, Y: origin + b.top, Width: column, Height: b.height}
 		p.jumpHit(s, c, publicationBlocks.At(i), r, off)
 		if !p.open {

@@ -5,7 +5,9 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
+
 	"markstack/internal/markdownsyntax"
+	"markstack/internal/markdownview"
 )
 
 func TestRenderedHeadingCanDeleteSelectedTextAndStyle(t *testing.T) {
@@ -66,7 +68,7 @@ func TestRenderedHeadingBackspaceAtStartRemovesStyleWithoutSourceMode(t *testing
 		t.Fatal(reopened.message)
 	}
 	clickID(t, reopenedDriver, renderedModeID)
-	if len(reopened.parsed.Blocks) < 2 || renderedPlain(&reopened.parsed, 0) != "标题" || reopened.parsed.Blocks[0].Level != 0 || reopened.mode != renderedMode {
+	if len(reopened.parsed.Blocks) < 2 || markdownview.Plain(&reopened.parsed, 0) != "标题" || reopened.parsed.Blocks[0].Level != 0 || reopened.mode != renderedMode {
 		t.Fatalf("reopened paragraph lost: %q", reopened.session.Current().Text())
 	}
 }

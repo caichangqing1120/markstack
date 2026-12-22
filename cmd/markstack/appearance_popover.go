@@ -6,11 +6,12 @@ import (
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
-	"markstack/cmd/markstack/vivaapp"
 
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/session"
+	"markstack/internal/themepack"
 )
 
 var (
@@ -42,19 +43,6 @@ var (
 	appearancePopoverScroll float32
 )
 
-func currentAppearanceMode(state *model) string {
-	if state != nil {
-		switch state.preferences.AppearanceMode {
-		case "light", "dark", "system":
-			return state.preferences.AppearanceMode
-		}
-		if effectiveDarkMode(state) {
-			return "dark"
-		}
-	}
-	return "light"
-}
-
 func resolveSystemDark(fallback bool) bool {
 	switch vivaapp.SystemAppearance() {
 	case vivaapp.AppearanceDark:
@@ -66,31 +54,13 @@ func resolveSystemDark(fallback bool) bool {
 	}
 }
 
-func applyAppearanceMode(state *model, next *session.Preferences, mode string) {
-	switch mode {
-	case "dark":
-		next.AppearanceMode = "dark"
-		next.Dark = true
-	case "system":
-		next.AppearanceMode = "system"
-		fallback := next.Dark
-		if state != nil {
-			fallback = state.dark
-		}
-		next.Dark = resolveSystemDark(fallback)
-	default:
-		next.AppearanceMode = "light"
-		next.Dark = false
-	}
-}
-
 func (state *model) toggleAppearancePopover(anchor ui.Rect) {
 	if state.chrome.appearanceOpen {
 		state.chrome.appearanceOpen = false
 		return
 	}
 	dismissOtherPopoversForFileContext(state)
-	dismissFileContextMenu(state)
+	state.tree.dismissMenu()
 	state.chrome.appearanceOpen = true
 	state.chrome.appearanceAnchor = anchor
 	appearancePopoverScroll = 0
@@ -166,20 +136,20 @@ func (state *model) paintAppearancePopover(canvas *gfx.Canvas, theme ui.Theme, p
 
 	// 1. 3-way Appearance Mode (Light / Dark / System)
 	sectionLabel(local("外观模式", "Appearance"))
-	paintSegmentedControl(canvas, ui.Rect{X: curX, Y: curY, Width: innerW, Height: 28}, currentAppearanceMode(state), []settingOption{
+	paintSegmentedControl(canvas, ui.Rect{X: curX, Y: curY, Width: innerW, Height: 28}, state.preferences.AppearanceChoice(state.dark), []settingOption{
 		{popLightID, "light", local("浅色", "Light"), local("浅色模式", "Light appearance")},
 		{popDarkID, "dark", local("深色", "Dark"), local("深色模式", "Dark appearance")},
 		{popSystemID, "system", local("跟随系统", "System"), local("跟随系统外观", "Follow system appearance")},
 	}, true, palette, func(value string) {
 		state.cmdReg().changeFormatPreference(func(next *session.Preferences) {
-			applyAppearanceMode(state, next, value)
+			applyAppearanceMode(next, value, state.dark)
 		})
 	})
 	curY += 36
 
 	// 2. 2x4 Miniature Workbench Theme Preview Cards across all 8 builtinThemeFamilies
 	sectionLabel(local("配色主题", "Theme"))
-	activeTheme := canonicalThemeKey(prefs.ReadingTheme)
+	activeTheme := themepack.CanonicalKey(prefs.ReadingTheme)
 	cardW := (innerW - float32(themeCols-1)*themeGap) / float32(themeCols)
 	for index, spec := range builtinThemeFamilies {
 		col := index % themeCols
@@ -215,9 +185,9 @@ func (state *model) paintAppearancePopover(canvas *gfx.Canvas, theme ui.Theme, p
 	step := func(delta int) func() {
 		return func() { state.runFileMenuEditingAction(func() { state.zoomFont(delta) }) }
 	}
-	minusHint := state.keybindingHint(local("减小字号", "Decrease font size"), keybindings.FontDecrease)
-	plusHint := state.keybindingHint(local("增大字号", "Increase font size"), keybindings.FontIncrease)
-	resetHint := state.keybindingHint(local("重置字号 (16px)", "Reset font size (16px)"), keybindings.FontReset)
+	minusHint := state.preferences.Shortcuts.Hint(local("减小字号", "Decrease font size"), keybindings.FontDecrease)
+	plusHint := state.preferences.Shortcuts.Hint(local("增大字号", "Increase font size"), keybindings.FontIncrease)
+	resetHint := state.preferences.Shortcuts.Hint(local("重置字号 (16px)", "Reset font size (16px)"), keybindings.FontReset)
 	iconButton(canvas, topFontDecreaseID, icons.Minus, "", minusHint, ui.Rect{X: stepper.X + 2, Y: stepper.Y + 2, Width: 26, Height: 24}, false, size <= session.MinFontSize, palette, step(-2))
 	center := ui.Rect{X: stepper.X + 28, Y: stepper.Y + 2, Width: stepper.Width - 56, Height: 24}
 	paintStyledButton(canvas, topFontResetID, strconv.Itoa(size)+" px", resetHint, gfx.Icon{}, center, btnGhost, false, false, palette, step(0))
@@ -287,5 +257,19 @@ func (state *model) paintAppearancePopover(canvas *gfx.Canvas, theme ui.Theme, p
 
 	if endScroll != nil {
 		endScroll()
+	}
+}
+
+func applyAppearanceMode(next *session.Preferences, mode string, systemFallback bool) {
+	switch mode {
+	case "dark":
+		next.AppearanceMode = "dark"
+		next.Dark = true
+	case "system":
+		next.AppearanceMode = "system"
+		next.Dark = resolveSystemDark(systemFallback)
+	default:
+		next.AppearanceMode = "light"
+		next.Dark = false
 	}
 }

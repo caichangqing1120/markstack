@@ -9,11 +9,12 @@ import (
 	"github.com/vivaui/viva/markdown"
 
 	"markstack/internal/exporthtml"
+	"markstack/internal/markdownview"
 )
 
 func TestOrderedItemsNumberFromFirstMarkerPerLevel(t *testing.T) {
 	var document markdown.Document
-	parseFreshMarkdown(&document, "1. a\n2. b\n3. c\n3. x\n   4. d\n   7. d2\n3. e\n\n- bullet\n\n1. new\n> 5. quoted\n> 5. quoted\n")
+	markdownview.ParseFresh(&document, "1. a\n2. b\n3. c\n3. x\n   4. d\n   7. d2\n3. e\n\n- bullet\n\n1. new\n> 5. quoted\n> 5. quoted\n")
 	var got []int
 	for _, block := range document.Blocks {
 		if block.Kind == markdown.Item {
@@ -38,7 +39,7 @@ func TestOrderedListDelimiterStartsANewSequence(t *testing.T) {
 		{"1. a\n0. b\n1. c\n", []int{1, 2, 3}},
 	} {
 		var document markdown.Document
-		parseFreshMarkdown(&document, tc.source)
+		markdownview.ParseFresh(&document, tc.source)
 		var got []int
 		for _, block := range document.Blocks {
 			if block.Kind == markdown.Item {

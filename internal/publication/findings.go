@@ -8,8 +8,10 @@ import (
 	"unicode/utf8"
 
 	"golang.org/x/image/font/sfnt"
+
 	"markstack/internal/bundledfont"
 	"markstack/internal/exportpdf"
+	"markstack/internal/workspace"
 )
 
 const MinimumDiagramPt = exportpdf.MinimumDiagramPt
@@ -24,6 +26,9 @@ type DiagramMeasurement struct {
 
 // ProofFindings accumulates pagination, diagram and glyph issues over a proof.
 type ProofFindings struct {
+	Stranded          map[int]bool // All stranded blocks, including those beyond the issue limit.
+	VerifiedThrough   int          // Last complete block before a truncated page.
+	Embeds, Citations workspace.ExpansionMap
 	Issues            []Issue
 	Proof             exportpdf.Proof
 	Starts            []int

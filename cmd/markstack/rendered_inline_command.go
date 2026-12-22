@@ -1,14 +1,16 @@
 package main
 
 import (
+	"strings"
+
 	"github.com/vivaui/viva/text"
+
 	"markstack/cmd/markstack/editoradapter"
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
 	"markstack/internal/workspace"
-	"strings"
 )
 
 var renderedInlineKinds = map[formatCommand]command.InlineKind{
@@ -21,7 +23,7 @@ func inlineSourceSelection(source string, block markdownedit.Block, selection te
 	if selection.Start < 0 || selection.End < 0 || max(selection.Start, selection.End) > len([]rune(block.Visible)) {
 		return editing.Selection{}, false
 	}
-	locator, i := blockLocator(source, block)
+	locator, i := markdownedit.BlockLocator(source, block)
 	if locator == nil {
 		return editing.Selection{}, false
 	}
@@ -32,25 +34,6 @@ func inlineSourceSelection(source string, block markdownedit.Block, selection te
 	}
 	sel := editing.TextSelection(start, end)
 	return sel, sel.Validate(source) == nil
-}
-
-// blockLocator projects a single block fragment instead of reparsing the whole
-// document. Full-document locators stay as a fallback for unusual fragments.
-func blockLocator(source string, block markdownedit.Block) (*markdownedit.Locator, int) {
-	if block.Start >= 0 && block.End > block.Start && block.End <= len(source) {
-		fragment := source[block.Start:block.End]
-		locator := markdownedit.NewLocator([]byte(fragment))
-		if len(locator.Blocks) == 1 && locator.Blocks[0].Start == 0 && locator.Blocks[0].Visible == block.Visible {
-			locator.Shift(block.Start)
-			return locator, 0
-		}
-	}
-	locator := markdownedit.NewLocator([]byte(source))
-	i := locator.BlockAt(block.Start)
-	if i < 0 || locator.Blocks[i].Start != block.Start {
-		return nil, -1
-	}
-	return locator, i
 }
 
 func (state *model) renderedInlineSelection(wholeWhenCollapsed bool) (editing.Selection, bool) {
@@ -90,13 +73,13 @@ func (state *model) commitRenderedInline(sel editing.Selection, r command.Result
 			sel = actual
 		}
 	}
-	r = validateRenderedInlineResult(r)
+	r = command.ValidateInlineResult(r)
 	result := applyMarkdownCommandWithSelection(state, sel, r, true)
 	state.focusRequest = result.Focus
 	if r.Err == nil && len(r.Patches) > 0 && link && state.rich.active && state.rich.input != nil {
 		state.rich.linkTail.continuePending = true
 		state.rich.linkTail.continueCaret = max(state.rich.input.Selection().Start, state.rich.input.Selection().End)
-		for _, in := range state.parseMarkdownInlines(state.rich.source) {
+		for _, in := range state.preview.parseInlines(state.rich.source) {
 			if state.rich.block.Kind == markdownedit.Paragraph && in.Kind == "link" && in.Content.Start <= r.Sel.Head && in.Content.End >= r.Sel.Head {
 				state.rich.linkTail.continueSourceEnd = in.Span.End
 			}
@@ -122,7 +105,7 @@ func (state *model) runRenderedInline(cmd formatCommand) bool {
 			destination := strings.TrimSpace(value)
 			lower := strings.ToLower(destination)
 			if (strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")) && markdownedit.SafeLinkURL(destination) {
-				state.chrome.linkEditor = text.NewEditor(destination)
+				state.chrome.linkInput.Editor = text.NewEditor(destination)
 				state.applyLinkBlock()
 			}
 		}
@@ -158,21 +141,4 @@ func runSourceInlineCommand(state *model, cmd formatCommand) bool {
 	}
 	commitInlineSelectionResult(state, sel, sourceID, result)
 	return true
-}
-
-// The command layer can format valid source that the legacy visible-text
-// surface cannot continue editing. Keep those editor surfaces protected until
-// their source projection/history handoff is verified.
-func validateRenderedInlineResult(r command.Result) command.Result {
-	if r.Err != nil || r.Snapshot == nil {
-		return r
-	}
-	for _, b := range r.Snapshot.Blocks {
-		if r.Sel.Head >= b.Start && r.Sel.Head <= b.End && b.Kind != markdownedit.Paragraph && !b.Editable {
-			r.Patches = nil
-			r.Err = command.ErrInlineBoundary
-			return r
-		}
-	}
-	return r
 }

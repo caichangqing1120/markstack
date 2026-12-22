@@ -36,7 +36,7 @@ func TestRenderedNavigationInterleavedHistoryKeepsTargets(test *testing.T) {
 					switch kind {
 					case "format":
 						state.rich.input.SetSelection(beforeSelection)
-						state.applyBoldBlock()
+						state.runFormat(cmdBold)
 						if err := driver.Pump(); err != nil {
 							context.Fatal(err)
 						}
@@ -119,14 +119,14 @@ func TestRenderedNavigationDuplicateFormatTargets(test *testing.T) {
 					middle := "s**am**e"
 					switch format {
 					case "bold":
-						state.applyBoldBlock()
+						state.runFormat(cmdBold)
 					case "heading":
 						middle = "### same"
-						state.applyHeadingLevel(3)
+						state.runFormat(cmdHeading3)
 					default:
 						option := map[string]int{"quote": 0, "list": 1, "ordered": 2, "task": 3}[format]
 						middle = []string{"> same", "- same", "1. same", "- [ ] same"}[option]
-						state.applyBlockFormat(option)
+						state.runFormat([...]formatCommand{cmdQuote, cmdBullet, cmdOrdered, cmdTask, cmdCodeBlock, cmdLegacyTable}[option])
 					}
 					if err := driver.Pump(); err != nil {
 						context.Fatal(err)

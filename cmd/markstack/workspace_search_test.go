@@ -495,7 +495,7 @@ func TestWorkspaceSearchOptionsAndNarrowSidebar(t *testing.T) {
 	if err := driver.Resize(740, 520); err != nil {
 		t.Fatal(err)
 	}
-	sidebarWidth, _ := state.paneWidths(740)
+	sidebarWidth, _ := state.panes.Widths(740, state.aiChat.selected)
 	clickID(t, driver, workspaceOpenID)
 	for _, id := range []gfx.ID{workspaceQueryID, workspaceCaseID, workspaceRegexID, workspaceOnlyID, workspaceRunID, workspaceStopID, workspaceBackID} {
 		found := false
@@ -864,6 +864,7 @@ func TestH44WorkspaceReplaceRegexPreviewChangesetAndProtections(t *testing.T) {
 
 	// Preview replace opens changeset modal (no silent disk writes).
 	clickID(t, driver, workspaceReplacePreviewID)
+	awaitWorkspaceSearch(t, driver, state)
 	if !state.panels.changeset.open || len(state.panels.changeset.items) != 2 {
 		t.Fatalf("expected changeset modal with 2 items, open=%v items=%+v err=%q", state.panels.changeset.open, state.panels.changeset.items, state.workspaceSearch.error)
 	}
@@ -888,14 +889,16 @@ func TestH44WorkspaceReplaceRegexPreviewChangesetAndProtections(t *testing.T) {
 
 	// 2. IME composition blocks both planning and applying with ErrCompositionPending.
 	dirtyDoc.Editor.SetMarkedText("nihao", text.Range{})
-	_, _, _, _, compErr := state.workspaceSearch.buildReplaceChangeset(state.session.Root, state.session.Tabs, state.documentComposing, state.local)
-	if !errors.Is(compErr, session.ErrCompositionPending) {
-		t.Fatalf("expected ErrCompositionPending during composition, got %v", compErr)
+	clickID(t, driver, workspaceReplacePreviewID)
+	awaitWorkspaceSearch(t, driver, state)
+	if state.panels.changeset.open || state.workspaceSearch.error != session.ErrCompositionPending.Error() {
+		t.Fatalf("expected pending composition to block preview, got %q", state.workspaceSearch.error)
 	}
 	dirtyDoc.Editor.CancelComposition()
 
 	// 3. Re-open preview replace, verify IME blocks applySingleChangesetFile too, then Accept All.
 	clickID(t, driver, workspaceReplacePreviewID)
+	awaitWorkspaceSearch(t, driver, state)
 	if !state.panels.changeset.open || len(state.panels.changeset.items) != 2 {
 		t.Fatalf("expected changeset modal with 2 items on retry, open=%v len=%d", state.panels.changeset.open, len(state.panels.changeset.items))
 	}

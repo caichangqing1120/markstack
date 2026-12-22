@@ -8,6 +8,8 @@ import (
 	"testing"
 
 	"markstack/internal/buildinfo"
+	"markstack/internal/desktopintegration"
+	"markstack/internal/workspace"
 )
 
 func TestNewWindowCLIAndSecondLaunchRouting(t *testing.T) {
@@ -17,7 +19,7 @@ func TestNewWindowCLIAndSecondLaunchRouting(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if got := resolveAbsoluteCLIArgs([]string{"--new-window", path}); !reflect.DeepEqual(got, []string{"--new-window", absolute}) {
+		if got := desktopintegration.ResolveAbsoluteCLIArgs([]string{"--new-window", path}); !reflect.DeepEqual(got, []string{"--new-window", absolute}) {
 			t.Fatalf("forwarded arguments = %q", got)
 		}
 	})
@@ -48,7 +50,7 @@ func TestNewWindowCLIAndSecondLaunchRouting(t *testing.T) {
 		}
 	})
 	t.Run("forwarded paths use the focused window and deduplicate aliases", func(t *testing.T) {
-		root := evalPathClean(t.TempDir())
+		root := workspace.CleanResolvedPath(t.TempDir())
 		path := filepath.Join(root, "中文 note.md")
 		if err := os.WriteFile(path, []byte("# Forwarded"), 0o600); err != nil {
 			t.Fatal(err)

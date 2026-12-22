@@ -32,7 +32,7 @@ func TestF1ViewHistoryRoundTrip(t *testing.T) {
 						}
 					}
 				case "format":
-					state.applyBoldBlock()
+					state.runFormat(cmdBold)
 					if err := driver.Pump(); err != nil {
 						t.Fatal(err)
 					}

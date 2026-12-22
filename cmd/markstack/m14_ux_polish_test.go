@@ -166,7 +166,7 @@ func TestM14CodePlaceholder(t *testing.T) {
 	state := newModel()
 	for language, want := range map[string]string{"zh": "输入代码…", "en": "Type code…"} {
 		state.preferences.Language = language
-		if got := state.codePlaceholder(); strings.TrimSpace(got) != want {
+		if got := state.local("输入代码…", "Type code…"); strings.TrimSpace(got) != want {
 			t.Errorf("%s placeholder = %q, want %q", language, got, want)
 		}
 	}

@@ -25,7 +25,7 @@ func tableMoreBindingFixture(t *testing.T) (*model, *app.Driver) {
 func TestTableMoreShortcutRebindsAndDisablesWithoutChangingTable(t *testing.T) {
 	state, driver := tableMoreBindingFixture(t)
 	defaultHint := tableControlHit(t, driver.Snapshot().Hits, tableMoreID).Hint
-	if !strings.Contains(defaultHint, state.keybindingLabel(keybindings.TableMore)) {
+	if !strings.Contains(defaultHint, state.preferences.Shortcuts.Label(keybindings.TableMore)) {
 		t.Fatalf("more button lacks its default binding: %q", defaultHint)
 	}
 	custom := keymap.Chord{Modifiers: keymap.Primary | gfx.ModifierAlt, Char: 'g'}

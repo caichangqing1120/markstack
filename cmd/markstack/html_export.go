@@ -1,24 +1,11 @@
 package main
 
 import (
-	"context"
-
 	"markstack/cmd/markstack/vivaapp"
-
-	"markstack/internal/exporthtml"
-	"markstack/internal/exporttemplate"
+	"markstack/internal/publication"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
-
-type htmlExportSnapshot struct {
-	opts     exporthtml.Options
-	template session.ExportTemplate
-}
-
-func (state *model) exportActiveHTML() {
-	state.exportHTMLWithPicker(vivaapp.SaveFile)
-}
 
 func (state *model) exportHTMLWithPicker(pick func(vivaapp.SaveFileOptions) (string, error)) {
 	runDocumentExport(state, pick, documentExportSpec{
@@ -34,33 +21,13 @@ func (state *model) exportHTMLWithPicker(pick func(vivaapp.SaveFileOptions) (str
 		successPrefix:  state.local("已导出 HTML: ", "Exported HTML: "),
 		toastZH:        "已导出 HTML",
 		toastEN:        "Exported HTML",
-		snapshot: func(state *model, _ *session.Document) any {
-			opts := htmlOutputOptions(state)
-			opts.Theme = cloneThemeSnapshot(opts.Theme)
-			return htmlExportSnapshot{
-				opts:     opts,
-				template: state.preferences.ExportTemplates.Set("html").Current(),
-			}
-		},
-		render: func(_ context.Context, req directExportRequest, source []byte, loadImage func(string) ([]byte, error)) ([]byte, string, error) {
-			snap := req.payload.(htmlExportSnapshot)
-			opts := snap.opts
-			opts.Theme = cloneThemeSnapshot(opts.Theme)
-			template, loadErr := exporttemplate.LoadHTMLTemplate(snap.template)
-			if loadErr != nil {
-				return nil, "", loadErr
-			}
-			opts.Template = template
-			var (
-				data []byte
-				err  error
-			)
-			if req.docKind == workspace.RichHTMLKind {
-				data, err = exporthtml.RenderRichHTMLWithOptions(source, loadImage, opts)
-			} else {
-				data, err = exporthtml.RenderMarkdownWithOptions(source, loadImage, opts)
-			}
-			return data, "", err
+		snapshot: func(state *model, _ *session.Document) publication.Renderer {
+			opts := publication.HTMLOptions(&state.preferences, exportThemeSnapshot(state))
+			opts.Theme = publication.CloneTheme(opts.Theme)
+			return publication.HTMLExport{
+				Opts:     opts,
+				Template: state.preferences.ExportTemplates.Set("html").Current(),
+			}.Render
 		},
 		write: workspace.WriteExportHTMLContext,
 		onSuccess: func() {

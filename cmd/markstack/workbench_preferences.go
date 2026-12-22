@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 
+	"markstack/internal/markdownview"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -39,8 +40,8 @@ func (state *model) openDocumentsFrom(paths []string, origin documentOpenOrigin)
 			state.mode = renderedMode
 		}
 	}
-	if state.preferences.OutlineAutoOpen && current.Kind == workspace.MarkdownKind && len(outlineOf(current.Text())) > 0 {
-		state.outline = true
+	if state.preferences.OutlineAutoOpen && current.Kind == workspace.MarkdownKind && len(markdownview.OutlineOf(current.Text())) > 0 {
+		state.panes.Outline = true
 		state.aiCtrl().selectRightPane("outline")
 	}
 	state.recordRecentFiles(paths)
@@ -72,12 +73,8 @@ func (state *model) canEnableSingleDocumentMode() error {
 	return nil
 }
 
-func (state *model) navigationDocumentTitle(title string) string {
-	return displayDocumentTitle(title, !state.preferences.HideNavigationExtensions)
-}
-
 func (state *model) saveSidebarWidth() {
-	width := int(state.chrome.sidebarWidth + 0.5)
+	width := int(state.panes.SidebarWidth + 0.5)
 	if width != state.preferences.SidebarWidth {
 		next := state.preferences
 		next.SidebarWidth = width

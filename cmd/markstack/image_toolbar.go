@@ -5,6 +5,7 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/icons"
 	"markstack/internal/markdownmedia"
@@ -81,7 +82,7 @@ func onImageToolbarPointer(state *model, event gfx.PointerEvent) bool {
 			if !contains(action.bounds, ui.Point{X: event.X, Y: event.Y}) {
 				continue
 			}
-			image, ok := previewActionImage(state, action)
+			image, ok := state.media.previewActionImage(action)
 			if ok && state.media.toolbar.trigger != action.id {
 				state.media.toolbar = imageToolbarState{document: current, source: current.Text(), image: image, trigger: action.id}
 				return true
@@ -117,7 +118,7 @@ func paintDocumentImageToolbar(state *model, canvas *gfx.Canvas, palette colors,
 	}
 	var anchor ui.Rect
 	for _, action := range state.preview.imageActions {
-		image, ok := previewActionImage(state, action)
+		image, ok := state.media.previewActionImage(action)
 		if !ok {
 			continue
 		}
@@ -231,10 +232,10 @@ func paintDocumentImageToolbar(state *model, canvas *gfx.Canvas, palette colors,
 	}
 }
 
-func previewActionImage(state *model, action previewImageAction) (markdownPreviewImage, bool) {
-	image, ok := state.media.markdownBlocks[action.index]
+func (cache *mediaCacheState) previewActionImage(action previewImageAction) (markdownPreviewImage, bool) {
+	image, ok := cache.markdownBlocks[action.index]
 	if action.part >= 0 {
-		parts := state.media.markdownInlineBlocks[action.index]
+		parts := cache.markdownInlineBlocks[action.index]
 		ok = action.part < len(parts)
 		if ok {
 			image = parts[action.part].markdownPreviewImage

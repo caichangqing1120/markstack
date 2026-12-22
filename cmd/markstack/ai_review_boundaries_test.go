@@ -14,7 +14,9 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+
 	"markstack/internal/aiclient"
+	"markstack/internal/aicontext"
 	"markstack/internal/editproposal"
 )
 
@@ -105,12 +107,12 @@ func TestAIReviewRegressionReferenceBudgetIncludesMetadata(t *testing.T) {
 	}))
 	t.Cleanup(server.Close)
 	configureAIAssistantTest(state, server.URL)
-	state.outline, state.aiChat.selected, state.aiChat.includeDoc, state.aiChat.disableRecall = true, true, false, true
+	state.panes.Outline, state.aiChat.selected, state.aiChat.includeDoc, state.aiChat.disableRecall = true, true, false, true
 	for index := 0; index < 16; index++ {
 		document := state.session.NewDocument()
 		document.Title = fmt.Sprintf("note-%02d.md", index)
 		document.Replace(strings.Repeat("x", 2048))
-		state.aiChat.vaultRefs = append(state.aiChat.vaultRefs, aiVaultCapsule{DocumentID: document.ID, Label: document.Title})
+		state.aiChat.vaultRefs = append(state.aiChat.vaultRefs, aicontext.VaultCapsule{DocumentID: document.ID, Label: document.Title})
 	}
 	if state.aiCtrl().sendAIChat("q") {
 		t.Fatal("request started before review")
@@ -145,10 +147,10 @@ func TestAIReviewRegressionRetryPreservesTurnWhenReferencesNeedReview(t *testing
 	}))
 	t.Cleanup(server.Close)
 	configureAIAssistantTest(state, server.URL)
-	state.outline, state.aiChat.selected, state.aiChat.includeDoc, state.aiChat.disableRecall = true, true, false, true
+	state.panes.Outline, state.aiChat.selected, state.aiChat.includeDoc, state.aiChat.disableRecall = true, true, false, true
 	document := state.session.Current()
 	document.Replace("Newly attached unsaved note")
-	state.aiChat.vaultRefs = []aiVaultCapsule{{DocumentID: document.ID, Label: "note"}}
+	state.aiChat.vaultRefs = []aicontext.VaultCapsule{{DocumentID: document.ID, Label: "note"}}
 	state.aiChat.messages = []aiChatMessage{{role: "user", text: "Existing question"}, {role: "assistant", text: "Existing useful answer"}}
 	if state.aiCtrl().retryAIChatMessage(1) {
 		t.Fatal("request should first require reference review")
@@ -181,7 +183,7 @@ func TestAIReviewRegressionGhostCannotAcceptFromChatInput(t *testing.T) {
 	document.Replace(source)
 	clickID(t, driver, editModeID)
 	document.Editor.MoveTo(len("Prefix"), false)
-	state.outline = true
+	state.panes.Outline = true
 	state.aiCtrl().selectRightPane("ai")
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
@@ -277,11 +279,11 @@ func TestAIReviewRegressionMentionCannotMutateIMEPreedit(t *testing.T) {
 	keyboardAuditEnvironment(t)
 	state, _ := testDriver(t)
 	t.Cleanup(state.shutdownBackground)
-	state.outline, state.aiChat.selected = true, true
+	state.panes.Outline, state.aiChat.selected = true, true
 	state.ai.config.Provider = "openai"
 	state.aiChat.editor = text.NewEditor("@note")
 	state.aiChat.editor.MoveTo(5, false)
-	state.ai.mention = aiMentionState{open: true, target: aiChatInputID, startRune: 0, endRune: 5, items: []aiMentionCandidate{{Capsule: aiVaultCapsule{DocumentID: state.session.Current().ID, Label: "note"}}}}
+	state.ai.mention = aiMentionState{open: true, target: aiChatInputID, startRune: 0, endRune: 5, items: []aiMentionCandidate{{Capsule: aicontext.VaultCapsule{DocumentID: state.session.Current().ID, Label: "note"}}}}
 	state.aiChat.editor.SetMarkedText("候选", text.Range{Start: 5, End: 5})
 	state.aiCtrl().onAIMentionKey(gfx.KeyEvent{Target: aiChatInputID, Key: gfx.KeyEnter})
 	if _, composing := state.aiChat.editor.Composition(); !composing {
@@ -362,20 +364,20 @@ func TestAIReviewRegressionMentionPreservesBothComposersAndCandidateKeys(t *test
 			keyboardAuditEnvironment(t)
 			state, _ := testDriver(t)
 			t.Cleanup(state.shutdownBackground)
-			state.outline, state.aiChat.selected = true, true
+			state.panes.Outline, state.aiChat.selected = true, true
 			editor := text.NewEditor("@note")
 			editor.MoveTo(5, false)
 			bar := &aiPromptBar{editor: editor, target: aiTarget{documentID: state.session.Current().ID, generation: state.documentGeneration(state.session.Current())}}
 			state.ai.config.Provider = "openai"
 			state.aiChat.editor = editor
 			state.ai.bar = bar
-			state.ai.mention = aiMentionState{open: true, target: target, bar: bar, startRune: 0, endRune: 5, items: []aiMentionCandidate{{Capsule: aiVaultCapsule{DocumentID: state.session.Current().ID, Label: "note"}}}}
+			state.ai.mention = aiMentionState{open: true, target: target, bar: bar, startRune: 0, endRune: 5, items: []aiMentionCandidate{{Capsule: aicontext.VaultCapsule{DocumentID: state.session.Current().ID, Label: "note"}}}}
 			editor.SetMarkedText("候选", text.Range{Start: 5, End: 5})
 			before, selection := editor.String(), editor.Selection()
 			if state.aiCtrl().acceptAIMention(0) || editor.String() != before || editor.Selection() != selection {
 				t.Fatal("pointer mention accepted during IME")
 			}
-			state.ai.mention = aiMentionState{open: true, target: target, bar: bar, startRune: 0, endRune: 5, items: []aiMentionCandidate{{Capsule: aiVaultCapsule{DocumentID: state.session.Current().ID, Label: "note"}}}}
+			state.ai.mention = aiMentionState{open: true, target: target, bar: bar, startRune: 0, endRune: 5, items: []aiMentionCandidate{{Capsule: aicontext.VaultCapsule{DocumentID: state.session.Current().ID, Label: "note"}}}}
 			if result := state.aiCtrl().onAIMentionKey(gfx.KeyEvent{Target: target, Key: key}); result.Handled || editor.String() != before || editor.Selection() != selection || len(state.aiChat.vaultRefs) > 0 || len(bar.vaultRefs) > 0 {
 				t.Fatal("mention consumed an IME candidate key or changed its composer")
 			}
@@ -493,7 +495,7 @@ func TestH70AIReviewDynamicMultilineCardHeightAndNoOverlap(t *testing.T) {
 	state, driver := testDriver(t)
 	t.Cleanup(state.shutdownBackground)
 	configureAIAssistantTest(state, "http://127.0.0.1:1")
-	state.outline = true
+	state.panes.Outline = true
 	state.aiChat.selected = true
 
 	shortNote := aiReviewNote{

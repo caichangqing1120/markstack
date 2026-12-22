@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/vivaui/viva/text"
+
 	"markstack/cmd/markstack/editoradapter"
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/session"
@@ -224,13 +225,25 @@ type documentIdentity struct {
 	path     string
 }
 
+func identifyDocument(d *session.Document) documentIdentity {
+	if d == nil {
+		return documentIdentity{}
+	}
+	return documentIdentity{d, editoradapter.Native(d.Editor), d.Path}
+}
+
+// Saving under a new path does not invalidate the editor's current view.
+func (v documentIdentity) sameEditor(d *session.Document) bool {
+	return v.document == d && (d == nil || v.editor == editoradapter.Native(d.Editor))
+}
+
 func (state *model) syncDocumentGenerations() {
 	if state.runtime.docGenerations == nil {
 		return
 	}
 	current := make(map[int]documentIdentity, len(state.session.Tabs))
 	for _, document := range state.session.Tabs {
-		current[document.ID] = documentIdentity{document, editoradapter.Native(document.Editor), document.Path}
+		current[document.ID] = identifyDocument(document)
 	}
 	previous := state.runtime.docIdentities
 	state.runtime.docIdentities = current

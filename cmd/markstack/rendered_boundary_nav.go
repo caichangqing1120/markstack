@@ -6,9 +6,10 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
-	"markstack/cmd/markstack/vivaapp"
 
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 )
 
 // enterRenderedBlock activates rendered block index from a keyboard boundary
@@ -40,7 +41,7 @@ func (state *model) enterRenderedBlock(index int, atEnd bool) gfx.EventResult {
 		}
 		return result
 	case markdown.Table:
-		if cellBase, cellCount := state.renderedTableRange(index); cellCount > 0 {
+		if cellBase, cellCount := markdownview.TableRange(&state.parsed, index); cellCount > 0 {
 			offset := 0
 			if atEnd {
 				offset = cellCount - 1
@@ -111,19 +112,6 @@ func (state *model) enterRenderedBlockVertical(index int, fromUp bool) gfx.Event
 	return res
 }
 
-func (state *model) renderedTableRange(renderedIndex int) (cellBase, cellCount int) {
-	if renderedIndex < 0 || renderedIndex >= len(state.parsed.Blocks) || state.parsed.Blocks[renderedIndex].Kind != markdown.Table {
-		return 0, 0
-	}
-	for i := 0; i < renderedIndex; i++ {
-		if state.parsed.Blocks[i].Kind == markdown.Table {
-			cellBase += len(state.parsed.Cells(&state.parsed.Blocks[i]))
-		}
-	}
-	cellCount = len(state.parsed.Cells(&state.parsed.Blocks[renderedIndex]))
-	return cellBase, cellCount
-}
-
 func (state *model) moveCodeBlockBoundary(event gfx.KeyEvent) gfx.EventResult {
 	code := &state.codeBlock
 	if event.Release || event.Modifiers != 0 || !code.active || code.input == nil || state.codeBlock.codeBlockComposing() {
@@ -148,13 +136,13 @@ func (state *model) moveCodeBlockBoundary(event gfx.KeyEvent) gfx.EventResult {
 		if !strings.ContainsRune(value[caret:], '\n') {
 			if next := code.renderedIndex + 1; next < len(state.parsed.Blocks) {
 				if state.parsed.Blocks[next].Kind == markdown.Table {
-					if _, cells := state.renderedTableRange(next); cells > 0 {
+					if _, cells := markdownview.TableRange(&state.parsed, next); cells > 0 {
 						return state.enterRenderedBlock(next, false)
 					}
 				}
 				if state.parsed.Blocks[next].Kind == markdown.Code {
 					blocks := markdownedit.Parse([]byte(code.source))
-					if specialSourceBlockIndex(code.source, &state.parsed, next, blocks) >= 0 {
+					if markdownview.SpecialSourceIndex(code.source, &state.parsed, next, blocks) >= 0 {
 						return state.enterRenderedBlock(next, false)
 					}
 				}
@@ -184,20 +172,20 @@ func (state *model) moveTableBoundary(event gfx.KeyEvent) gfx.EventResult {
 	if grid, ok := state.csvGridFor(state.session.Current()); ok {
 		value := table.input.String()
 		caret := byteOffsetOfRune(value, table.input.Caret())
-		index := table.row*grid.columns + table.column
+		index := table.row*grid.Columns + table.column
 		switch {
 		case event.Key == gfx.KeyLeft && caret == 0:
 			index--
 		case event.Key == gfx.KeyRight && caret == len(value):
 			index++
 		case event.Key == gfx.KeyUp && !strings.Contains(value[:caret], "\n"):
-			index -= grid.columns
+			index -= grid.Columns
 		case event.Key == gfx.KeyDown && !strings.Contains(value[caret:], "\n"):
-			index += grid.columns
+			index += grid.Columns
 		default:
 			return gfx.EventResult{}
 		}
-		if index < 0 || index >= len(grid.rows)*grid.columns {
+		if index < 0 || index >= len(grid.Rows)*grid.Columns {
 			return gfx.EventResult{Handled: true, Focus: tableInputID}
 		}
 		result := activateTableCell(state, index)
@@ -210,7 +198,7 @@ func (state *model) moveTableBoundary(event gfx.KeyEvent) gfx.EventResult {
 	if len(cells) == 0 {
 		return gfx.EventResult{}
 	}
-	cellBase, _ := state.renderedTableRange(table.renderedIndex)
+	cellBase, _ := markdownview.TableRange(&state.parsed, table.renderedIndex)
 	pos, maxRow := -1, 0
 	for i, cell := range cells {
 		if cell.Row > maxRow {
@@ -327,7 +315,7 @@ func exitInline(state *model, typed string) bool {
 	if rich.virtual || rich.block.IsCard() || !rich.block.Styled() || rich.input.String() != rich.block.Visible || rich.atInlineExit() {
 		return false
 	}
-	locator, i, spans := inlineMarkerData(state)
+	locator, i, spans := state.rich.inlineMarkerData()
 	if i < 0 || locator.Blocks[i].Visible != rich.block.Visible {
 		return false
 	}
@@ -393,7 +381,7 @@ func (state *model) moveRichHorizontalBoundary(key gfx.Key) (gfx.EventResult, bo
 		}
 		if sel.Start == rich.input.RuneCount() {
 			nextIndex := rich.index
-			if !state.virtualParagraphNeedsPlaceholder() {
+			if !state.rich.needsPlaceholder(&state.parsed) {
 				nextIndex++
 			}
 			if nextIndex < len(state.parsed.Blocks) {

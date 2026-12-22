@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"markstack/internal/imagecodec"
+	"markstack/internal/markdownmedia"
 	"markstack/internal/syncbackup"
 	"markstack/internal/workspace"
 )
@@ -138,11 +139,11 @@ func TestH96AssetLedger(t *testing.T) {
 		if MissingImageName("assets/missing%20photo.png") != "missing photo.png" {
 			t.Fatalf("missing name = %q", MissingImageName("assets/missing%20photo.png"))
 		}
-		if LocalAssetPath(data, ".png") != workspace.PNGAssetPath(data) {
+		if markdownmedia.LocalImageAssetPath(data, ".png") != workspace.PNGAssetPath(data) {
 			t.Fatal("png asset path mismatch")
 		}
 		digest := sha256.Sum256(data)
-		if got := LocalAssetPath(data, ".jpeg"); !strings.HasSuffix(got, ".jpg") || !strings.Contains(got, hexString(digest[:])) {
+		if got := markdownmedia.LocalImageAssetPath(data, ".jpeg"); !strings.HasSuffix(got, ".jpg") || !strings.Contains(got, hexString(digest[:])) {
 			t.Fatalf("jpeg asset path = %q", got)
 		}
 	})

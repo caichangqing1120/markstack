@@ -6,10 +6,12 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
-	"markstack/cmd/markstack/vivaapp"
 
+	"markstack/cmd/markstack/vivaapp"
+	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
+	"markstack/internal/markdownview"
 	"markstack/internal/workspace"
 )
 
@@ -41,12 +43,14 @@ func (state *model) paintTaskMarkers(canvas *gfx.Canvas, palette colors, clip ui
 		if state.rich.active && state.rich.index == task.index {
 			if v := state.rich.markers; state.rich.markerTaskPrefix() && v != nil && len(v.layout.technical) > 0 {
 				// Keep the existing checkbox action over the textual [ ] slot.
-				a := v.layout.technicalCaret(canvas, v.projection.viewAt(state.rich.block.TaskStart), false)
-				b := v.layout.technicalCaret(canvas, v.projection.viewAt(state.rich.block.TaskStart+3), true)
+				a := v.layout.technicalCaret(canvas, v.projection.ViewAt(state.rich.block.TaskStart), false)
+				b := v.layout.technicalCaret(canvas, v.projection.ViewAt(state.rich.block.TaskStart+3), true)
+				canvas.PushLayer(layerCardAction)
 				canvas.HitWithOptions(taskChecks.At(task.index), ui.Rect{X: a.X, Y: a.Y, Width: max(12, b.X-a.X), Height: a.Height}, task.label, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: task.checked})
+				canvas.PopLayer()
 				continue
 			}
-			if state.rich.revealState.active != nil && state.rich.revealState.active.prefix {
+			if state.rich.revealState.active != nil && state.rich.revealState.active.Prefix {
 				continue
 			}
 		}
@@ -95,7 +99,7 @@ func (state *model) toggleTaskAt(index int) gfx.EventResult {
 	source := current.Text()
 	result := gfx.EventResult{Handled: true, Repaint: true, Focus: taskChecks.At(index)}
 	var block markdownedit.Block
-	renderedTasks(&state.parsed, markdownedit.Parse([]byte(source)), func(rendered int, candidate markdownedit.Block) {
+	markdownview.VisitTasks(&state.parsed, markdownedit.Parse([]byte(source)), func(rendered int, candidate markdownedit.Block) {
 		if rendered == index {
 			block = candidate
 		}
@@ -117,7 +121,7 @@ func (state *model) toggleTaskAt(index int) gfx.EventResult {
 	target := shiftedSelection(selection, caret)
 	if keepSelection {
 		if sourceSelection, ok := state.markdownCommandSelection(vivaapp.TextEvent{}); ok {
-			target = sourceRuneRange(source, sourceSelection)
+			target = editing.SourceRuneRange(source, sourceSelection)
 		}
 	}
 	state.rememberCurrentView(true)
@@ -131,7 +135,7 @@ func (state *model) toggleTaskAt(index int) gfx.EventResult {
 	if keepSelection {
 		state.rich.source = current.Text()
 		state.rich.block = markdownedit.Parse(next)[state.rich.sourceIndex]
-		state.resetRenderedFormatHistory(source)
+		state.resetRenderedFormatHistory(source, false)
 		result.Focus = richInputID
 	} else {
 		state.table, state.codeBlock = tableEditor{}, codeBlockEditor{}

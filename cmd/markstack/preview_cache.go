@@ -8,8 +8,12 @@ import (
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
+
 	"markstack/internal/diagramrender"
+	"markstack/internal/editorcore"
+	"markstack/internal/lru"
 	"markstack/internal/markdownedit"
+	"markstack/internal/markdownview"
 	"markstack/internal/vectorrender"
 )
 
@@ -59,7 +63,7 @@ const maxCachedVectors = 128
 type previewReuseCache struct {
 	prevStyleKey  previewStyleKey
 	prevBlocks    []previewBlock
-	vectorCache   *boundedLRU[vectorCacheKey, vectorCacheEntry]
+	vectorCache   *lru.Cache[vectorCacheKey, vectorCacheEntry]
 	markedCanvas  gfx.Canvas
 	markedMeasure previewMeasurements
 	readingCanvas *gfx.Canvas
@@ -156,28 +160,12 @@ func (view *previewView) cachedTechnicalScene(canvas *gfx.Canvas, value string, 
 	diagnostic, _ := err.(*diagramrender.Diagnostic)
 	entry := vectorCacheEntry{scene: scene, diagnostic: diagnostic}
 	if view.reuse.vectorCache == nil {
-		view.reuse.vectorCache = newBoundedLRU[vectorCacheKey, vectorCacheEntry](maxCachedVectors)
+		view.reuse.vectorCache = lru.New[vectorCacheKey, vectorCacheEntry](maxCachedVectors)
 	}
 	view.reuse.vectorCache.Put(key, entry)
 	return entry.scene, entry.diagnostic
 }
-func runeOffsetByteBoundary(value string, runeOffset int) (int, bool) {
-	if runeOffset < 0 {
-		return 0, false
-	}
-	bytePos := 0
-	for count := 0; count < runeOffset; count++ {
-		if bytePos >= len(value) {
-			return 0, false
-		}
-		_, size := utf8.DecodeRuneInString(value[bytePos:])
-		bytePos += size
-	}
-	if bytePos > len(value) || (bytePos < len(value) && !utf8.RuneStart(value[bytePos])) {
-		return 0, false
-	}
-	return bytePos, true
-}
+
 func (view *previewView) restoreCompositionBaseline(document *markdown.Document) {
 	if !view.compBaseline.active {
 		return
@@ -257,7 +245,7 @@ func (view *previewView) tryApplyLocalCompositionProjection(
 	rb := &document.Blocks[ri]
 	if rb.Kind != markdown.Paragraph || rb.Quote != 0 || rb.Level != 0 ||
 		sb.Kind != markdownedit.Paragraph || !sb.Editable || sb.Styled() || sb.IsCard() || sb.HasRawInlineHTML ||
-		markdownCard(rb) || view.displayMath[ri] {
+		markdownview.IsCard(rb) || view.displayMath[ri] {
 		return false
 	}
 	if sb.Start < 0 || sb.End > len(source) || source[sb.Start:sb.End] != sb.Visible {
@@ -279,7 +267,7 @@ func (view *previewView) tryApplyLocalCompositionProjection(
 	if view.formulas != nil && len(view.formulas[&spans[0]]) > 0 {
 		return false
 	}
-	if strings.ContainsAny(sb.Visible, "\r\n") || hasTechnicalSyntax(sb.Visible) {
+	if strings.ContainsAny(sb.Visible, "\r\n") || markdownview.HasTechnicalSyntax(sb.Visible) {
 		return false
 	}
 	// Gate 4 & 5: valid rune offsets and UTF-8 byte boundaries (reverse selection direction preserved untouched).
@@ -303,12 +291,12 @@ func (view *previewView) tryApplyLocalCompositionProjection(
 	if repLo < 0 || repHi > origRunes {
 		return false
 	}
-	start, ok1 := runeOffsetByteBoundary(value, marked.Start)
-	end, ok2 := runeOffsetByteBoundary(value, marked.End)
-	_, ok3 := runeOffsetByteBoundary(value, sel.Start)
-	_, ok4 := runeOffsetByteBoundary(value, sel.End)
-	repLoB, ok5 := runeOffsetByteBoundary(sb.Visible, repLo)
-	repHiB, ok6 := runeOffsetByteBoundary(sb.Visible, repHi)
+	start, ok1 := editorcore.RuneOffsetByteBoundary(value, marked.Start)
+	end, ok2 := editorcore.RuneOffsetByteBoundary(value, marked.End)
+	_, ok3 := editorcore.RuneOffsetByteBoundary(value, sel.Start)
+	_, ok4 := editorcore.RuneOffsetByteBoundary(value, sel.End)
+	repLoB, ok5 := editorcore.RuneOffsetByteBoundary(sb.Visible, repLo)
+	repHiB, ok6 := editorcore.RuneOffsetByteBoundary(sb.Visible, repHi)
 	if !ok1 || !ok2 || !ok3 || !ok4 || !ok5 || !ok6 || start > end || repLoB > repHiB {
 		return false
 	}
@@ -394,10 +382,10 @@ func (view *previewView) blockCacheKey(document *markdown.Document, block *markd
 			formulas := view.formulas[sp]
 			writeInt(len(formulas))
 			for _, f := range formulas {
-				writeInt(f.tail)
-				writeInt(f.length)
-				writeString(f.body)
-				writeInt(int(f.style))
+				writeInt(f.Tail)
+				writeInt(f.Length)
+				writeString(f.Body)
+				writeInt(int(f.Style))
 			}
 		}
 	}

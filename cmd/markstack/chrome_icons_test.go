@@ -13,6 +13,8 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/icons"
+	"markstack/internal/session"
+	"markstack/internal/themepack"
 	"markstack/internal/workspace"
 )
 
@@ -253,7 +255,7 @@ func TestBrandMasterIconOpaqueAndInkstoneMark(t *testing.T) {
 }
 
 func TestChromeIconsWorkbenchThemesWCAGContrast(t *testing.T) {
-	// Verify canonicalThemeKey legacy aliases and 8 canonical theme keys
+	// Verify themepack.CanonicalKey legacy aliases and 8 canonical theme keys
 	aliases := map[string]string{
 		"":            "paper",
 		"standard":    "paper",
@@ -272,8 +274,8 @@ func TestChromeIconsWorkbenchThemesWCAGContrast(t *testing.T) {
 		"custom:demo": "custom:demo",
 	}
 	for in, want := range aliases {
-		if got := canonicalThemeKey(in); got != want {
-			t.Fatalf("canonicalThemeKey(%q) = %q, want %q", in, got, want)
+		if got := themepack.CanonicalKey(in); got != want {
+			t.Fatalf("themepack.CanonicalKey(%q) = %q, want %q", in, got, want)
 		}
 	}
 
@@ -401,8 +403,8 @@ func TestChromeIconsSharedUIPrimitives(t *testing.T) {
 		{"Untitled", false, "Untitled"},
 	}
 	for _, tc := range cases {
-		if got := displayDocumentTitle(tc.title, tc.showExt); got != tc.want {
-			t.Fatalf("displayDocumentTitle(%q, %v) = %q, want %q", tc.title, tc.showExt, got, tc.want)
+		if got := session.DisplayDocumentTitle(tc.title, tc.showExt); got != tc.want {
+			t.Fatalf("session.DisplayDocumentTitle(%q, %v) = %q, want %q", tc.title, tc.showExt, got, tc.want)
 		}
 	}
 

@@ -444,7 +444,7 @@ func runDocumentExport(state *model, pick func(vivaapp.SaveFileOptions) (string,
 		locale:                state.effectiveLocale(),
 		pdfPreset:             state.preferences.PDFPreset,
 		templateFiles:         collectExportTemplateFiles(state.preferences.ExportTemplates),
-		templateProtectPrefix: templateText(state, "protect"),
+		templateProtectPrefix: state.effectiveLocale().ExportTemplate("protect"),
 		payload:               payload,
 	}
 

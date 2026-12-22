@@ -115,14 +115,3 @@ func (review *publicationRepair) paintParts(s *model, p *publicationPanel, c *gf
 		})
 	}
 }
-
-func diagramOutcome(s *model, m diagramMeasurement) string {
-	layout := s.local("纵向", "Portrait")
-	if m.Landscape {
-		layout = s.local("横向", "Landscape")
-	}
-	if m.Last > m.First {
-		layout += fmt.Sprintf(s.local(" · %d 页", " · %d pages"), m.Last-m.First+1)
-	}
-	return publication.DiagramPoints(m.Pt) + " · " + layout
-}

@@ -1,16 +1,18 @@
 package main
 
 import (
+	"strings"
+	"unicode/utf8"
+
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
 	"markstack/internal/session"
-	"strings"
-	"unicode/utf8"
 )
 
 func (state *model) insertCodeNewline() {
@@ -29,20 +31,13 @@ func (state *model) insertCodeNewline() {
 	if prefix != "" && strings.ContainsRune("{[(:", rune(prefix[len(prefix)-1])) {
 		unit := "\t"
 		if strings.HasPrefix(indent, " ") && !strings.ContainsRune(indent, '\t') {
-			unit = strings.Repeat(" ", state.codeTabSize())
+			unit = strings.Repeat(" ", state.preferences.TabWidth())
 		}
 		indent += unit
 	}
 	before := directedCodeSelection(input)
 	input.Insert("\n" + indent)
 	state.syncCodeBlockEdit(current, &before)
-}
-
-func (state *model) codeTabSize() int {
-	if state.preferences.CodeTabSize == 2 {
-		return 2
-	}
-	return 4
 }
 
 func (state *model) exitCodeBlockToParagraph() gfx.EventResult {
@@ -160,9 +155,9 @@ func (state *model) indentFencedCode(outdent bool) {
 	}
 	before := directedCodeSelection(code.input)
 	if before.Start != before.End {
-		state.codeBlock.indentSelectedCodeLines(outdent, state.codeTabSize())
+		state.codeBlock.indentSelectedCodeLines(outdent, state.preferences.TabWidth())
 	} else if outdent {
-		state.codeBlock.unindentCodeLine(state.codeTabSize())
+		state.codeBlock.unindentCodeLine(state.preferences.TabWidth())
 	} else {
 		code.input.Insert("\t")
 	}
@@ -376,11 +371,11 @@ func (state *model) paintCodeBlock(canvas *gfx.Canvas, theme ui.Theme, palette c
 	focused := canvas.Focused() == codeInputID
 	snapshot := components.CodeEditorSnapshot{
 		ID: codeInputID, Label: state.local("围栏代码编辑器", "Fenced code editor"), Value: value,
-		TabWidth: state.codeTabSize(),
+		TabWidth: state.preferences.TabWidth(),
 		Focused:  focused, ShowCaret: focused, Wrap: !state.preferences.DisableCodeWrap,
 		LineNumbers: !state.preferences.HideCodeLineNumbers, CurrentLine: true, MatchBrackets: true,
-		Placeholder: state.codePlaceholder(),
-		FontSize:    state.codeSize(), MonoFace: state.codeFace(), Language: code.block.Code.Info,
+		Placeholder: state.local("输入代码…", "Type code…"),
+		FontSize:    state.preferences.CodeFontSize(), MonoFace: state.codeFace(), Language: code.block.Code.Info,
 		Caret:          byteOffsetOfRune(value, code.input.Caret()),
 		SelectionStart: byteOffsetOfRune(value, selection.Start),
 		SelectionEnd:   byteOffsetOfRune(value, selection.End),
@@ -414,10 +409,6 @@ func (state *model) paintCodeBlock(canvas *gfx.Canvas, theme ui.Theme, palette c
 	if composingConfirmation {
 		canvas.PopFocusScope()
 	}
-}
-
-func (state *model) codePlaceholder() string {
-	return state.local("输入代码…", "Type code…")
 }
 
 func (state *model) onCodeBlockTextEvent(event vivaapp.TextEvent) (vivaapp.TextState, error) {

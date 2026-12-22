@@ -250,7 +250,7 @@ func TestSettingsShowConflictsScrollsAndFocusesRow(t *testing.T) {
 	if !changeShortcutsForTest(state, occupying) {
 		t.Fatal(state.settingsError)
 	}
-	target := firstConflictAction(state)
+	target := firstConflictAction(&state.preferences.Shortcuts)
 	if target != keybindings.FormatItalic {
 		t.Fatalf("first conflict = %s", target.ID())
 	}

@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/vivaui/viva/gfx"
+
 	"markstack/internal/updater"
 )
 
@@ -57,7 +58,7 @@ func TestUpdateCenterSourceChangeCancelsStaleHistoryAndAllowsRetry(t *testing.T)
 	startUpdateHistory(state)
 	old := <-service.requests
 	state.preferences.UpdateSource = updater.SourceCNB
-	state.updates.syncSource(&state.preferences, !state.chineseUI())
+	state.updates.syncSource(&state.preferences, !state.effectiveLocale().Chinese())
 	if old.ctx.Err() == nil {
 		t.Fatal("source change did not cancel the old history request")
 	}

@@ -1,30 +1,8 @@
 package main
 
 import (
-	"runtime"
-	"strings"
-
 	"markstack/internal/keybindings"
 )
-
-func (state *model) keybindingLabel(action keybindings.Action) string {
-	chords := state.preferences.Shortcuts.Chords(action)
-	if len(chords) == 0 {
-		return ""
-	}
-	keys := chords[0].Keycaps(nil)
-	if runtime.GOOS == "darwin" {
-		return strings.Join(keys, "")
-	}
-	return strings.Join(keys, "+")
-}
-
-func (state *model) keybindingHint(label string, action keybindings.Action) string {
-	if shortcut := state.keybindingLabel(action); shortcut != "" {
-		return label + " · " + shortcut
-	}
-	return label
-}
 
 func formatCommandAction(command formatCommand) keybindings.Action {
 	switch command {

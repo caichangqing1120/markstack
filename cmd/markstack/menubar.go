@@ -176,7 +176,7 @@ func (m menuBarController) onMarkdownMenuKey(event gfx.KeyEvent) gfx.EventResult
 
 func (m menuBarController) formatMenuItem(id gfx.ID, zh, en string, command formatCommand) markdownMenuItem {
 	state := m.state
-	key := state.keybindingLabel(formatCommandAction(command))
+	key := state.preferences.Shortcuts.Label(formatCommandAction(command))
 	return markdownMenuItem{
 		option: components.DropdownMenuItem{ID: id, Label: state.local(zh, en), Shortcut: key, Disabled: !state.canFormatMarkdown()},
 		action: func() { state.runFormat(command) },
@@ -450,7 +450,7 @@ func (m menuBarController) paintMarkdownMenu(canvas *gfx.Canvas, theme ui.Theme,
 		return
 	}
 	const rowHeight = 25
-	theme.Metrics.FontSizeM = state.uiSize(13)
+	theme.Metrics.FontSizeM = state.preferences.UISize(13)
 	width, height := float32(172), 2*float32(components.DropdownMenuPadding)+4
 	for _, item := range items {
 		if item.action == nil {

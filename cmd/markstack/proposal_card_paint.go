@@ -2,12 +2,14 @@ package main
 
 import (
 	"fmt"
-	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/ui"
-	"markstack/internal/editproposal"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
+
+	"markstack/internal/editproposal"
 )
 
 func (state *model) paintProposalCard(canvas *gfx.Canvas, palette colors, editor, viewport ui.Rect) {
@@ -28,7 +30,7 @@ func (state *model) paintProposalCard(canvas *gfx.Canvas, palette colors, editor
 		review = &export.proposalReview
 		title = state.local("导出确认", "Confirm export")
 		summary = export.request.RelativePath
-		detail = state.exportProposalSummary(export.request)
+		detail = export.request.Summary(state.effectiveLocale())
 		buttons = state.aiCtrl().exportProposalButtons()
 		height = palette.scaled(108)
 	} else {
@@ -178,23 +180,6 @@ func (state *model) paintProposalCard(canvas *gfx.Canvas, palette colors, editor
 		})
 		x -= gap
 	}
-}
-
-func (state *model) exportProposalSummary(request editproposal.ExportRequest) string {
-	parts := []string{strings.ToUpper(request.Format)}
-	if request.IncludeTOC {
-		parts = append(parts, state.local("含目录", "TOC"))
-	}
-	if request.ShowHeader {
-		parts = append(parts, state.local("含页眉", "header"))
-	}
-	if request.FooterPageNumbers {
-		parts = append(parts, state.local("含页码", "page numbers"))
-	}
-	if request.Preset != "" {
-		parts = append(parts, request.Preset)
-	}
-	return strings.Join(parts, " · ")
 }
 
 func streamingPreview(value string) ([]editproposal.DiffLine, bool) {

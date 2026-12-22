@@ -20,7 +20,7 @@ func autoSaveStatusDisplay(state *model) (label string, showSavedDot bool) {
 	return state.local("自动保存已关", "Auto-save off"), false
 }
 func (state *model) autoSavePillWidth(canvas *gfx.Canvas, palette colors) float32 {
-	size := state.uiSize(11)
+	size := state.preferences.UISize(11)
 	label, showDot := autoSaveStatusDisplay(state)
 	extra := float32(12)
 	if showDot {
@@ -47,7 +47,7 @@ func (state *model) paintAutoSavePill(canvas *gfx.Canvas, palette colors, x, y, 
 		tx += 9.5
 	}
 	canvas.Label(label, ui.Rect{X: tx, Y: bounds.Y, Width: max(0, bounds.Right()-tx-4), Height: bounds.Height}, gfx.TextStyle{
-		Size:  state.uiSize(11),
+		Size:  state.preferences.UISize(11),
 		Color: ink,
 	})
 	canvas.HitWithOptions(topAutoSaveID, bounds, label, gfx.HitOptions{
@@ -81,7 +81,7 @@ func (state *model) paintRecoveryStatusWarning(canvas *gfx.Canvas, palette color
 	defer canvas.Unclip()
 	canvas.Fill(bounds, palette.warningBg)
 	canvas.Fill(ui.Rect{Y: bounds.Y, Width: bounds.Width, Height: 1}, palette.warning.WithAlpha(0.3))
-	textSize := state.uiSize(11)
+	textSize := state.preferences.UISize(11)
 	textBounds := bounds.Inset(gfx.Insets{Left: 14, Right: 14})
 	pending := state.persistence.recovery.Pending()
 	caption := state.local("重试备份", "Retry Backup")

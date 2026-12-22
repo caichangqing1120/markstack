@@ -2,18 +2,21 @@ package main
 
 import (
 	"fmt"
-	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/text"
-	"github.com/vivaui/viva/ui"
-	"markstack/cmd/markstack/editoradapter"
-	"markstack/internal/aiclient"
-	"markstack/internal/editproposal"
-	"markstack/internal/mcpbridge"
-	"markstack/internal/session"
-	"markstack/internal/workspace"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/text"
+	"github.com/vivaui/viva/ui"
+
+	"markstack/cmd/markstack/editoradapter"
+	"markstack/internal/aiclient"
+	"markstack/internal/editproposal"
+	"markstack/internal/i18n"
+	"markstack/internal/mcpbridge"
+	"markstack/internal/session"
+	"markstack/internal/workspace"
 )
 
 const proposalPreviewLines = 120
@@ -343,7 +346,7 @@ func (ctrl aiController) applyEditProposal(mode editproposal.ApplyMode) bool {
 		return false
 	}
 	if review != nil && review.mermaidRepair && (mode != editproposal.ModeReplace || !review.repairValidated || !validMermaidReplacement(committed, proposal, normalizedReplacement)) {
-		review.validationWarning = mermaidInvalidMessage(ctrl.state)
+		review.validationWarning = i18n.Text(ctrl.state.effectiveLocale(), "ui.mermaid.error.invalid")
 		ctrl.state.invalidator.Invalidate()
 		return false
 	}

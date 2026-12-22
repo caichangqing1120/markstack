@@ -9,7 +9,9 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
+	"markstack/internal/aicontext"
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/workspace"
@@ -230,7 +232,7 @@ func (p paletteController) commands() []paletteEntry {
 			commands = append(commands, paletteEntry{
 				zh:       "切换格式工具栏",
 				en:       "Toggle Formatting Toolbar",
-				shortcut: state.keybindingLabel(keybindings.ViewFormatBar),
+				shortcut: state.preferences.Shortcuts.Label(keybindings.ViewFormatBar),
 				category: paletteCatView,
 				icon:     icons.Compass,
 				run:      func() { reg.execute(cmdIDViewFormatBar) },
@@ -272,7 +274,7 @@ func (p paletteController) commands() []paletteEntry {
 			run:      func() { state.newFromWorkspaceTemplate(tCopy) },
 		})
 	}
-	for _, wp := range state.workspaceCustomPrompts() {
+	for _, wp := range aicontext.LoadWorkspacePrompts(state.session.Root) {
 		pCopy := wp
 		commands = append(commands, paletteEntry{
 			zh:       "AI 技能：" + pCopy.Name,

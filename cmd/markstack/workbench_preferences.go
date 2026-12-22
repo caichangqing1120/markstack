@@ -72,10 +72,6 @@ func (state *model) canEnableSingleDocumentMode() error {
 	return nil
 }
 
-func (state *model) navigationDocumentTitle(title string) string {
-	return displayDocumentTitle(title, !state.preferences.HideNavigationExtensions)
-}
-
 func (state *model) saveSidebarWidth() {
 	width := int(state.chrome.sidebarWidth + 0.5)
 	if width != state.preferences.SidebarWidth {

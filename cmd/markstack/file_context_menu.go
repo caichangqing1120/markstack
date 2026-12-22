@@ -12,6 +12,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/workspace"
 )
@@ -385,7 +386,7 @@ func paintFileContextMenu(state *model, canvas *gfx.Canvas, theme ui.Theme, view
 		return
 	}
 	_, palette := state.look()
-	theme.Metrics.FontSizeM = state.uiSize(13)
+	theme.Metrics.FontSizeM = state.preferences.UISize(13)
 	availH := max(100, viewport.Height-12)
 	width, height, rowH := measureFileMenuWithExtra(canvas, theme, entries, palette, 188, max(188, min(280, viewport.Width-8)), 26, 22, availH, 4, true)
 	x := max(4, min(state.tree.itemMenu.x, viewport.Width-width-4))
@@ -472,7 +473,7 @@ func paintTabRenameModal(state *model, canvas *gfx.Canvas, theme ui.Theme, palet
 	if state.session.Tabs[modal.tabIndex].Path == "" {
 		title = local("编辑文档名称", "Rename Untitled Document")
 	}
-	canvas.Label(title, ui.Rect{X: box.X + 22, Y: box.Y + 18, Width: width - 44, Height: 24}, gfx.TextStyle{Size: state.uiSize(15), Weight: gfx.WeightSemibold, Color: palette.ink})
+	canvas.Label(title, ui.Rect{X: box.X + 22, Y: box.Y + 18, Width: width - 44, Height: 24}, gfx.TextStyle{Size: state.preferences.UISize(15), Weight: gfx.WeightSemibold, Color: palette.ink})
 	inputRect := ui.Rect{X: box.X + 22, Y: box.Y + 54, Width: width - 44, Height: 34}
 	inputTheme := theme
 	inputTheme.Metrics.FontSizeM = palette.textSize(13)
@@ -489,7 +490,7 @@ func paintTabRenameModal(state *model, canvas *gfx.Canvas, theme ui.Theme, palet
 	})
 	btnY := box.Y + 104
 	if modal.errMsg != "" {
-		canvas.Label(ellipsize(canvas, modal.errMsg, width-44, state.uiSize(11.5)), ui.Rect{X: box.X + 22, Y: box.Y + 92, Width: width - 44, Height: 18}, gfx.TextStyle{Size: state.uiSize(11.5), Color: palette.danger})
+		canvas.Label(ellipsize(canvas, modal.errMsg, width-44, state.preferences.UISize(11.5)), ui.Rect{X: box.X + 22, Y: box.Y + 92, Width: width - 44, Height: 18}, gfx.TextStyle{Size: state.preferences.UISize(11.5), Color: palette.danger})
 		btnY = box.Y + 122
 	}
 	paintStyledButton(canvas, fileRenameCancelID, local("取消", "Cancel"), local("取消重命名", "Cancel rename"), gfx.Icon{}, ui.Rect{X: box.X + width - 196, Y: btnY, Width: 82, Height: 30}, btnSecondary, false, false, palette, func() {

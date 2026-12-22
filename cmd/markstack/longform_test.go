@@ -10,6 +10,7 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+
 	"markstack/internal/editorcore"
 	"markstack/internal/publication"
 	"markstack/internal/session"
@@ -147,7 +148,7 @@ func TestExperienceOutlineFoldSelectionAndSearch(t *testing.T) {
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
-	s.find.editor = text.NewEditor("隐字")
+	s.find.input.Editor = text.NewEditor("隐字")
 	openDocumentFind(s)
 	syncDocumentFind(s)
 	if len(syncLongDocument(s).position.Folded) != 0 || d.Editor.ByteOffset(d.Editor.Selection().Start) != at {

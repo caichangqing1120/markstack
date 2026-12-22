@@ -9,6 +9,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
@@ -96,7 +97,7 @@ func (state *model) paintTabs(canvas *gfx.Canvas, palette colors, main ui.Rect) 
 	if state.mode == renderedMode || state.mode == readMode {
 		activeBg = state.markdownAppearance(palette).palette.background
 	}
-	displayLabels := tabDisplayLabels(state.session.Tabs, state.local)
+	displayLabels := session.TabDisplayLabels(state.session.Tabs, state.local)
 	for index := state.tabStart; index < visibleEnd && index < len(state.session.Tabs); index++ {
 		document := state.session.Tabs[index]
 		x := bar.X + 8 + float32(index-state.tabStart)*width
@@ -114,11 +115,11 @@ func (state *model) paintTabs(canvas *gfx.Canvas, palette colors, main ui.Rect) 
 				canvas.Fill(ui.Rect{X: tab.X + tab.Width + 1, Y: bar.Y + 9, Width: 1, Height: 14}, palette.border)
 			}
 		}
-		caption := state.navigationDocumentTitle(displayLabels[index])
+		caption := state.preferences.NavigationDocumentTitle(displayLabels[index])
 		if state.preferences.ShowTabNumbers && index < 9 {
 			caption = strconv.Itoa(index+1) + ". " + caption
 		}
-		textSize := state.uiSize(12)
+		textSize := state.preferences.UISize(12)
 		textColor, textWeight := palette.inkSecondary, float32(gfx.WeightRegular)
 		if isActive {
 			textColor, textWeight = palette.ink, gfx.WeightMedium
@@ -135,7 +136,7 @@ func (state *model) paintTabs(canvas *gfx.Canvas, palette colors, main ui.Rect) 
 		canvas.HitWithOptions(tabRows.At(index), ui.Rect{X: tab.X, Y: tab.Y, Width: rowHitW, Height: tab.Height}, caption, gfx.HitOptions{
 			Role:     gfx.RoleTab,
 			Selected: isActive,
-			Hint:     tabTooltipHint(document, state.local),
+			Hint:     session.TabTooltipHint(document, state.local),
 		})
 		if canvas.Clicked(tabRows.At(index)) {
 			changeDocument(func() { state.session.Active = index })
@@ -164,7 +165,7 @@ func (state *model) paintTabs(canvas *gfx.Canvas, palette colors, main ui.Rect) 
 		}
 	}
 	newTab := ui.Rect{X: bar.X + 10 + float32(visibleEnd-state.tabStart)*width, Y: bar.Y + (bar.Height-25)/2, Width: 25, Height: 25}
-	iconButton(canvas, newFileID, icons.Plus, "", state.keybindingHint(state.local("新建文档", "New document"), keybindings.FileNew), newTab, false, false, palette, state.newDocumentFromControl)
+	iconButton(canvas, newFileID, icons.Plus, "", state.preferences.Shortcuts.Hint(state.local("新建文档", "New document"), keybindings.FileNew), newTab, false, false, palette, state.newDocumentFromControl)
 	canvas.Unclip()
 }
 
@@ -364,7 +365,7 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 	if current == nil {
 		return
 	}
-	fontSize := state.uiSize(11)
+	fontSize := state.preferences.UISize(11)
 	style := gfx.TextStyle{Size: fontSize, Color: palette.muted}
 	local := state.local
 	left, right := float32(12), size.Width-12
@@ -598,7 +599,7 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 		})
 		canvas.HitWithOptions(statusSaveID, rect, local("保存当前文档", "Save document"), gfx.HitOptions{
 			Role: gfx.RoleButton,
-			Hint: state.keybindingHint(local("立即保存", "Save now"), keybindings.FileSave),
+			Hint: state.preferences.Shortcuts.Hint(local("立即保存", "Save now"), keybindings.FileSave),
 		})
 		if canvas.Clicked(statusSaveID) {
 			state.saveFromFileMenu(false)
@@ -644,61 +645,4 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 			})
 		}
 	}
-}
-
-func (state *model) paintConfirmation(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
-	confirmation := state.session.Pending()
-	if _, clickPass := canvas.ClickTarget(); !clickPass {
-		state.chrome.confirmationShown = confirmation
-	}
-	if confirmation == nil {
-		return
-	}
-	compositionFocus := state.confirmationCompositionFocus()
-	canvas.PushLayer(layerConfirmModal)
-	canvas.PushFocusScope(confirmScope)
-	backdropID := gfx.ID{}
-	if compositionFocus != (gfx.ID{}) {
-		backdropID = confirmBackdropID
-	}
-	width := min(float32(440), viewport.Width-40)
-	box, _ := paintModalSurface(canvas, palette, viewport, backdropID, state.local("退出确认背景", "Save dialog backdrop"), false, width, 174, palette.elevated)
-	title := state.local("保存对文档的更改？", "Save changes to this document?")
-	if state.updates.autoInstall && state.updates.quitPending {
-		title = state.local("安装更新前请保存文档", "Save this document before updating")
-	}
-	canvas.Label(title, ui.Rect{X: box.X + 24, Y: box.Y + 20, Width: width - 48, Height: 28}, gfx.TextStyle{Size: state.uiSize(16), Weight: gfx.WeightSemibold, Color: palette.ink})
-	canvas.Label(ellipsizeWeight(canvas, confirmation.Document.Title, width-48, state.uiSize(13), gfx.WeightMedium), ui.Rect{X: box.X + 24, Y: box.Y + 52, Width: width - 48, Height: 22}, gfx.TextStyle{Size: state.uiSize(13), Weight: gfx.WeightMedium, Color: palette.inkSecondary})
-	subtitle := confirmation.Document.Path
-	if subtitle == "" {
-		subtitle = state.local("未保存到磁盘的草稿", "Unsaved draft (not yet on disk)")
-	}
-	canvas.Label(ellipsize(canvas, subtitle, width-48, state.uiSize(11.5)), ui.Rect{X: box.X + 24, Y: box.Y + 75, Width: width - 48, Height: 18}, gfx.TextStyle{Size: state.uiSize(11.5), Color: palette.muted})
-	resolve := func(id gfx.ID, decision session.Decision) func() {
-		return func() {
-			press := state.chrome.confirmationPress
-			state.chrome.confirmationPress = nil
-			byKey := canvas.ClickedByKey(id)
-			if byKey {
-				press = state.chrome.confirmationShown
-			}
-			if press != nil && *press == *confirmation && (byKey || state.chrome.confirmationButton == id) {
-				state.resolve(decision)
-			}
-		}
-	}
-	paintStyledButton(canvas, cancelConfirmID, state.local("取消", "Cancel"), "", gfx.Icon{}, ui.Rect{X: box.X + width - 274, Y: box.Y + 118, Width: 74, Height: 32}, btnSecondary, false, false, palette, resolve(cancelConfirmID, session.Cancel))
-	if !state.updates.autoInstall {
-		paintStyledButton(canvas, discardConfirmID, state.local("不保存", "Discard"), "", gfx.Icon{}, ui.Rect{X: box.X + width - 192, Y: box.Y + 118, Width: 78, Height: 32}, btnDangerSubtle, false, false, palette, resolve(discardConfirmID, session.Discard))
-	}
-	paintStyledButton(canvas, saveConfirmID, state.local("保存", "Save"), "", gfx.Icon{}, ui.Rect{X: box.X + width - 106, Y: box.Y + 118, Width: 82, Height: 32}, btnPrimary, false, false, palette, resolve(saveConfirmID, session.Save))
-	if compositionFocus == (gfx.ID{}) {
-		canvas.SetInitialFocus(cancelConfirmID)
-		canvas.SetEscapeTarget(cancelConfirmID)
-	} else {
-		canvas.RequestFocus(compositionFocus)
-	}
-	canvas.TrapFocus(confirmScope)
-	canvas.PopFocusScope()
-	canvas.PopLayer()
 }

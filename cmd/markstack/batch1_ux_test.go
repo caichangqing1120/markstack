@@ -123,7 +123,7 @@ func TestH19OrdinarySourceDrawerDraftProtectionAll8Entries(t *testing.T) {
 
 		// Entry 6: In-document Find update & jump preserves draft.
 		state.find.open = true
-		state.find.editor = text.NewEditor("Alpha")
+		state.find.input.Editor = text.NewEditor("Alpha")
 		syncDocumentFind(state)
 		if state.sourceLocation == nil || state.sourceLocation.editor.CommittedString() != draftText {
 			t.Fatal("syncDocumentFind wiped ordinary source drawer draft")
@@ -749,10 +749,10 @@ func TestH24KeybindingThreePresetsAndLegacyPreferencesRoundTrip(t *testing.T) {
 	state := newModel()
 	t.Cleanup(state.shutdownBackground)
 	state.preferences = loaded
-	if got := state.keybindingLabel(keybindings.FormatBold); got == "" {
+	if got := state.preferences.Shortcuts.Label(keybindings.FormatBold); got == "" {
 		t.Fatal("menu shortcut label empty for custom FormatBold binding")
 	}
-	if got := state.keybindingLabel(keybindings.FormatItalic); got != "" {
+	if got := state.preferences.Shortcuts.Label(keybindings.FormatItalic); got != "" {
 		t.Fatalf("disabled FormatItalic still showed menu shortcut label: %q", got)
 	}
 }

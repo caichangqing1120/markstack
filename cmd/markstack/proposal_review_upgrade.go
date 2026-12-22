@@ -12,6 +12,7 @@ import (
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/aiclient"
 	"markstack/internal/editproposal"
 	"markstack/internal/session"
@@ -30,8 +31,8 @@ type proposalMarkdownPreview struct {
 func (ctrl aiController) paintProposalPreview(canvas *gfx.Canvas, palette colors, bounds ui.Rect, review *proposalReview, proposal editproposal.Proposal) {
 	preview := &review.preview
 	fonts := ctrl.state.fontLayoutIdentity(canvas)
-	size := ctrl.state.readingSize()
-	lineHeight := ctrl.state.markdownBodyLineHeight(size)
+	size := float32(ctrl.state.preferences.ReadingSize)
+	lineHeight := ctrl.state.preferences.BodyLineHeight(size)
 	if preview.source != proposal.ProposedText || preview.width != bounds.Width || preview.fonts != fonts || preview.size != size || preview.lineHeight != lineHeight {
 		preview.source, preview.width, preview.fonts = proposal.ProposedText, bounds.Width, fonts
 		preview.size, preview.lineHeight = size, lineHeight

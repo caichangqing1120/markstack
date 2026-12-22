@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/text"
+
 	"markstack/internal/markdownedit"
 )
 
@@ -72,7 +73,7 @@ func TestRenderedContextLinkReportsStaleSource(t *testing.T) {
 	if !state.chrome.linkOpen {
 		t.Fatal("link editor did not open")
 	}
-	state.chrome.linkEditor = text.NewEditor("https://example.com")
+	state.chrome.linkInput.Editor = text.NewEditor("https://example.com")
 	state.session.Current().Replace(source + "Tail\n")
 	state.applyLinkBlock()
 	if state.chrome.linkOpen || state.mode != renderedMode || state.session.Current().Text() != source+"Tail\n" || !strings.Contains(state.message, state.local("变化", "changed")) {

@@ -149,7 +149,7 @@ func TestRenderedFindManyUnmappableBlocks(test *testing.T) {
 			state := newModel()
 			state.session.Current().Replace(source)
 			state.mode, state.find.open = renderedMode, true
-			state.find.editor.Insert(scenario.query)
+			state.find.input.Editor.Insert(scenario.query)
 			syncDocumentFind(state)
 			if state.mode != scenario.mode || state.find.mode != scenario.mode || len(state.find.matches) != scenario.matches {
 				context.Fatalf("large-document find: mode=%v find-mode=%v matches=%d", state.mode, state.find.mode, len(state.find.matches))

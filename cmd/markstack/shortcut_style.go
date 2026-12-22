@@ -119,7 +119,7 @@ func (c shortcutController) write(update func(*session.Preferences) error) error
 		err = state.settingsStore.Save(next)
 	}
 	if err != nil {
-		state.settingsError = state.settingsErrorText(err)
+		state.settingsError = session.PreferencesErrorText(state.effectiveLocale(), err)
 		state.message = state.settingsError
 		return errShortcutWrite
 	}

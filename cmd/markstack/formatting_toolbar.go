@@ -7,6 +7,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/icons"
@@ -451,9 +452,9 @@ func (state *model) paintFormattingToolbar(canvas *gfx.Canvas, palette colors, b
 func (state *model) paintFormatTool(canvas *gfx.Canvas, palette colors, tool formatTool, bounds ui.Rect, active bool) {
 	label := state.local(tool.zh, tool.en)
 	if tool.id == formatAIID {
-		label = state.keybindingHint(label, keybindings.AIQuickPrompt)
+		label = state.preferences.Shortcuts.Hint(label, keybindings.AIQuickPrompt)
 	} else if action := formatCommandAction(tool.command); action != 0 && tool.command != cmdParagraph {
-		label = state.keybindingHint(label, action)
+		label = state.preferences.Shortcuts.Hint(label, action)
 	} else if tool.key != "" {
 		label += " · " + shortcutLabel(tool.key)
 	}

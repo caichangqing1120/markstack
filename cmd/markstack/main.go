@@ -15,6 +15,7 @@ import (
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/assets"
 	"markstack/cmd/markstack/editoradapter"
 	"markstack/cmd/markstack/vivaapp"
@@ -70,7 +71,6 @@ type model struct {
 	sidebar              bool
 	outline              bool
 	tree                 fileTreeController
-	search               *text.Editor
 	searchInput          vivaapp.TextInput
 	find                 findController
 	chrome               chromePopoverState
@@ -150,21 +150,21 @@ func newModel() *model {
 		persistence: persistenceState{
 			snapshots: session.SnapshotStore{Dir: session.DefaultSnapshotDir()},
 		},
-		ai:     aiWorkspaceState{config: aiclient.DefaultConfig()},
-		aiChat: aiChatPanel{includeDoc: true, autoFollow: true, editor: text.NewEditor("")},
-		search: text.NewEditor(""),
-		mode:   editMode,
+		ai:          aiWorkspaceState{config: aiclient.DefaultConfig()},
+		aiChat:      aiChatPanel{includeDoc: true, autoFollow: true, editor: text.NewEditor("")},
+		searchInput: vivaapp.TextInput{Editor: text.NewEditor("")},
+		mode:        editMode,
 		find: findController{
-			editor:        text.NewEditor(""),
-			replaceEditor: text.NewEditor(""),
+			input:         vivaapp.TextInput{Editor: text.NewEditor("")},
+			replaceInput:  vivaapp.TextInput{Editor: text.NewEditor("")},
 			caseSensitive: true,
 		},
 		chrome: chromePopoverState{
-			linkEditor: text.NewEditor(""),
+			linkInput: vivaapp.TextInput{Editor: text.NewEditor("")},
 		},
 		tree: fileTreeController{
 			collapsed: make(map[string]bool),
-			name:      text.NewEditor(""),
+			nameInput: vivaapp.TextInput{Editor: text.NewEditor("")},
 		},
 		focusRequest:    sourceID,
 		workspaceSearch: workspaceSearchState{queryEditor: text.NewEditor("")},
@@ -248,7 +248,7 @@ func newConfig(state *model) vivaapp.Config {
 		switch context.ID {
 		case recentSearchID:
 			if state.persistence.recentOpen {
-				state.persistence.recentFilterInput.Editor = state.ensureRecentFilter()
+				state.persistence.ensureRecentFilter()
 				return &state.persistence.recentFilterInput
 			}
 		case aiChatInputID:
@@ -292,7 +292,6 @@ func newConfig(state *model) vivaapp.Config {
 		case renderedSelectionID:
 			return tableSelectionTextInput(state)
 		case searchID:
-			state.searchInput.Editor = state.search
 			return &state.searchInput
 		case outlineFilterID:
 			if state.outline && state.outlinePanel.filterRect.Width > 0 {
@@ -321,7 +320,6 @@ func newConfig(state *model) vivaapp.Config {
 			}
 		case treeNameID:
 			if state.tree.fileAction == fileActionCreateFile || state.tree.fileAction == fileActionCreateFolder || state.tree.fileAction == fileActionRename {
-				state.tree.nameInput.Editor = state.tree.name
 				return &state.tree.nameInput
 			}
 		case fileRenameInputID:
@@ -331,12 +329,10 @@ func newConfig(state *model) vivaapp.Config {
 			}
 		case findInputID:
 			if state.find.open {
-				state.find.input.Editor = state.find.editor
 				return &state.find.input
 			}
 		case replaceInputID:
 			if state.find.open && documentReplaceAvailable(state.mode, state.session.Current()) {
-				state.find.replaceInput.Editor = state.find.replaceEditor
 				return &state.find.replaceInput
 			}
 		case blockDrawerInputID:
@@ -359,7 +355,6 @@ func newConfig(state *model) vivaapp.Config {
 			}
 		case linkInputID:
 			if state.chrome.linkOpen {
-				state.chrome.linkInput.Editor = state.chrome.linkEditor
 				return &state.chrome.linkInput
 			}
 		case selectionColorInputID:
@@ -590,7 +585,7 @@ func runMain() error {
 				}
 			}
 			if err := state.enablePreferences(store); err != nil {
-				state.message = state.settingsErrorText(err)
+				state.message = session.PreferencesErrorText(state.effectiveLocale(), err)
 				log.Print(state.message)
 			} else if firstRun && os.Getenv("VIVA_HEADLESS") != "1" {
 				next := state.preferences
@@ -606,7 +601,7 @@ func runMain() error {
 		state.sync.loadSyncBackup()
 		state.mcpCoord().loadAIConfig()
 	}
-	configureUpdatePanel(&state.updates, state.settingsStore, &state.preferences, !state.chineseUI())
+	configureUpdatePanel(&state.updates, state.settingsStore, &state.preferences, !state.effectiveLocale().Chinese())
 	if recoveryEnabled() {
 		store, err := defaultRecoveryStore()
 		if err == nil {

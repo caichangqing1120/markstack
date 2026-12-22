@@ -68,13 +68,14 @@ func applicationMessages(t *testing.T) ([]sourceMessage, []string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Shortcut settings and conflict notices consume Action.Labels from this
-	// existing bilingual metadata provider outside the application package.
-	provider, err := filepath.Glob(filepath.Join("..", "keybindings", "*.go"))
-	if err != nil {
-		t.Fatal(err)
+	// Domain-owned settings, findings and errors share the window catalog.
+	for _, domain := range []string{"keybindings", "publication", "session", "markdownedit/command", "editproposal", "markdownmedia", "aiclient", "themepack", "workspace"} {
+		provider, err := filepath.Glob(filepath.Join("..", domain, "*.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files = append(files, provider...)
 	}
-	files = append(files, provider...)
 	return messagesInFiles(t, files)
 }
 
@@ -173,7 +174,9 @@ func messagesInFiles(t *testing.T, files []string) ([]sourceMessage, []string) {
 				case *ast.SelectorExpr:
 					name = function.Sel.Name
 				}
-				if name == "local" && len(value.Args) == 2 {
+				if name == "Legacy" && len(value.Args) == 3 {
+					addPair(value.Args[1], value.Args[2], true)
+				} else if name == "local" && len(value.Args) == 2 {
 					addPair(value.Args[0], value.Args[1], true)
 					for _, argument := range value.Args {
 						if _, ok := sourceLiteral(argument); !ok && buildsSentence(argument) {

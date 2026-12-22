@@ -10,6 +10,7 @@ import (
 
 	"github.com/vivaui/viva/ui"
 	"github.com/vivaui/viva/update"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/buildinfo"
 	"markstack/internal/i18n"
@@ -359,7 +360,7 @@ func (state *model) updateStatusText() string {
 		return local("已是最新版本", "You're up to date")
 	case updateAvailable:
 		verTag := "v" + strings.TrimPrefix(panel.offer.Version, "v")
-		_, shortSrc := updatecoord.UpdateSourceLabels(updatecoord.EffectiveUpdateSource(state.preferences.UpdateSource, !state.chineseUI()), local)
+		_, shortSrc := updatecoord.UpdateSourceLabels(updatecoord.EffectiveUpdateSource(state.preferences.UpdateSource, !state.effectiveLocale().Chinese()), local)
 		return local("发现新版本 ", "Update available: ") + verTag + " · " + shortSrc
 	case updateDownloading:
 		if panel.progress.Applying {
@@ -371,7 +372,7 @@ func (state *model) updateStatusText() string {
 		}
 		activeSrc := panel.progress.Source
 		if activeSrc == "" {
-			activeSrc = updatecoord.EffectiveUpdateSource(state.preferences.UpdateSource, !state.chineseUI())
+			activeSrc = updatecoord.EffectiveUpdateSource(state.preferences.UpdateSource, !state.effectiveLocale().Chinese())
 		}
 		fullSrc, _ := updatecoord.UpdateSourceLabels(activeSrc, local)
 		if panel.progress.Fallback {
@@ -461,7 +462,7 @@ func (state *model) copyDiagnostics() {
 	value := updatecoord.FormatDiagnostics(updatecoord.Diagnostics{
 		Version: buildinfo.Version, Channel: buildinfo.Channel, Commit: buildinfo.Commit,
 		UpdateChannel: state.preferences.UpdateChannel, UpdateSource: state.preferences.UpdateSource,
-		EnglishUI: !state.chineseUI(), Platform: runtime.GOOS + "/" + runtime.GOARCH,
+		EnglishUI: !state.effectiveLocale().Chinese(), Platform: runtime.GOOS + "/" + runtime.GOARCH,
 		GoVersion: runtime.Version(), VivaVersion: buildinfo.VivaVersion(), InstalledChannel: buildinfo.Channel,
 	})
 	if err := vivaapp.SetClipboardText(value); err != nil {

@@ -8,10 +8,11 @@ import (
 	"slices"
 	"strings"
 
-	"markstack/assets"
-
 	"github.com/vivaui/viva/gfx"
+
+	"markstack/assets"
 	"markstack/cmd/markstack/vivaapp"
+	"markstack/internal/session"
 )
 
 func platformCodeFace(base string) gfx.MonoFace {
@@ -28,13 +29,13 @@ func registerBundledFonts() func() {
 		runtime.LockOSThread()
 	}
 	previous := markdownCodeFace
-	releases := registerFontFamily(bundledCodeFamily, assets.BundledCodeFonts())
+	releases := registerFontFamily(session.BundledCodeFamily, assets.BundledCodeFonts())
 	if len(releases) > 0 {
-		markdownCodeFace = platformCodeFace(bundledCodeFamily)
+		markdownCodeFace = platformCodeFace(session.BundledCodeFamily)
 	} else if family := firstInstalledFamily(vivaapp.FontFamilies(), installedCodeFamilies...); family != "" {
 		markdownCodeFace = platformCodeFace(family)
 	}
-	releases = append(releases, registerFontFamily(openSansFamily, assets.BundledOpenSansFonts())...)
+	releases = append(releases, registerFontFamily(session.OpenSansFamily, assets.BundledOpenSansFonts())...)
 	return func() {
 		markdownCodeFace = previous
 		for _, release := range slices.Backward(releases) {

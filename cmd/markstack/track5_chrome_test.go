@@ -66,7 +66,7 @@ func TestTabDisplayLabelsDisambiguationAndTooltips(t *testing.T) {
 	if !state.openFile(diskUntitled) || !state.openFile(pathA) || !state.openFile(pathB) {
 		t.Fatalf("failed to open fixture docs: %s", state.message)
 	}
-	labels := tabDisplayLabels(state.session.Tabs, state.local)
+	labels := session.TabDisplayLabels(state.session.Tabs, state.local)
 	if labels[0] != "未命名-1.md (未保存)" {
 		t.Fatalf("untitled collision label = %q, want %q", labels[0], "未命名-1.md (未保存)")
 	}
@@ -143,8 +143,8 @@ func TestSidebarFilterTooltipSideClearButtonEscapeAndShortcut(t *testing.T) {
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil {
 		t.Fatal(err)
 	}
-	if state.search.String() != "" {
-		t.Fatalf("Escape did not clear searchID: %q", state.search.String())
+	if state.searchInput.Editor.String() != "" {
+		t.Fatalf("Escape did not clear searchID: %q", state.searchInput.Editor.String())
 	}
 
 	// Clicking clearSearchID also clears query.
@@ -152,8 +152,8 @@ func TestSidebarFilterTooltipSideClearButtonEscapeAndShortcut(t *testing.T) {
 		t.Fatal(err)
 	}
 	clickID(t, driver, clearSearchID)
-	if state.search.String() != "" {
-		t.Fatalf("clearSearchID did not clear searchID: %q", state.search.String())
+	if state.searchInput.Editor.String() != "" {
+		t.Fatalf("clearSearchID did not clear searchID: %q", state.searchInput.Editor.String())
 	}
 }
 
@@ -258,16 +258,16 @@ func TestContextMenuGhostFixDeadZonesEmptyTreeF2AndInlineError(t *testing.T) {
 	if !f2Res.Handled || state.tree.fileAction != fileActionRename {
 		t.Fatalf("F2 did not start inline rename: res=%+v action=%v", f2Res, state.tree.fileAction)
 	}
-	if sel := state.tree.name.Selection(); sel.Start != 0 || sel.End != 5 {
+	if sel := state.tree.nameInput.Editor.Selection(); sel.Start != 0 || sel.End != 5 {
 		t.Fatalf("inline rename stem selection = %+v, want {0 5} for hello.md", sel)
 	}
 	// Inline rename Enter is ignored during IME composition.
-	(app.TextEvent{Kind: app.TextSetMarked, Text: "pin", MarkedSelection: app.TextRange{Start: 0, End: 3}}).Apply(state.tree.name)
+	(app.TextEvent{Kind: app.TextSetMarked, Text: "pin", MarkedSelection: app.TextRange{Start: 0, End: 3}}).Apply(state.tree.nameInput.Editor)
 	state.applyFileAction()
 	if state.tree.fileAction != fileActionRename {
 		t.Fatal("applyFileAction committed while tree name editor was composing")
 	}
-	state.tree.name.CancelComposition()
+	state.tree.nameInput.Editor.CancelComposition()
 	state.cancelFileAction()
 
 	// Tab rename modal renders inline conflict error and Invalid input state.
@@ -593,11 +593,11 @@ func TestCrossOSHelpersPortablePathPrefixAndBlockingOverlay(t *testing.T) {
 	sep := string(filepath.Separator)
 	rootPrefix := sep
 	childPath := sep + "notes" + sep + "a.md"
-	if !hasPathPrefix(childPath, rootPrefix) {
-		t.Fatalf("hasPathPrefix(%q, %q) = false, want true", childPath, rootPrefix)
+	if !workspace.HasPathPrefix(childPath, rootPrefix) {
+		t.Fatalf("workspace.HasPathPrefix(%q, %q) = false, want true", childPath, rootPrefix)
 	}
-	if rebased := rebasePrefixedPath(childPath, rootPrefix, sep+"vault"); rebased != sep+"vault"+sep+"notes"+sep+"a.md" {
-		t.Fatalf("rebasePrefixedPath = %q", rebased)
+	if rebased := workspace.RebasePath(childPath, rootPrefix, sep+"vault"); rebased != sep+"vault"+sep+"notes"+sep+"a.md" {
+		t.Fatalf("workspace.RebasePath = %q", rebased)
 	}
 
 	state := newModel()

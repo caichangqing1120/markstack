@@ -5,10 +5,11 @@ import (
 	"runtime"
 
 	"github.com/vivaui/viva/keymap"
-	"markstack/cmd/markstack/vivaapp"
 
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/keybindings"
 	"markstack/internal/session"
+	"markstack/internal/themepack"
 )
 
 type nativeMenuKey struct {
@@ -76,7 +77,7 @@ func (m menuBarController) currentNativeMenuKey() nativeMenuKey {
 		lang:           string(state.effectiveLocale()),
 		dark:           effectiveDarkMode(state),
 		appearanceMode: state.preferences.AppearanceMode,
-		readingTheme:   canonicalThemeKey(state.preferences.ReadingTheme),
+		readingTheme:   themepack.CanonicalKey(state.preferences.ReadingTheme),
 		richCopyTheme:  state.preferences.RichCopyTheme,
 		mode:           state.mode,
 		sidebar:        state.sidebar,

@@ -5,6 +5,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/text"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
@@ -165,7 +166,7 @@ func (state *model) refuseRenderedInput(previous, replacement string) {
 				applyMarkdownCommandWithSelection(state, sel, r, false)
 				return
 			}
-			state.message = state.commandErrorText(r.Err)
+			state.message = command.ErrorText(state.effectiveLocale(), r.Err)
 		}
 	}
 	state.focusRequest = richInputID

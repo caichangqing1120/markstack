@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/text"
+
 	"markstack/cmd/markstack/editoradapter"
 	"markstack/internal/markdownedit/command"
 	"markstack/internal/session"
@@ -261,13 +262,13 @@ func (h *navHistoryState) collectClosed(s *model) {
 
 func (h *navHistoryState) rename(oldPath, newPath string) {
 	for i := range h.entries {
-		if hasPathPrefix(h.entries[i].path, oldPath) {
-			h.entries[i].path = rebasePrefixedPath(h.entries[i].path, oldPath, newPath)
+		if workspace.HasPathPrefix(h.entries[i].path, oldPath) {
+			h.entries[i].path = workspace.RebasePath(h.entries[i].path, oldPath, newPath)
 		}
 	}
 	for i := range h.closed {
-		if hasPathPrefix(h.closed[i].Path, oldPath) {
-			h.closed[i].Path = rebasePrefixedPath(h.closed[i].Path, oldPath, newPath)
+		if workspace.HasPathPrefix(h.closed[i].Path, oldPath) {
+			h.closed[i].Path = workspace.RebasePath(h.closed[i].Path, oldPath, newPath)
 		}
 	}
 }

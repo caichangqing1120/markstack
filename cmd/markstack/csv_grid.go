@@ -10,6 +10,7 @@ import (
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/markdownedit"
@@ -270,8 +271,8 @@ func applyCSVAction(state *model, doc *session.Document, grid *csvGrid, action m
 // Literal cell lines bypass Markdown interpretation for punctuation and whitespace.
 func paintCSVGrid(state *model, canvas *gfx.Canvas, theme ui.Theme, palette colors, bounds ui.Rect, grid *csvGrid) {
 	state.previewRect = bounds
-	size := state.readingSize()
-	lineHeight := state.markdownBodyLineHeight(size)
+	size := float32(state.preferences.ReadingSize)
+	lineHeight := state.preferences.BodyLineHeight(size)
 	x, width := state.markdownColumn(bounds)
 	key := previewLayoutKey{source: grid.source, width: width, size: size, lineSpacing: state.preferences.LineSpacing}
 	if state.preview.layoutKey != key || len(state.preview.blocks) != 1 {

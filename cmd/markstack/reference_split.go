@@ -194,8 +194,8 @@ func (state *model) paintReferencePane(canvas *gfx.Canvas, theme ui.Theme, palet
 
 	padX := float32(24)
 	colW := max(80, body.Width-2*padX)
-	readSize := state.readingSize()
-	lineH := state.markdownBodyLineHeight(readSize)
+	readSize := float32(state.preferences.ReadingSize)
+	lineH := state.preferences.BodyLineHeight(readSize)
 	expandedSrc := state.expandPathTransclusions(rp.path, rp.source)
 	fonts := state.fontLayoutIdentity(canvas)
 	if rp.layoutHash != expandedSrc || rp.layoutW != colW || rp.layoutSize != readSize || rp.layoutDark != state.dark || rp.layoutFont != state.preferences.BodyFont || rp.layoutThm != state.preferences.ReadingTheme || rp.layoutFonts != fonts || rp.preview.hooks.locale != string(state.effectiveLocale()) {

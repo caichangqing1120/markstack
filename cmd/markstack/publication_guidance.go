@@ -5,6 +5,7 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/publication"
 )
 
@@ -38,34 +39,6 @@ func (p *publicationPanel) paintCodepointPreview(s *model, c *gfx.Canvas, pal co
 	})
 }
 
-func manualAdvice(s *model, issue publication.Issue) string {
-	local := s.local
-	switch issue.Kind {
-	case "diagram-text":
-		return local("请将图表按阶段拆分，或改用更大的纸张。缩小页边距也能给图表留出更多空间。", "Split the diagram into stages, choose larger paper or reduce margins.")
-	case "wide-table":
-		return local("缩短列名，或将表格拆成共享首列的几张表。", "Shorten column names or divide the table into smaller tables with a shared first column.")
-	case "missing", "image":
-		return local("打开文内图片，核对文件路径和授权目录。可自动查找同名图片或手动重连。", "Open Article images to check folders and paths. Find matching files automatically or reconnect manually.")
-	case "remote", "pending":
-		return local("检查图片地址和访问权限，确认发布渠道能加载图片。", "Check the image URL and permissions. Verify that the destination can load it.")
-	case "task", "placeholder":
-		return local("请核对待办或占位文字，确认哪些内容可以发布。", "Review open tasks and placeholders to decide what is ready for publication.")
-	case "link", "footnote":
-		return local("请核对目标地址、标题锚点或脚注定义。", "Check the destination, heading anchor or footnote definition.")
-	case "diagram", "math", "fence":
-		return local("请核对原文语法和结束标记，修正后重新检查。", "Check the syntax and closing markers in the source, then run preflight again.")
-	case "glyph":
-		return local("请换用包含该字符的导出字体，或在原文中改用文字说明。", "Choose an export font containing this character or spell it out in the source.")
-	case "orphan-heading", "orphan-line":
-		return local("请调整正文大小、段落长度或页边距，再检查分页。", "Adjust the body size, paragraph length or margins and check page breaks again.")
-	case "punctuation":
-		return local("打开完整文档并切换到可编辑模式，核对标点后再修改。", "Open the full document in edit mode and check the punctuation before changing it.")
-	default:
-		return local("请定位到原文检查这一项，修改后重新打开预览。", "Review this item in the source, then reopen the preview after editing.")
-	}
-}
-
 // Guidance is entirely local. These items have no safe layout action for
 // either a model or the local planner, so never start a provider request.
 func (review *publicationRepair) paintGuidance(s *model, p *publicationPanel, c *gfx.Canvas, pal colors, header, body, side ui.Rect) {
@@ -91,10 +64,10 @@ func (review *publicationRepair) paintGuidance(s *model, p *publicationPanel, c 
 			c.Rounded(row, radiusMD, pal.hover)
 		}
 		label := review.changes[i].name(s)
-		where := issueLocation(s, item)
+		where := item.Location(s.effectiveLocale())
 		repairLabel(c, ui.Rect{X: row.X + 9, Y: row.Y + 3, Width: row.Width - 18, Height: 24}, label, pal.textSize(12), pal.ink, gfx.WeightMedium)
 		repairLabel(c, ui.Rect{X: row.X + 9, Y: row.Y + 27, Width: row.Width - 18, Height: 20}, where, pal.textSize(11), pal.muted, gfx.WeightRegular)
-		c.HitWithOptions(id, row, label+" "+where, gfx.HitOptions{Role: gfx.RoleButton, Selected: review.active == i, Hint: manualAdvice(s, item)})
+		c.HitWithOptions(id, row, label+" "+where, gfx.HitOptions{Role: gfx.RoleButton, Selected: review.active == i, Hint: item.Advice(s.effectiveLocale())})
 		if c.Clicked(id) {
 			review.active = i
 			s.invalidator.Invalidate()
@@ -115,7 +88,7 @@ func (review *publicationRepair) paintGuidance(s *model, p *publicationPanel, c 
 		caption += " · " + publication.DiagramPoints(issue.DiagramPt)
 	}
 	repairLabel(c, ui.Rect{X: area.X, Y: area.Y, Width: area.Width, Height: 30}, caption, pal.textSize(16), pal.ink, gfx.WeightSemibold)
-	advice := manualAdvice(s, issue)
+	advice := issue.Advice(s.effectiveLocale())
 	if review.comparison != nil && review.comparison.trial.outsideProof(review.changes[review.active]) ||
 		issue.Kind == "diagram-text" && p.result.proof.Truncated && p.result.diagrams[issue.Block].Pt == 0 {
 		advice = local("超出预览范围，无法确认", "Beyond the preview · Unverified")

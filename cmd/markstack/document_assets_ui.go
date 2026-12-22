@@ -10,7 +10,9 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
+	"markstack/internal/markdownmedia"
 	"markstack/internal/workspace"
 )
 
@@ -20,12 +22,12 @@ func paintDocumentAssets(state *model, canvas *gfx.Canvas, palette colors, box u
 	a := state.media.manager.documentAssets
 	locked := state.mode == readMode || a.document.ReadOnly()
 	label := func(value string, y float32) {
-		canvas.Label(ellipsize(canvas, value, box.Width-48, state.uiSize(13)), ui.Rect{X: box.X + 22, Y: box.Y + y, Width: box.Width - 44, Height: 28}, gfx.TextStyle{Size: state.uiSize(13), Color: palette.ink})
+		canvas.Label(ellipsize(canvas, value, box.Width-48, state.preferences.UISize(13)), ui.Rect{X: box.X + 22, Y: box.Y + y, Width: box.Width - 44, Height: 28}, gfx.TextStyle{Size: state.preferences.UISize(13), Color: palette.ink})
 	}
 	button := func(id int, caption string, x, y, w float32, disabled bool, action func() error) {
 		paintStyledButton(canvas, assetControls.At(id), caption, "", gfx.Icon{}, ui.Rect{X: box.X + x, Y: box.Y + y, Width: w, Height: 30}, btnSecondary, false, disabled, palette, func() {
 			if err := action(); err != nil && !errors.Is(err, vivaapp.ErrCanceled) {
-				a.status = assetErrorText(state, err)
+				a.status = markdownmedia.AssetErrorText(state.effectiveLocale(), err)
 			}
 		})
 	}
@@ -69,7 +71,7 @@ func paintDocumentAssets(state *model, canvas *gfx.Canvas, palette colors, box u
 			} {
 				r := ui.Rect{X: box.X + 180, Y: area.Y + float32(n)*44, Width: box.Width - 202, Height: 34}
 				value := item.label + "   " + item.value
-				size := state.uiSize(13)
+				size := state.preferences.UISize(13)
 				if canvas.TextWidth(value, size) > r.Width {
 					runes := []rune(item.value)
 					cut := max(0, len(runes)-24)
@@ -90,7 +92,7 @@ func paintDocumentAssets(state *model, canvas *gfx.Canvas, palette colors, box u
 			button(5, state.local("取消", "Cancel"), box.Width-270, 300, 84, false, cancel)
 			paintStyledButton(canvas, assetControls.At(4), fmt.Sprintf(state.local("确认修复 · %d", "Repair · %d"), selected), "", gfx.Icon{}, ui.Rect{X: box.Right() - 176, Y: box.Y + 300, Width: 154, Height: 30}, btnPrimary, false, locked || selected == 0, palette, func() {
 				if err := a.apply(state); err != nil {
-					a.status = assetErrorText(state, err)
+					a.status = markdownmedia.AssetErrorText(state.effectiveLocale(), err)
 				}
 			})
 			return
@@ -203,7 +205,7 @@ func paintDocumentAssets(state *model, canvas *gfx.Canvas, palette colors, box u
 		for i := start; i < min(len(a.refs), start+rows); i++ {
 			row := a.refs[i]
 			caption := fmt.Sprintf("%d   %s   %s", i+1, row.Alt, row.Destination)
-			button(20+i-start, ellipsize(canvas, caption, box.Width-74, state.uiSize(12)), 22, 314+float32(i-start)*32, box.Width-44, false, func() error { a.index = i; a.inspect(state); return nil })
+			button(20+i-start, ellipsize(canvas, caption, box.Width-74, state.preferences.UISize(12)), 22, 314+float32(i-start)*32, box.Width-44, false, func() error { a.index = i; a.inspect(state); return nil })
 		}
 	}
 

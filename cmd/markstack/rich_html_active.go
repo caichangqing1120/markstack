@@ -1,12 +1,14 @@
 package main
 
 import (
-	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/ui"
-	"markstack/internal/richedit"
-	htmlcommand "markstack/internal/richedit/command"
 	"sort"
 	"unicode/utf8"
+
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/ui"
+
+	"markstack/internal/richedit"
+	htmlcommand "markstack/internal/richedit/command"
 )
 
 // htmlStyleRun uses block-visible bytes; markup never enters the input editor.
@@ -82,7 +84,7 @@ func (state *model) paintHTMLActiveBlock(canvas *gfx.Canvas, palette colors, blo
 		l := run.leaf
 		style := gfx.TextStyle{Size: size, Color: palette.ink, Italic: l.Italic, Mono: l.Mono, Face: state.bodyFace(), MonoFace: state.codeFace()}
 		if l.Mono && state.preferences.CodeSize != 0 {
-			style.Size = state.codeSize()
+			style.Size = state.preferences.CodeFontSize()
 		}
 		if l.Bold || block.Kind == richedit.Heading {
 			style.Weight = gfx.WeightSemibold

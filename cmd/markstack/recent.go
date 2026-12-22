@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -19,13 +18,6 @@ import (
 
 var recentSearchID = controlTree.ID(page, "recent-search")
 
-func (state *model) ensureRecentFilter() *text.Editor {
-	if state.persistence.recentFilter == nil {
-		state.persistence.recentFilter = text.NewEditor("")
-	}
-	return state.persistence.recentFilter
-}
-
 func (state *model) openRecentPanel() {
 	state.chrome.fileMenuOpen = false
 	state.persistence.stopRecentPreviews()
@@ -37,7 +29,7 @@ func (state *model) openRecentWorkspace(path string) {
 	previousRoot := state.session.Root
 	changed, err := state.session.RequestWorkspace(path)
 	if err != nil {
-		if isMissingRecentError(path, err) {
+		if session.IsMissingRecentError(path, err) {
 			pruneMissingRecentEntry(state, path, false)
 			return
 		}
@@ -58,7 +50,7 @@ func (state *model) openRecentFile(path string) {
 		state.persistence.recentOpen = false
 		return
 	}
-	if err != nil && isMissingRecentError(path, err) {
+	if err != nil && session.IsMissingRecentError(path, err) {
 		pruneMissingRecentEntry(state, path, true)
 	}
 }
@@ -93,7 +85,7 @@ func (state *model) paintRecentPanel(canvas *gfx.Canvas, palette colors, viewpor
 	if dismissed {
 		state.persistence.recentOpen = false
 	}
-	canvas.Label(local("最近打开", "Open Recent"), ui.Rect{X: box.X + 22, Y: box.Y + 14, Width: width - 72, Height: 26}, gfx.TextStyle{Size: state.uiSize(16), Weight: gfx.WeightSemibold, Color: palette.ink})
+	canvas.Label(local("最近打开", "Open Recent"), ui.Rect{X: box.X + 22, Y: box.Y + 14, Width: width - 72, Height: 26}, gfx.TextStyle{Size: state.preferences.UISize(16), Weight: gfx.WeightSemibold, Color: palette.ink})
 	iconButton(canvas, recentCloseID, icons.X, "", local("关闭最近打开", "Close recent"), ui.Rect{X: box.X + width - 44, Y: box.Y + 13, Width: 28, Height: 28}, false, false, palette, func() { state.persistence.recentOpen = false })
 	activeTab := "workspaces"
 	if state.persistence.recentShowFiles {
@@ -106,7 +98,7 @@ func (state *model) paintRecentPanel(canvas *gfx.Canvas, palette colors, viewpor
 		state.persistence.recentShowFiles = value == "files"
 		state.persistence.recentScroll = 0
 	})
-	filter := state.ensureRecentFilter()
+	filter := state.persistence.ensureRecentFilter()
 	query := strings.ToLower(strings.TrimSpace(filter.CommittedString()))
 	if query != state.persistence.recentLastFilter {
 		state.persistence.recentLastFilter = query
@@ -154,9 +146,9 @@ func (state *model) paintRecentPanel(canvas *gfx.Canvas, palette colors, viewpor
 		if isFile {
 			rowIcon = icons.FileText
 		}
-		base := recentPathBase(path)
+		base := session.RecentPathBase(path)
 		if isFile {
-			base = state.navigationDocumentTitle(base)
+			base = state.preferences.NavigationDocumentTitle(base)
 		}
 		textW := max(0, removeRect.X-(row.X+34)-8)
 		canvas.DrawIcon(rowIcon, ui.Rect{X: row.X + 10, Y: row.Y + (row.Height-15)/2, Width: 15, Height: 15}, palette.muted)
@@ -277,55 +269,6 @@ func (state *model) saveRecents() {
 	}
 }
 
-func (state *persistenceState) rebaseRecents(oldPath, newPath string) error {
-	return state.rewriteRecents(oldPath, newPath)
-}
-
-func (state *persistenceState) removeRecentPaths(path string) error {
-	return state.rewriteRecents(path, "")
-}
-
-func (state *persistenceState) rewriteRecents(oldPath, newPath string) error {
-	if state.recentStore == nil {
-		return nil
-	}
-	if location, err := workspace.CanonicalLocation(oldPath); err == nil {
-		oldPath = location
-	}
-	if newPath != "" {
-		if location, err := workspace.CanonicalLocation(newPath); err == nil {
-			newPath = location
-		}
-	}
-	changed := false
-	rebase := func(paths []string) []string {
-		next := make([]string, 0, len(paths))
-		seen := make(map[string]bool, len(paths))
-		for _, path := range paths {
-			if hasPathPrefix(path, oldPath) {
-				changed = true
-				if newPath == "" {
-					continue
-				}
-				path = rebasePrefixedPath(path, oldPath, newPath)
-			}
-			if !seen[path] {
-				seen[path] = true
-				next = append(next, path)
-			}
-		}
-		return next
-	}
-	next := state.recents
-	next.Workspaces = rebase(next.Workspaces)
-	next.Files = rebase(next.Files)
-	if !changed {
-		return nil
-	}
-	state.recents = next
-	return state.recentStore.Save(next)
-}
-
 func defaultRecentStore() (session.RecentStore, error) {
 	if path := os.Getenv("MARKSTACK_RECENT_PATH"); path != "" {
 		return session.RecentStore{Path: path}, nil
@@ -337,74 +280,20 @@ func defaultRecentStore() (session.RecentStore, error) {
 	return session.RecentStore{Path: filepath.Join(root, "MarkStack", "recent.json")}, nil
 }
 
-func (state *persistenceState) removeRecentEntry(path string, isFile bool) (bool, error) {
-	next := state.recents
-	var removed bool
-	if isFile {
-		removed = next.RemoveFile(path)
-	} else {
-		removed = next.RemoveWorkspace(path)
-	}
-	if !removed {
-		return false, nil
-	}
-	if state.recentStore != nil {
-		if err := state.recentStore.Save(next); err != nil {
-			return false, err
-		}
-	}
-	state.recents = next
-	return true, nil
-}
-
-func (state *persistenceState) pruneMissingEntries() (int, error) {
-	next := state.recents
-	removed := 0
-	for _, ws := range state.recents.Workspaces {
-		if isMissingRecentPath(ws) && next.RemoveWorkspace(ws) {
-			removed++
-		}
-	}
-	for _, file := range state.recents.Files {
-		if isMissingRecentPath(file) && next.RemoveFile(file) {
-			removed++
-		}
-	}
-	if removed == 0 {
-		return 0, nil
-	}
-	if state.recentStore != nil {
-		if err := state.recentStore.Save(next); err != nil {
-			return 0, err
-		}
-	}
-	state.recents = next
-	return removed, nil
-}
-
-func isMissingRecentPath(path string) bool {
-	_, err := os.Lstat(path)
-	return errors.Is(err, os.ErrNotExist)
-}
-
-func isMissingRecentError(path string, err error) bool {
-	return errors.Is(err, os.ErrNotExist) && isMissingRecentPath(path)
-}
-
 func removeRecentWithFeedback(state *model, path string, isFile bool) {
-	removed, err := state.persistence.removeRecentEntry(path, isFile)
+	removed, err := state.persistence.recents.RemoveEntry(state.persistence.recentStore, path, isFile)
 	if err != nil {
 		state.message = state.local("最近记录未更新：", "Could not update recent history: ") + err.Error()
 		return
 	}
 	if removed {
-		state.message = state.local("已从最近列表移除：", "Removed from recent: ") + recentPathBase(path)
+		state.message = state.local("已从最近列表移除：", "Removed from recent: ") + session.RecentPathBase(path)
 	}
 }
 
 func pruneMissingRecentEntry(state *model, path string, isFile bool) {
-	base := recentPathBase(path)
-	removed, err := state.persistence.removeRecentEntry(path, isFile)
+	base := session.RecentPathBase(path)
+	removed, err := state.persistence.recents.RemoveEntry(state.persistence.recentStore, path, isFile)
 	if err != nil {
 		if isFile {
 			state.message = state.local("文件已不存在（移除记录失败：", "File not found (could not update history: ") + err.Error() + state.local("）", ")")
@@ -429,7 +318,7 @@ func pruneMissingRecentEntry(state *model, path string, isFile bool) {
 }
 
 func pruneAllMissingRecents(state *model) {
-	removed, err := state.persistence.pruneMissingEntries()
+	removed, err := state.persistence.recents.PruneMissing(state.persistence.recentStore)
 	if err != nil {
 		state.message = state.local("失效记录未清理：", "Could not prune missing recents: ") + err.Error()
 		return
@@ -457,115 +346,13 @@ func paintRecentRemoveButton(canvas *gfx.Canvas, id gfx.ID, bounds ui.Rect, inse
 	return canvas.Clicked(id)
 }
 
-func recentPathBase(path string) string {
-	cleaned := filepath.Clean(path)
-	base := filepath.Base(cleaned)
-	if base == "" || base == "." || base == string(filepath.Separator) {
-		return cleaned
-	}
-	return base
-}
-
-func sidebarRecentLabels(paths []string) []string {
-	labels := make([]string, len(paths))
-	if len(paths) == 0 {
-		return labels
-	}
-	cleaned := make([]string, len(paths))
-	depths := make([]int, len(paths))
-	for i, path := range paths {
-		cleaned[i] = filepath.Clean(path)
-		depths[i] = 1
-		labels[i] = recentPathSuffix(cleaned[i], 1)
-	}
-	for {
-		counts := make(map[string]int, len(paths))
-		for _, label := range labels {
-			counts[label]++
-		}
-		expanded := false
-		for i, label := range labels {
-			if counts[label] <= 1 {
-				continue
-			}
-			next := recentPathSuffix(cleaned[i], depths[i]+1)
-			if next != label {
-				depths[i]++
-				labels[i] = next
-				expanded = true
-			}
-		}
-		if !expanded {
-			break
-		}
-	}
-	return labels
-}
-
-func recentPathSuffix(cleaned string, depth int) string {
-	if depth <= 1 {
-		return recentPathBase(cleaned)
-	}
-	parts := make([]string, 0, depth)
-	cur := cleaned
-	for len(parts) < depth {
-		base := filepath.Base(cur)
-		parent := filepath.Dir(cur)
-		if parent == cur {
-			if len(parts) == 0 {
-				return cur
-			}
-			if vol := filepath.VolumeName(cur); vol != "" {
-				parts = append(parts, vol)
-			}
-			break
-		}
-		if base != "" && base != "." && base != string(filepath.Separator) {
-			parts = append(parts, base)
-		}
-		cur = parent
-	}
-	if len(parts) == 0 {
-		return cleaned
-	}
-	for left, right := 0, len(parts)-1; left < right; left, right = left+1, right-1 {
-		parts[left], parts[right] = parts[right], parts[left]
-	}
-	return strings.Join(parts, "/")
-}
-
 func recentHistoryEnabled() bool {
 	return os.Getenv("VIVA_HEADLESS") != "1" || os.Getenv("MARKSTACK_RECENT_PATH") != ""
 }
 
-func hasPathPrefix(path, prefix string) bool {
-	if prefix == "" {
-		return false
+func (state *persistenceState) ensureRecentFilter() *text.Editor {
+	if state.recentFilterInput.Editor == nil {
+		state.recentFilterInput.Editor = text.NewEditor("")
 	}
-	if path == prefix {
-		return true
-	}
-	sep := string(filepath.Separator)
-	if strings.HasSuffix(prefix, sep) {
-		return strings.HasPrefix(path, prefix)
-	}
-	return strings.HasPrefix(path, prefix+sep)
-}
-
-func rebasePrefixedPath(path, oldPrefix, newPrefix string) string {
-	if path == oldPrefix {
-		return newPrefix
-	}
-	sep := string(filepath.Separator)
-	rest := strings.TrimPrefix(path, oldPrefix)
-	if strings.HasSuffix(oldPrefix, sep) {
-		if strings.HasSuffix(newPrefix, sep) {
-			return newPrefix + rest
-		}
-		return newPrefix + sep + rest
-	}
-	if strings.HasSuffix(newPrefix, sep) {
-		return newPrefix + strings.TrimPrefix(rest, sep)
-	}
-	return newPrefix + rest
+	return state.recentFilterInput.Editor
 }

@@ -160,7 +160,7 @@ func TestWorkspaceHeaderMenuAndClosePreservesDirtyTabs(t *testing.T) {
 
 	// Right-click header also opens the workspace menu.
 	state.preferences.Language = "zh-CN"
-	state.search.Insert("draft")
+	state.searchInput.Editor.Insert("draft")
 	state.invalidator.Invalidate()
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
@@ -172,8 +172,8 @@ func TestWorkspaceHeaderMenuAndClosePreservesDirtyTabs(t *testing.T) {
 
 	// Close Workspace from header menu keeps dirty tabs, clears filter, cancels search, detaches daemon, shows message.
 	clickID(t, driver, wsCtxCloseID)
-	if state.search.String() != "" {
-		t.Fatalf("sidebar filter not cleared on close workspace: %q", state.search.String())
+	if state.searchInput.Editor.String() != "" {
+		t.Fatalf("sidebar filter not cleared on close workspace: %q", state.searchInput.Editor.String())
 	}
 	if state.session.Root != "" || len(state.session.Nodes) != 0 {
 		t.Fatalf("workspace not closed: root=%q nodes=%d", state.session.Root, len(state.session.Nodes))

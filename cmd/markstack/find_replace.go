@@ -11,6 +11,7 @@ import (
 
 	"markstack/internal/docfind"
 	"markstack/internal/editing"
+	"markstack/internal/i18n"
 	"markstack/internal/markdownedit/command"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
@@ -53,16 +54,16 @@ func replaceRenderedMarkdownMatch(buf []byte, blockKind markdown.Kind, hasBlock 
 	return out, nil
 }
 
-func renderedReplaceReason(err error, local func(string, string) string, commandError func(error) string) string {
+func renderedReplaceReason(err error, locale i18n.Locale) string {
 	switch {
 	case errors.Is(err, docfind.ErrInvalidRange):
-		return local("替换区间无效", "Invalid replacement range")
+		return i18n.Legacy(locale, "替换区间无效", "Invalid replacement range")
 	case errors.Is(err, errRenderedTableReplacement):
-		return local("表格单元格替换不能包含换行或未转义的 |", "Table cell replacements cannot contain line breaks or unescaped |")
+		return i18n.Legacy(locale, "表格单元格替换不能包含换行或未转义的 |", "Table cell replacements cannot contain line breaks or unescaped |")
 	case errors.Is(err, errRenderedReplacementNewline):
-		return local("排版态替换暂不支持插入换行", "Rendered replacements do not support inserting line breaks")
+		return i18n.Legacy(locale, "排版态替换暂不支持插入换行", "Rendered replacements do not support inserting line breaks")
 	default:
-		return commandError(err)
+		return command.ErrorText(locale, err)
 	}
 }
 
@@ -71,8 +72,7 @@ func (find *findController) replaceRenderedMarkdownMatches(
 	blocks []markdown.Block,
 	before, replacement string,
 	all bool,
-	local func(string, string) string,
-	commandError func(error) string,
+	locale i18n.Locale,
 ) (message string, changed bool) {
 	newline := current.Newline()
 	normalized := normalizeDocumentNewlines(replacement, newline)
@@ -96,13 +96,13 @@ func (find *findController) replaceRenderedMarkdownMatches(
 		kind, hasBlock := blockAt(visual)
 		next, err := replaceRenderedMarkdownMatch([]byte(before), kind, hasBlock, start, end, normalized, newline)
 		if err != nil {
-			return renderedReplaceReason(err, local, commandError), false
+			return renderedReplaceReason(err, locale), false
 		}
 		if string(next) == before {
 			return "", false
 		}
 		if !current.FitsSavedSize(len(next)) {
-			return fmt.Sprintf(local("替换结果超过 %d MiB，已取消", "Replacement exceeds %d MiB and was canceled"), workspace.MaxDocumentSize>>20), false
+			return fmt.Sprintf(i18n.Legacy(locale, "替换结果超过 %d MiB，已取消", "Replacement exceeds %d MiB and was canceled"), workspace.MaxDocumentSize>>20), false
 		}
 		patches := command.Diff([]byte(before), next)
 		if len(patches) == 0 {
@@ -156,16 +156,16 @@ func (find *findController) replaceRenderedMarkdownMatches(
 	}
 	if replaced == 0 || string(buf) == before {
 		if skipped > 0 {
-			return local("无可安全替换的匹配（已跳过只读或表格边界匹配）", "No matches can be replaced safely (read-only or table-boundary matches were skipped)"), false
+			return i18n.Legacy(locale, "无可安全替换的匹配（已跳过只读或表格边界匹配）", "No matches can be replaced safely (read-only or table-boundary matches were skipped)"), false
 		}
 		return "", false
 	}
 	if !current.FitsSavedSize(len(buf)) {
-		return fmt.Sprintf(local("替换结果超过 %d MiB，已取消", "Replacement exceeds %d MiB and was canceled"), workspace.MaxDocumentSize>>20), false
+		return fmt.Sprintf(i18n.Legacy(locale, "替换结果超过 %d MiB，已取消", "Replacement exceeds %d MiB and was canceled"), workspace.MaxDocumentSize>>20), false
 	}
 	current.Editor.ReplaceRange(text.Range{Start: 0, End: current.Editor.RuneCount()}, string(buf))
 	if skipped > 0 {
-		return fmt.Sprintf(local("已替换 %d 处（跳过 %d 处不安全匹配）", "Replaced %d matches (skipped %d unsafe matches)"), replaced, skipped), true
+		return fmt.Sprintf(i18n.Legacy(locale, "已替换 %d 处（跳过 %d 处不安全匹配）", "Replaced %d matches (skipped %d unsafe matches)"), replaced, skipped), true
 	}
 	return "", true
 }

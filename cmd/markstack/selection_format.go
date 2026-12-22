@@ -467,7 +467,7 @@ func paintSelectionFormat(state *model, canvas *gfx.Canvas, palette colors) {
 			name := state.local(opt.zh, opt.en)
 			hint := name
 			if action := formatCommandAction(cmdParagraph + formatCommand(opt.level)); action != 0 {
-				hint = state.keybindingHint(name, action)
+				hint = state.preferences.Shortcuts.Hint(name, action)
 			}
 			const iconSize = float32(15)
 			canvas.DrawIcon(opt.icon, ui.Rect{X: bounds.X + (bounds.Width-iconSize)/2, Y: bounds.Y + (bounds.Height-iconSize)/2, Width: iconSize, Height: iconSize}, ink)
@@ -510,11 +510,11 @@ func paintSelectionFormat(state *model, canvas *gfx.Canvas, palette colors) {
 		name := state.local(option.zh, option.en)
 		hint := name
 		if option.command == cmdClear {
-			if shortcut := state.keybindingLabel(keybindings.FormatClear); shortcut != "" {
+			if shortcut := state.preferences.Shortcuts.Label(keybindings.FormatClear); shortcut != "" {
 				hint += " (" + shortcut + ")"
 			}
 		} else if action := formatCommandAction(option.command); action != 0 {
-			hint = state.keybindingHint(name, action)
+			hint = state.preferences.Shortcuts.Hint(name, action)
 		}
 		const iconSize = float32(14.5)
 		canvas.DrawIcon(option.icon, ui.Rect{X: bounds.X + (bounds.Width-iconSize)/2, Y: bounds.Y + (bounds.Height-iconSize)/2, Width: iconSize, Height: iconSize}, ink)

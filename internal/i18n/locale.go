@@ -104,3 +104,11 @@ func Resolve(preference Locale, preferred []string) Locale {
 	}
 	return ZhCN
 }
+
+func (locale Locale) Chinese() bool {
+	return locale == ZhCN || locale == ZhTW
+}
+
+func (locale Locale) ExportTemplate(key string) string {
+	return Text(locale, "ui.export.library."+key)
+}

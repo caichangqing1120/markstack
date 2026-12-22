@@ -10,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/text"
+
 	"markstack/cmd/markstack/editoradapter"
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editorcore"
@@ -96,7 +97,7 @@ func (state *model) onMarkdownSourceTextEvent(event vivaapp.TextEvent) (vivaapp.
 				lineStart--
 			}
 			if !editorcore.SmartPunctBlockedInSource(before, lineStart, caretByte) {
-				res := editorcore.TransformSmartPunct(before[lineStart:caretByte], event.Text, state.chineseUI())
+				res := editorcore.TransformSmartPunct(before[lineStart:caretByte], event.Text, state.effectiveLocale().Chinese())
 				if res.Matched {
 					delRunes := utf8.RuneCountInString(before[caretByte-res.DeleteBeforeBytes : caretByte])
 					if delRunes > 0 {

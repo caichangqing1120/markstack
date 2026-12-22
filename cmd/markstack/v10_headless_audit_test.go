@@ -19,6 +19,7 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/aiclient"
+	"markstack/internal/aicontext"
 	"markstack/internal/editproposal"
 	"markstack/internal/exporthtml"
 	"markstack/internal/markdownedit"
@@ -230,7 +231,7 @@ func TestV10HeadlessEnginesAndWorkflows(t *testing.T) {
 	state.ai.config.BaseURL = promptSSE.URL + "/v1"
 	state.ai.config.APIKey = "test-skill-key"
 	state.ai.config.Model = "gpt-4o-mini"
-	prompts := state.workspaceCustomPrompts()
+	prompts := aicontext.LoadWorkspacePrompts(state.session.Root)
 	if len(prompts) != 1 || prompts[0].Name != "技术规格润色" {
 		t.Fatalf("expected custom workspace prompt, got %+v", prompts)
 	}

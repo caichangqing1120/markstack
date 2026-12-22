@@ -7,6 +7,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/editing"
@@ -21,13 +22,13 @@ func (state *model) pendingFormatCompositionFocus() gfx.ID {
 	if focus := state.pendingCompositionFocus(); focus != (gfx.ID{}) {
 		return focus
 	}
-	if state.chrome.linkOpen && state.chrome.linkEditor != nil {
+	if state.chrome.linkOpen && state.chrome.linkInput.Editor != nil {
 		if link := state.sourceLink.inline; link != nil {
 			if _, composing := link.input.Editor.Composition(); composing {
 				return linkLabelID
 			}
 		}
-		if _, composing := state.chrome.linkEditor.Composition(); composing {
+		if _, composing := state.chrome.linkInput.Editor.Composition(); composing {
 			return linkInputID
 		}
 	}
@@ -187,7 +188,7 @@ func (state *model) openLinkEditor() {
 	state.chrome.linkOpen = true
 	state.sourceLink = sourceLinkSelection{}
 	state.chrome.headingMenuOpen = false
-	state.chrome.linkEditor = text.NewEditor("")
+	state.chrome.linkInput.Editor = text.NewEditor("")
 	state.focusRequest = linkInputID
 	state.invalidator.Invalidate()
 }
@@ -197,7 +198,7 @@ func (state *model) openLinkShortcut() gfx.ID {
 	destination := strings.TrimSpace(value)
 	lower := strings.ToLower(destination)
 	if (strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")) && markdownedit.SafeLinkURL(destination) {
-		state.chrome.linkEditor = text.NewEditor(destination)
+		state.chrome.linkInput.Editor = text.NewEditor(destination)
 		before := state.session.Current().Text()
 		state.applyLinkBlock()
 		if before != state.session.Current().Text() {
@@ -244,7 +245,7 @@ func (state *model) paintLinkInput(canvas *gfx.Canvas, theme ui.Theme, palette c
 		})
 		field.Y += 34
 	}
-	value := state.chrome.linkEditor.String()
+	value := state.chrome.linkInput.Editor.String()
 	focused := canvas.Focused() == linkInputID
 	components.PaintInput(canvas, inputTheme, field, components.InputSnapshot{
 		ID: linkInputID, Label: state.local("链接地址", "Link address"), Value: value, Placeholder: "https://",
@@ -284,7 +285,7 @@ func (state *model) applyLinkBlock() {
 		return
 	}
 	current := state.session.Current()
-	destination := strings.TrimSpace(state.chrome.linkEditor.String())
+	destination := strings.TrimSpace(state.chrome.linkInput.Editor.String())
 	if edit := state.sourceLink.inline; edit != nil {
 		applyInlineLinkEdit(state, edit, destination)
 		return

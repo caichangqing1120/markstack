@@ -66,7 +66,7 @@ func TestWindowsFileMenuFlushLeftTightHeightAndBrandMark(t *testing.T) {
 		// Ensure dynamic height hugs its last item (no huge ~200px blank bottom area).
 		menuSpan := (lastHit.Bounds.Y + lastHit.Bounds.Height) - (topBarHeight + 4)
 		theme, pal := state.look()
-		theme.Metrics.FontSizeM = state.uiSize(12.5)
+		theme.Metrics.FontSizeM = state.preferences.UISize(12.5)
 		_, measuredH, _ := measureFileMenuWithExtra(&canvas, theme, state.menuCtrl().buildFileMenuEntries(), pal, 248, 336, 26, 18, float32(vp.h-topBarHeight-12), 32, true)
 		if gap := measuredH - menuSpan; gap < 0 || gap > 16 {
 			t.Fatalf("vp=%dx%d: unexpected bottom gap in File menu: measuredH=%v span=%v gap=%v", vp.w, vp.h, measuredH, menuSpan, gap)

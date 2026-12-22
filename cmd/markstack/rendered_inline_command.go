@@ -1,14 +1,16 @@
 package main
 
 import (
+	"strings"
+
 	"github.com/vivaui/viva/text"
+
 	"markstack/cmd/markstack/editoradapter"
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
 	"markstack/internal/workspace"
-	"strings"
 )
 
 var renderedInlineKinds = map[formatCommand]command.InlineKind{
@@ -122,7 +124,7 @@ func (state *model) runRenderedInline(cmd formatCommand) bool {
 			destination := strings.TrimSpace(value)
 			lower := strings.ToLower(destination)
 			if (strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")) && markdownedit.SafeLinkURL(destination) {
-				state.chrome.linkEditor = text.NewEditor(destination)
+				state.chrome.linkInput.Editor = text.NewEditor(destination)
 				state.applyLinkBlock()
 			}
 		}

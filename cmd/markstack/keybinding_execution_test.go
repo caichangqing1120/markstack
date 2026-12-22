@@ -116,7 +116,7 @@ func TestRenderedViewBindingAppearsInMenuAndPalette(t *testing.T) {
 		t.Fatal(err)
 	}
 	state.preferences.Shortcuts = bindings
-	want := state.keybindingLabel(keybindings.ViewRendered)
+	want := state.preferences.Shortcuts.Label(keybindings.ViewRendered)
 	if got := state.menuCtrl().viewMenuOptions()[0].option.Shortcut; got != want {
 		t.Fatalf("rendered view menu shortcut=%q want %q", got, want)
 	}
@@ -229,7 +229,7 @@ func TestTableActionHintTracksCustomAndDisabledShortcut(t *testing.T) {
 			hint = hit.Hint
 		}
 	}
-	if !strings.Contains(hint, state.keybindingLabel(keybindings.TableRowBelow)) || strings.Contains(hint, "Shift") {
+	if !strings.Contains(hint, state.preferences.Shortcuts.Label(keybindings.TableRowBelow)) || strings.Contains(hint, "Shift") {
 		t.Fatalf("table action hint did not follow custom shortcut: %q", hint)
 	}
 	bindings, err = bindings.Disable(keybindings.TableRowBelow)

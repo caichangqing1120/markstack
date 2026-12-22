@@ -8,6 +8,7 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/text"
+
 	"markstack/internal/markdownedit"
 )
 
@@ -36,7 +37,7 @@ func TestMCLinkAcrossExistingBoundary(t *testing.T) {
 	clickID(t, driver, renderedRows.At(0))
 	state.rich.input.SetSelection(text.Range{Start: 1, End: 4})
 	state.openLinkEditor()
-	state.chrome.linkEditor = text.NewEditor("https://new.test")
+	state.chrome.linkInput.Editor = text.NewEditor("https://new.test")
 	state.applyLinkBlock()
 	if got := state.session.Current().Text(); got != "a[b **c**](https://new.test)**d** ef\n" {
 		t.Fatalf("%q message=%s", got, state.message)

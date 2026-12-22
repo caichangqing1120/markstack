@@ -6,11 +6,12 @@ import (
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
-	"markstack/cmd/markstack/vivaapp"
 
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/session"
+	"markstack/internal/themepack"
 )
 
 var (
@@ -179,7 +180,7 @@ func (state *model) paintAppearancePopover(canvas *gfx.Canvas, theme ui.Theme, p
 
 	// 2. 2x4 Miniature Workbench Theme Preview Cards across all 8 builtinThemeFamilies
 	sectionLabel(local("配色主题", "Theme"))
-	activeTheme := canonicalThemeKey(prefs.ReadingTheme)
+	activeTheme := themepack.CanonicalKey(prefs.ReadingTheme)
 	cardW := (innerW - float32(themeCols-1)*themeGap) / float32(themeCols)
 	for index, spec := range builtinThemeFamilies {
 		col := index % themeCols
@@ -215,9 +216,9 @@ func (state *model) paintAppearancePopover(canvas *gfx.Canvas, theme ui.Theme, p
 	step := func(delta int) func() {
 		return func() { state.runFileMenuEditingAction(func() { state.zoomFont(delta) }) }
 	}
-	minusHint := state.keybindingHint(local("减小字号", "Decrease font size"), keybindings.FontDecrease)
-	plusHint := state.keybindingHint(local("增大字号", "Increase font size"), keybindings.FontIncrease)
-	resetHint := state.keybindingHint(local("重置字号 (16px)", "Reset font size (16px)"), keybindings.FontReset)
+	minusHint := state.preferences.Shortcuts.Hint(local("减小字号", "Decrease font size"), keybindings.FontDecrease)
+	plusHint := state.preferences.Shortcuts.Hint(local("增大字号", "Increase font size"), keybindings.FontIncrease)
+	resetHint := state.preferences.Shortcuts.Hint(local("重置字号 (16px)", "Reset font size (16px)"), keybindings.FontReset)
 	iconButton(canvas, topFontDecreaseID, icons.Minus, "", minusHint, ui.Rect{X: stepper.X + 2, Y: stepper.Y + 2, Width: 26, Height: 24}, false, size <= session.MinFontSize, palette, step(-2))
 	center := ui.Rect{X: stepper.X + 28, Y: stepper.Y + 2, Width: stepper.Width - 56, Height: 24}
 	paintStyledButton(canvas, topFontResetID, strconv.Itoa(size)+" px", resetHint, gfx.Icon{}, center, btnGhost, false, false, palette, step(0))

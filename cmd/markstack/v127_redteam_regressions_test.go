@@ -13,6 +13,7 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/markdownedit"
+	"markstack/internal/themepack"
 )
 
 func TestV127GutterReorderPreservesUntouchedBytesBOMCRLFAndFrontmatter(t *testing.T) {
@@ -829,7 +830,7 @@ func TestV127LiveTypographyPreviewScalesFontsAndLinksToThemes(t *testing.T) {
 	if state.settings.section != settingsWriting {
 		t.Fatalf("expected inline theme dot to keep user in settingsWriting, got %v", state.settings.section)
 	}
-	if canonicalThemeKey(state.preferences.ReadingTheme) != "pine" {
+	if themepack.CanonicalKey(state.preferences.ReadingTheme) != "pine" {
 		t.Fatalf("expected inline theme dot to switch ReadingTheme to pine, got %q", state.preferences.ReadingTheme)
 	}
 }

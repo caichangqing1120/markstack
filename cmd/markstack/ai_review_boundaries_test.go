@@ -14,7 +14,9 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+
 	"markstack/internal/aiclient"
+	"markstack/internal/aicontext"
 	"markstack/internal/editproposal"
 )
 
@@ -110,7 +112,7 @@ func TestAIReviewRegressionReferenceBudgetIncludesMetadata(t *testing.T) {
 		document := state.session.NewDocument()
 		document.Title = fmt.Sprintf("note-%02d.md", index)
 		document.Replace(strings.Repeat("x", 2048))
-		state.aiChat.vaultRefs = append(state.aiChat.vaultRefs, aiVaultCapsule{DocumentID: document.ID, Label: document.Title})
+		state.aiChat.vaultRefs = append(state.aiChat.vaultRefs, aicontext.VaultCapsule{DocumentID: document.ID, Label: document.Title})
 	}
 	if state.aiCtrl().sendAIChat("q") {
 		t.Fatal("request started before review")
@@ -148,7 +150,7 @@ func TestAIReviewRegressionRetryPreservesTurnWhenReferencesNeedReview(t *testing
 	state.outline, state.aiChat.selected, state.aiChat.includeDoc, state.aiChat.disableRecall = true, true, false, true
 	document := state.session.Current()
 	document.Replace("Newly attached unsaved note")
-	state.aiChat.vaultRefs = []aiVaultCapsule{{DocumentID: document.ID, Label: "note"}}
+	state.aiChat.vaultRefs = []aicontext.VaultCapsule{{DocumentID: document.ID, Label: "note"}}
 	state.aiChat.messages = []aiChatMessage{{role: "user", text: "Existing question"}, {role: "assistant", text: "Existing useful answer"}}
 	if state.aiCtrl().retryAIChatMessage(1) {
 		t.Fatal("request should first require reference review")
@@ -281,7 +283,7 @@ func TestAIReviewRegressionMentionCannotMutateIMEPreedit(t *testing.T) {
 	state.ai.config.Provider = "openai"
 	state.aiChat.editor = text.NewEditor("@note")
 	state.aiChat.editor.MoveTo(5, false)
-	state.ai.mention = aiMentionState{open: true, target: aiChatInputID, startRune: 0, endRune: 5, items: []aiMentionCandidate{{Capsule: aiVaultCapsule{DocumentID: state.session.Current().ID, Label: "note"}}}}
+	state.ai.mention = aiMentionState{open: true, target: aiChatInputID, startRune: 0, endRune: 5, items: []aiMentionCandidate{{Capsule: aicontext.VaultCapsule{DocumentID: state.session.Current().ID, Label: "note"}}}}
 	state.aiChat.editor.SetMarkedText("候选", text.Range{Start: 5, End: 5})
 	state.aiCtrl().onAIMentionKey(gfx.KeyEvent{Target: aiChatInputID, Key: gfx.KeyEnter})
 	if _, composing := state.aiChat.editor.Composition(); !composing {
@@ -369,13 +371,13 @@ func TestAIReviewRegressionMentionPreservesBothComposersAndCandidateKeys(t *test
 			state.ai.config.Provider = "openai"
 			state.aiChat.editor = editor
 			state.ai.bar = bar
-			state.ai.mention = aiMentionState{open: true, target: target, bar: bar, startRune: 0, endRune: 5, items: []aiMentionCandidate{{Capsule: aiVaultCapsule{DocumentID: state.session.Current().ID, Label: "note"}}}}
+			state.ai.mention = aiMentionState{open: true, target: target, bar: bar, startRune: 0, endRune: 5, items: []aiMentionCandidate{{Capsule: aicontext.VaultCapsule{DocumentID: state.session.Current().ID, Label: "note"}}}}
 			editor.SetMarkedText("候选", text.Range{Start: 5, End: 5})
 			before, selection := editor.String(), editor.Selection()
 			if state.aiCtrl().acceptAIMention(0) || editor.String() != before || editor.Selection() != selection {
 				t.Fatal("pointer mention accepted during IME")
 			}
-			state.ai.mention = aiMentionState{open: true, target: target, bar: bar, startRune: 0, endRune: 5, items: []aiMentionCandidate{{Capsule: aiVaultCapsule{DocumentID: state.session.Current().ID, Label: "note"}}}}
+			state.ai.mention = aiMentionState{open: true, target: target, bar: bar, startRune: 0, endRune: 5, items: []aiMentionCandidate{{Capsule: aicontext.VaultCapsule{DocumentID: state.session.Current().ID, Label: "note"}}}}
 			if result := state.aiCtrl().onAIMentionKey(gfx.KeyEvent{Target: target, Key: key}); result.Handled || editor.String() != before || editor.Selection() != selection || len(state.aiChat.vaultRefs) > 0 || len(bar.vaultRefs) > 0 {
 				t.Fatal("mention consumed an IME candidate key or changed its composer")
 			}

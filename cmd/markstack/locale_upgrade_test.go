@@ -284,11 +284,11 @@ func TestLocaleDetachedWindowsAndSmartPunctuationUseTheActualLanguage(t *testing
 		state.preferences.Language = string(locale)
 		state.chrome.locale.SetSystemEnglish(true) // An explicit Chinese choice overrides an English OS.
 		wantChinese := locale == i18n.ZhCN || locale == i18n.ZhTW
-		if state.chineseUI() != wantChinese {
-			t.Fatalf("locale %s Chinese punctuation=%t", locale, state.chineseUI())
+		if state.effectiveLocale().Chinese() != wantChinese {
+			t.Fatalf("locale %s Chinese punctuation=%t", locale, state.effectiveLocale().Chinese())
 		}
 		// With no script-bearing text yet, punctuation uses the locale fallback.
-		result := editorcore.TransformSmartPunct("..", ".", state.chineseUI())
+		result := editorcore.TransformSmartPunct("..", ".", state.effectiveLocale().Chinese())
 		want := "…"
 		if wantChinese {
 			want = "……"

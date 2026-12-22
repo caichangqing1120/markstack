@@ -8,8 +8,10 @@ import (
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
+	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
 
@@ -366,7 +368,7 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 
 	// Unified clean cross-platform left icon cluster (macOS, Windows, and Linux).
 	if !sidebarOpen {
-		iconButton(canvas, sidebarToggleID, icons.PanelLeft, "", state.keybindingHint(local("展开侧边栏", "Show sidebar"), keybindings.ViewSidebar), next(controlWidth), false, false, palette, func() { state.sidebar = true })
+		iconButton(canvas, sidebarToggleID, icons.PanelLeft, "", state.preferences.Shortcuts.Hint(local("展开侧边栏", "Show sidebar"), keybindings.ViewSidebar), next(controlWidth), false, false, palette, func() { state.sidebar = true })
 	}
 
 	singleDoc := !showTabs && len(state.session.Tabs) > 0
@@ -383,7 +385,7 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 	}
 	iconButton(canvas, fileMenuID, icons.Menu, "", local("文件与文档菜单", "File menu"), fileBtn, state.chrome.fileMenuOpen && !state.chrome.topExportOpen, false, palette, func() { toggleFilePopover(state, false, fileBtn) })
 	if !showTabs {
-		iconButton(canvas, newFileID, icons.Plus, "", state.keybindingHint(local("新建文档", "New document"), keybindings.FileNew), next(controlWidth), false, false, palette, state.newDocumentFromControl)
+		iconButton(canvas, newFileID, icons.Plus, "", state.preferences.Shortcuts.Hint(local("新建文档", "New document"), keybindings.FileNew), next(controlWidth), false, false, palette, state.newDocumentFromControl)
 	}
 
 	leftUsed := left - gap
@@ -412,7 +414,7 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 	for _, control := range modes {
 		active := state.mode == control.mode || (control.mode == editMode && state.mode == splitMode)
 		if active {
-			need := float32(int(canvas.TextWidthWeight(control.label, state.uiSize(12), gfx.WeightSemibold))+1) + 34
+			need := float32(int(canvas.TextWidthWeight(control.label, state.preferences.UISize(12), gfx.WeightSemibold))+1) + 34
 			labeledSegW = max(labeledSegW, need)
 		}
 	}
@@ -448,7 +450,7 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 			state.resetDocumentView()
 		}
 		if titleAvail >= 72 {
-			docTitle := displayDocumentTitle(current.Title, state.preferences.ShowTitleExt)
+			docTitle := session.DisplayDocumentTitle(current.Title, state.preferences.ShowTitleExt)
 			titleSize := palette.textSize(12.5)
 			leadW := float32(0)
 			if current.Dirty() {
@@ -476,7 +478,7 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 			state.tree.singleDocTitleRect = ui.Rect{X: tx, Y: groupRect.Y, Width: labelW, Height: controlHeight}
 			state.chrome.docTitleMenuAnchor = groupRect
 			if textW > labelW {
-				state.chrome.titleHint.value = tabTooltipHint(current, state.local)
+				state.chrome.titleHint.value = session.TabTooltipHint(current, state.local)
 			}
 			canvas.Label(ellipsizeWeight(canvas, docTitle, labelW, titleSize, gfx.WeightMedium), state.tree.singleDocTitleRect, gfx.TextStyle{
 				Size:   titleSize,
@@ -575,7 +577,7 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 
 	// Paint Right Cluster
 	left = rightStart
-	iconButton(canvas, findDocumentID, icons.Search, "", state.keybindingHint(local("文内查找", "Find in document"), keybindings.SearchDocument), next(controlWidth), state.find.open, false, palette, func() {
+	iconButton(canvas, findDocumentID, icons.Search, "", state.preferences.Shortcuts.Hint(local("文内查找", "Find in document"), keybindings.SearchDocument), next(controlWidth), state.find.open, false, palette, func() {
 		if state.find.open {
 			state.focusRequest = closeDocumentFind(state)
 		} else {
@@ -593,7 +595,7 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 		state.chrome.fileMenuAnchor = exportBounds
 	}
 	iconButton(canvas, topExportMenuID, icons.FileDown, "", local("导出与发布 PDF / DOCX / HTML", "Export & publish PDF / DOCX / HTML"), exportBounds, state.chrome.fileMenuOpen && state.chrome.topExportOpen, !reg.canUseViewMode(renderedMode), palette, func() { toggleFilePopover(state, true, exportBounds) })
-	iconButton(canvas, settingsToggleID, icons.Settings2, "", state.keybindingHint(local("设置", "Settings"), keybindings.AppSettings), next(controlWidth), state.settingsOpen, false, palette, func() {
+	iconButton(canvas, settingsToggleID, icons.Settings2, "", state.preferences.Shortcuts.Hint(local("设置", "Settings"), keybindings.AppSettings), next(controlWidth), state.settingsOpen, false, palette, func() {
 		if state.settingsOpen {
 			state.settingsOpen = false
 			state.settings.reset = false
@@ -601,8 +603,8 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 			openSettingsClean(state, settingsGeneral)
 		}
 	})
-	iconButton(canvas, outlineToggleID, icons.PanelRight, "", state.keybindingHint(local("大纲与反向链接", "Outline & backlinks"), keybindings.ViewOutline), next(controlWidth), state.outline && !state.aiChat.selected, false, palette, state.aiCtrl().toggleOutlinePane)
-	iconButton(canvas, aiChatToggleID, icons.Sparkles, "", state.keybindingHint(local("AI 助手", "AI Assistant"), keybindings.ViewAIChat), next(controlWidth), state.outline && state.aiChat.selected, false, palette, state.aiCtrl().toggleAIChatPanel)
+	iconButton(canvas, outlineToggleID, icons.PanelRight, "", state.preferences.Shortcuts.Hint(local("大纲与反向链接", "Outline & backlinks"), keybindings.ViewOutline), next(controlWidth), state.outline && !state.aiChat.selected, false, palette, state.aiCtrl().toggleOutlinePane)
+	iconButton(canvas, aiChatToggleID, icons.Sparkles, "", state.preferences.Shortcuts.Hint(local("AI 助手", "AI Assistant"), keybindings.ViewAIChat), next(controlWidth), state.outline && state.aiChat.selected, false, palette, state.aiCtrl().toggleAIChatPanel)
 }
 
 func (state *model) cmdReg() commandRegistry {

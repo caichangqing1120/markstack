@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/icons"
@@ -261,7 +262,7 @@ func (view settingsView) paintSyncSection(bounds ui.Rect) {
 			val = input.Editor.CommittedString()
 		}
 		inputTheme := view.theme
-		inputTheme.Metrics.FontSizeM = state.uiSize(12)
+		inputTheme.Metrics.FontSizeM = state.preferences.UISize(12)
 		inputTheme.Input = view.palette.borderControl
 		components.PaintInput(view.canvas, inputTheme, area, components.InputSnapshot{
 			ID: id, Label: label, Placeholder: placeholder, Value: val, Secure: secure,

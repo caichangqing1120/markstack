@@ -36,7 +36,7 @@ func (state *model) paintStandaloneDocuments(canvas *gfx.Canvas, palette colors,
 	heading := local("打开的文档", "Open Documents")
 	canvas.Label(heading, ui.Rect{X: bounds.X + 8, Y: bounds.Y, Width: bounds.Width - 16, Height: 22}, gfx.TextStyle{Size: palette.textSize(10.5), Weight: gfx.WeightMedium, Color: palette.muted})
 	y := bounds.Y + 23
-	labels := tabDisplayLabels(documents, local)
+	labels := session.TabDisplayLabels(documents, local)
 	for index, document := range documents[:min(3, len(documents))] {
 		row := ui.Rect{X: bounds.X, Y: y, Width: bounds.Width, Height: 27}
 		id := controlTree.ID(page, "standalone-document-"+strconv.Itoa(document.ID))
@@ -50,12 +50,12 @@ func (state *model) paintStandaloneDocuments(canvas *gfx.Canvas, palette colors,
 			canvas.RoundedBorder(row, radiusSM, 1.5, palette.accent, ui.Color{})
 		}
 		canvas.DrawIcon(icons.FileText, ui.Rect{X: row.X + 8, Y: row.Y + 7, Width: 13, Height: 13}, palette.muted)
-		label := state.navigationDocumentTitle(labels[index])
+		label := state.preferences.NavigationDocumentTitle(labels[index])
 		if document.Dirty() {
 			label += " •"
 		}
 		canvas.Label(ellipsize(canvas, label, max(0, row.Width-34), palette.textSize(12)), ui.Rect{X: row.X + 28, Y: row.Y, Width: max(0, row.Width-34), Height: row.Height}, gfx.TextStyle{Size: palette.textSize(12), Color: palette.ink})
-		canvas.HitWithOptions(id, row, label, gfx.HitOptions{Role: gfx.RoleTab, Selected: active, Hint: tabTooltipHint(document, local)})
+		canvas.HitWithOptions(id, row, label, gfx.HitOptions{Role: gfx.RoleTab, Selected: active, Hint: session.TabTooltipHint(document, local)})
 		if canvas.Clicked(id) && !active && state.prepareDocumentNavigation() {
 			if tab := slices.Index(state.session.Tabs, document); tab >= 0 {
 				state.session.Active = tab

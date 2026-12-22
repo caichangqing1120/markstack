@@ -25,7 +25,7 @@ func TestFindScopeTracksCommittedEditsAndNeverFallsBackAfterBoundaryCross(t *tes
 	a, b := strings.Index(original, "target"), strings.Index(original, " suffix")
 	current.Editor.SetSelection(text.Range{Start: a, End: b})
 	openDocumentFind(state)
-	state.find.editor.Insert("target")
+	state.find.input.Editor.Insert("target")
 	state.find.selectedOnly = true
 	syncDocumentFind(state)
 	if len(state.find.matches) != 2 {
@@ -44,7 +44,7 @@ func TestFindScopeTracksCommittedEditsAndNeverFallsBackAfterBoundaryCross(t *tes
 	}
 	syncDocumentFind(state)
 	before := current.Text()
-	state.find.replaceEditor.Insert("REPLACED")
+	state.find.replaceInput.Editor.Insert("REPLACED")
 	replaceDocumentMatches(state, true)
 	if state.find.err == "" || len(state.find.matches) != 0 || !state.find.selectedOnly || current.Text() != before {
 		t.Fatalf("crossed scope silently broadened: scope=%+v err=%q matches=%v source=%q", state.find.scope, state.find.err, state.find.matches, current.Text())
@@ -60,7 +60,7 @@ func TestFindScopeIgnoresCancelledSourceIMEAcrossBoundary(t *testing.T) {
 	a, b := strings.Index(source, "target"), strings.Index(source, " suffix")
 	current.Editor.SetSelection(text.Range{Start: a, End: b})
 	openDocumentFind(state)
-	state.find.editor.Insert("target")
+	state.find.input.Editor.Insert("target")
 	state.find.selectedOnly = true
 	syncDocumentFind(state)
 	current.Editor.SetSelection(text.Range{Start: a - 1, End: a + 3})
@@ -92,12 +92,12 @@ func TestFindQueryAndReplacementPreeditNeverNavigateOrWriteDocument(t *testing.T
 				state.session.Current().Replace(source)
 				clickID(t, driver, editModeID)
 				openDocumentFind(state)
-				state.find.editor.Insert("one")
-				state.find.replaceEditor.Insert("new")
+				state.find.input.Editor.Insert("one")
+				state.find.replaceInput.Editor.Insert("new")
 				syncDocumentFind(state)
-				input, owner := state.find.editor, findInputID
+				input, owner := state.find.input.Editor, findInputID
 				if field == "replacement" {
-					input, owner = state.find.replaceEditor, replaceInputID
+					input, owner = state.find.replaceInput.Editor, replaceInputID
 				}
 				input.SetSelection(text.Range{Start: 0, End: input.RuneCount()})
 				(app.TextEvent{Kind: app.TextSetMarked, Text: "候选"}).Apply(input)
@@ -134,7 +134,7 @@ func TestFindScopeReadSelectionAndVisibleMatchNeverOpensRawDrawer(t *testing.T) 
 	state.reading.Source, state.reading.DocumentID = source, state.session.Current().ID
 	state.reading.Selection.Select(chromestate.TextPoint{Surface: 0, Offset: 0}, chromestate.TextPoint{Surface: 0, Offset: 13})
 	openDocumentFind(state)
-	state.find.editor.Insert("target")
+	state.find.input.Editor.Insert("target")
 	state.find.selectedOnly = true
 	state.find.engine.WholeWord = true
 	state.find.caseSensitive = false
@@ -162,7 +162,7 @@ func TestWholeWordFindFlagsAlsoApplyToLegacyHTMLAndRawSource(t *testing.T) {
 			t.Fatal(err)
 		}
 		openDocumentFind(state)
-		state.find.editor.Insert("t.rget")
+		state.find.input.Editor.Insert("t.rget")
 		state.find.regex, state.find.engine.WholeWord = true, true
 		state.find.caseSensitive = false
 		syncDocumentFind(state)
@@ -183,9 +183,9 @@ func TestRenderedFindSingleRegexReplacementExpandsCaptureGroups(t *testing.T) {
 	state.session.Current().Replace(source)
 	clickID(t, driver, renderedModeID)
 	openDocumentFind(state)
-	state.find.editor.Insert(`item(\d+)`)
+	state.find.input.Editor.Insert(`item(\d+)`)
 	state.find.regex = true
-	state.find.replaceEditor.Insert("value${1}")
+	state.find.replaceInput.Editor.Insert("value${1}")
 	replaceDocumentMatches(state, false)
 	if got := state.session.Current().Text(); got != "value12 item34\n" {
 		t.Fatalf("capture replacement=%q message=%q", got, state.message)
@@ -223,7 +223,7 @@ func TestFindBarLeavesVisibleMatchAndLongReadWritePositionClear(t *testing.T) {
 		}
 		clickID(t, driver, readModeID)
 		openDocumentFind(state)
-		state.find.editor.Insert("Needle")
+		state.find.input.Editor.Insert("Needle")
 		state.invalidator.Invalidate()
 		if err := driver.Pump(); err != nil {
 			t.Fatal(err)
@@ -266,8 +266,8 @@ func TestWholeWordFindUsesUnicodeAndEmojiBoundariesInSourceAndRendered(t *testin
 			query string
 			count int
 		}{{"name", 2}, {"名字", 1}, {"😀", 1}, {"👩", 0}, {"👩‍💻", 1}} {
-			state.find.editor.SetSelection(text.Range{End: state.find.editor.RuneCount()})
-			state.find.editor.Insert(tc.query)
+			state.find.input.Editor.SetSelection(text.Range{End: state.find.input.Editor.RuneCount()})
+			state.find.input.Editor.Insert(tc.query)
 			syncDocumentFind(state)
 			if len(state.find.matches) != tc.count {
 				t.Fatalf("rendered=%v query=%q matches=%v want=%d", rendered, tc.query, state.find.matches, tc.count)
@@ -296,8 +296,8 @@ func TestWholeWordReplaceAllPreservesGraphemeClustersAndUndo(t *testing.T) {
 	state.find.engine.WholeWord = true
 	setQuery := func(query string) {
 		t.Helper()
-		state.find.editor.SetSelection(text.Range{End: state.find.editor.RuneCount()})
-		state.find.editor.Insert(query)
+		state.find.input.Editor.SetSelection(text.Range{End: state.find.input.Editor.RuneCount()})
+		state.find.input.Editor.Insert(query)
 		syncDocumentFind(state)
 	}
 	setQuery("\U0001F3F4")
@@ -346,7 +346,7 @@ func TestReadModeFindShowsFlagsWithoutReplaceControls(t *testing.T) {
 	state.session.Current().Replace("Target target targets\n")
 	clickID(t, driver, readModeID)
 	openDocumentFind(state)
-	state.find.editor.Insert("target")
+	state.find.input.Editor.Insert("target")
 	state.invalidator.Invalidate()
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
@@ -361,7 +361,7 @@ func TestReadModeFindShowsFlagsWithoutReplaceControls(t *testing.T) {
 			t.Fatal("read mode exposes replacement")
 		}
 	}
-	if state.session.Current().Text() != "Target target targets\n" || utf8.RuneCountInString(state.find.editor.String()) != 6 {
+	if state.session.Current().Text() != "Target target targets\n" || utf8.RuneCountInString(state.find.input.Editor.String()) != 6 {
 		t.Fatal("find flags changed source")
 	}
 }

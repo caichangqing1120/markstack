@@ -36,7 +36,7 @@ func (state *model) markdownAppearance(palette colors) markdownAppearance {
 
 func readingAppearance(theme string, dark bool, palette colors) markdownAppearance {
 	uiScale := palette.uiScale
-	spec, _ := lookupThemeFamily(theme)
+	spec, _ := themepack.LookupFamily(theme)
 	wb := workbenchPaletteForSpec(spec, dark)
 	wb.uiScale = uiScale
 	v := spec.Variant(dark)

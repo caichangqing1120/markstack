@@ -83,7 +83,7 @@ func applyTabRename(state *model) {
 				}
 			}
 		}
-		recentErr = state.persistence.rebaseRecents(oldPath, newPath)
+		recentErr = state.persistence.recents.RewritePaths(state.persistence.recentStore, oldPath, newPath)
 		state.navHistory.rename(oldPath, newPath)
 		movePublicationSettings(state, oldPath, newPath, nil)
 		_ = state.persistence.snapshots.MigrateBucket(oldPath, newPath)

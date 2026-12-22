@@ -202,10 +202,10 @@ func TestRenderedDocumentShortcutKeepsFocusedFieldHistory(test *testing.T) {
 					context.Fatal(err)
 				}
 				navigateDocumentWithoutInput(context, state, driver, false)
-				focus, editor := searchID, state.search
+				focus, editor := searchID, state.searchInput.Editor
 				if field == "find" {
 					openDocumentFind(state)
-					focus, editor = findInputID, state.find.editor
+					focus, editor = findInputID, state.find.input.Editor
 					state.invalidator.Invalidate()
 					if err := driver.Pump(); err != nil {
 						context.Fatal(err)

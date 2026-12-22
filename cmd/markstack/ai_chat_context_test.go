@@ -13,7 +13,9 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+
 	"markstack/internal/aiclient"
+	"markstack/internal/aicontext"
 )
 
 func TestAIChatContextRefreshesUnsavedTabsAndBudgetsVisibleItems(t *testing.T) {
@@ -25,7 +27,7 @@ func TestAIChatContextRefreshesUnsavedTabsAndBudgetsVisibleItems(t *testing.T) {
 	second := state.session.NewDocument()
 	second.Replace("unsaved tab body")
 	state.aiChat.includeDoc = false
-	state.aiChat.vaultRefs = []aiVaultCapsule{{DocumentID: first.ID, Label: "first"}, {DocumentID: second.ID, Label: "second"}, {DocumentID: first.ID, Label: "duplicate"}}
+	state.aiChat.vaultRefs = []aicontext.VaultCapsule{{DocumentID: first.ID, Label: "first"}, {DocumentID: second.ID, Label: "second"}, {DocumentID: first.ID, Label: "duplicate"}}
 	before := first.Editor.CommittedString()
 	state.aiCtrl().prepareAIChatContext("question")
 	if context := state.aiChat.context; context == nil || context.loading || len(context.items) != 2 || !context.items[0].truncated || strings.Contains(context.items[0].text, "not committed") {
@@ -78,7 +80,7 @@ func TestAIChatContextVisibleItemsMatchProviderRequest(t *testing.T) {
 	second := state.session.NewDocument()
 	second.Replace("EXCLUDED-REFERENCE-MUST-NOT-LEAVE")
 	state.outline, state.aiChat.selected, state.aiChat.includeDoc = true, true, false
-	state.aiChat.vaultRefs = []aiVaultCapsule{{DocumentID: first.ID}, {DocumentID: second.ID}}
+	state.aiChat.vaultRefs = []aicontext.VaultCapsule{{DocumentID: first.ID}, {DocumentID: second.ID}}
 	if state.aiCtrl().sendAIChat("question") {
 		t.Fatal("provider called before reference review")
 	}
@@ -121,7 +123,7 @@ func TestAIChatContextEditorialReviewUsesVisibleReferencesAndKeepsComposer(t *te
 	state.session.Current().Replace("A sentence to review.")
 	state.aiChat.editor = text.NewEditor("Keep my separate chat draft")
 	state.aiChat.disableRecall = true
-	state.aiChat.vaultRefs = []aiVaultCapsule{{Relative: "reference.md", Label: "reference"}}
+	state.aiChat.vaultRefs = []aicontext.VaultCapsule{{Relative: "reference.md", Label: "reference"}}
 	requests := make(chan string, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		body, _ := io.ReadAll(request.Body)
@@ -214,7 +216,7 @@ func TestAIChatContextRejectsWorkspaceEscapeAndAllowsRemovingAnItem(t *testing.T
 	state.outline, state.aiChat.selected = true, true
 	state.ai.config.Provider = "openai"
 	state.aiChat.includeDoc, state.aiChat.disableRecall = false, true
-	state.aiChat.vaultRefs = []aiVaultCapsule{{Path: outside, Relative: "escape.md", Label: "escape"}}
+	state.aiChat.vaultRefs = []aicontext.VaultCapsule{{Path: outside, Relative: "escape.md", Label: "escape"}}
 	state.aiCtrl().prepareAIChatContext("question")
 	pumpAIUntil(t, driver, func() bool { return state.aiChat.context != nil && !state.aiChat.context.loading })
 	context := state.aiChat.context

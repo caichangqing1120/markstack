@@ -132,7 +132,7 @@ func paintSlashPreview(state *model, canvas *gfx.Canvas, palette colors, box ui.
 	view.source, view.appearance, view.night, view.mode = source, state.preview.appearance, state.dark, readMode
 	view.passiveImages, view.technicalInteractive = true, false
 	view.hooks.local, view.hooks.locale = state.local, state.preview.hooks.locale
-	view.codeTabSize, view.equalTableColumns = state.codeTabSize(), !state.preferences.TableAutoWidth
+	view.codeTabSize, view.equalTableColumns = state.preferences.TabWidth(), !state.preferences.TableAutoWidth
 	view.Layout(canvas, state.markdownStyle(12.5, 20), &menu.previewDoc, max(1, area.Width), nil, nil, nil)
 	// Auxiliary previews fit the complete chart, independently of the main
 	// document's interactive technical viewport and its horizontal scrolling.

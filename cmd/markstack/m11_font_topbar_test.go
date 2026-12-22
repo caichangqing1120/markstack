@@ -22,7 +22,7 @@ func TestM11KeyboardZoomScalesRenderedMarkdown(t *testing.T) {
 	current.Replace(source)
 	clickID(t, driver, renderedModeID)
 	for size := 16; size <= 32; size += 2 {
-		if got := state.readingSize(); got != float32(size) {
+		if got := float32(state.preferences.ReadingSize); got != float32(size) {
 			t.Fatalf("rendered size = %v, want %d", got, size)
 		}
 		for _, sample := range []struct {
@@ -49,16 +49,16 @@ func TestM11KeyboardZoomScalesRenderedMarkdown(t *testing.T) {
 	}
 	for size := 30; size >= 10; size -= 2 {
 		m1Shortcut(t, driver, primaryModifier(), '-')
-		if got := state.readingSize(); got != float32(max(12, size)) {
+		if got := float32(state.preferences.ReadingSize); got != float32(max(12, size)) {
 			t.Fatalf("decreased size = %v, want %d", got, max(12, size))
 		}
 	}
 	m1Shortcut(t, driver, primaryModifier()|gfx.ModifierShift, '+')
-	if state.readingSize() != 14 {
+	if float32(state.preferences.ReadingSize) != 14 {
 		t.Fatal("shifted plus did not zoom")
 	}
 	m1Shortcut(t, driver, primaryModifier()|gfx.ModifierAlt|gfx.ModifierShift, '0')
-	if state.readingSize() != 16 {
+	if float32(state.preferences.ReadingSize) != 16 {
 		t.Fatal("reset did not restore default size")
 	}
 }
@@ -271,14 +271,14 @@ func TestM11ToolbarAndWheelZoomUseActiveMode(t *testing.T) {
 	clickID(t, driver, renderedRows.At(0))
 	clickID(t, driver, appearancePopoverID)
 	clickID(t, driver, topFontIncreaseID)
-	if state.readingSize() != 18 || state.rich.wrapSize != 18 || !hasText(driver, "18 px") {
+	if float32(state.preferences.ReadingSize) != 18 || state.rich.wrapSize != 18 || !hasText(driver, "18 px") {
 		t.Fatal("appearance popover did not resize the active editor")
 	}
 	clickID(t, driver, topFontDecreaseID)
 	clickID(t, driver, topFontDecreaseID)
 	clickID(t, driver, topFontResetID)
 	clickID(t, driver, appearanceBackdropID)
-	if state.readingSize() != 16 {
+	if float32(state.preferences.ReadingSize) != 16 {
 		t.Fatal("the reset button did not reset reading size")
 	}
 	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
@@ -287,23 +287,23 @@ func TestM11ToolbarAndWheelZoomUseActiveMode(t *testing.T) {
 	wheel := gfx.ScrollEvent{X: viewport.X + 5, Y: viewport.Y + 5, Modifiers: primaryModifier(), DeltaY: -12, Precise: true}
 	for _, want := range []float32{16, 16, 18} {
 		now = now.Add(10 * time.Millisecond)
-		if err := driver.Scroll(wheel); err != nil || state.readingSize() != want {
-			t.Fatalf("precise zoom reading=%v want=%v, err=%v", state.readingSize(), want, err)
+		if err := driver.Scroll(wheel); err != nil || float32(state.preferences.ReadingSize) != want {
+			t.Fatalf("precise zoom reading=%v want=%v, err=%v", float32(state.preferences.ReadingSize), want, err)
 		}
 	}
 	now = now.Add(20 * time.Millisecond)
 	wheel.DeltaY = -200
-	if result := state.onScroll(wheel); !result.Handled || state.readingSize() != 18 {
-		t.Fatalf("a burst of precise events skipped a font step: %v, %+v", state.readingSize(), result)
+	if result := state.onScroll(wheel); !result.Handled || float32(state.preferences.ReadingSize) != 18 {
+		t.Fatalf("a burst of precise events skipped a font step: %v, %+v", float32(state.preferences.ReadingSize), result)
 	}
 	wheel.Phase, wheel.DeltaY = gfx.ScrollPhaseMomentum, -200
-	if result := state.onScroll(wheel); !result.Handled || state.readingSize() != 18 {
-		t.Fatalf("momentum zoomed: %v, %+v", state.readingSize(), result)
+	if result := state.onScroll(wheel); !result.Handled || float32(state.preferences.ReadingSize) != 18 {
+		t.Fatalf("momentum zoomed: %v, %+v", float32(state.preferences.ReadingSize), result)
 	}
 	clickID(t, driver, topExportMenuID)
 	wheel.Phase, wheel.Precise = gfx.ScrollPhaseWheel, false
-	if err := driver.Scroll(wheel); err != nil || state.readingSize() != 18 {
-		t.Fatalf("wheel zoomed behind menu: %v, %v", state.readingSize(), err)
+	if err := driver.Scroll(wheel); err != nil || float32(state.preferences.ReadingSize) != 18 {
+		t.Fatalf("wheel zoomed behind menu: %v, %v", float32(state.preferences.ReadingSize), err)
 	}
 	if err := driver.Key(gfx.KeyEscape, 0); err != nil || state.chrome.fileMenuOpen || driver.Snapshot().Focused != topExportMenuID {
 		t.Fatalf("export dismissal did not restore trigger focus: %v", err)
@@ -311,7 +311,7 @@ func TestM11ToolbarAndWheelZoomUseActiveMode(t *testing.T) {
 	clickID(t, driver, editModeID)
 	viewport = state.sourceRect
 	wheel.X, wheel.Y, wheel.DeltaY = viewport.X+10, viewport.Y+10, 45
-	if err := driver.Scroll(wheel); err != nil || state.sourceSize() != 14 || state.readingSize() != 18 {
+	if err := driver.Scroll(wheel); err != nil || float32(state.preferences.SourceSize) != 14 || float32(state.preferences.ReadingSize) != 18 {
 		t.Fatalf("wheel did not isolate source zoom: prefs=%+v err=%v", state.preferences, err)
 	}
 	if got, err := store.Load(); err != nil || got != state.preferences {
@@ -325,23 +325,23 @@ func TestM11ToolbarAndWheelZoomUseActiveMode(t *testing.T) {
 	clickID(t, driver, appearancePopoverID)
 	clickID(t, driver, topFontIncreaseID)
 	clickID(t, driver, appearanceBackdropID)
-	if state.sourceSize() != 14 || state.readingSize() != 22 {
+	if float32(state.preferences.SourceSize) != 14 || float32(state.preferences.ReadingSize) != 22 {
 		t.Fatalf("split/read zoom changed the wrong size: %+v", state.preferences)
 	}
 	// Verify precise zoom resumes once the 120ms cooldown elapses and delta resets after >250ms idle.
 	wheel.X, wheel.Y = state.previewRect.X+5, state.previewRect.Y+5
 	wheel.Phase, wheel.Precise, wheel.DeltaY = gfx.ScrollPhaseWheel, true, -24
 	now = now.Add(130 * time.Millisecond)
-	if result := state.onScroll(wheel); !result.Handled || state.readingSize() != 22 {
-		t.Fatalf("below-threshold precise scroll zoomed: %v, %+v", state.readingSize(), result)
+	if result := state.onScroll(wheel); !result.Handled || float32(state.preferences.ReadingSize) != 22 {
+		t.Fatalf("below-threshold precise scroll zoomed: %v, %+v", float32(state.preferences.ReadingSize), result)
 	}
 	now = now.Add(300 * time.Millisecond)
-	if result := state.onScroll(wheel); !result.Handled || state.readingSize() != 22 {
-		t.Fatalf("stale precise delta did not reset after >250ms idle: %v, %+v", state.readingSize(), result)
+	if result := state.onScroll(wheel); !result.Handled || float32(state.preferences.ReadingSize) != 22 {
+		t.Fatalf("stale precise delta did not reset after >250ms idle: %v, %+v", float32(state.preferences.ReadingSize), result)
 	}
 	now = now.Add(10 * time.Millisecond)
-	if result := state.onScroll(wheel); !result.Handled || state.readingSize() != 24 {
-		t.Fatalf("precise zoom did not resume after cooldown: %v, %+v", state.readingSize(), result)
+	if result := state.onScroll(wheel); !result.Handled || float32(state.preferences.ReadingSize) != 24 {
+		t.Fatalf("precise zoom did not resume after cooldown: %v, %+v", float32(state.preferences.ReadingSize), result)
 	}
 }
 
@@ -358,7 +358,7 @@ func TestM11QuickActionsProtectMarkedText(t *testing.T) {
 	if err := driver.Scroll(gfx.ScrollEvent{X: preview.X + 10, Y: preview.Y + 10, DeltaY: -120, Modifiers: primaryModifier()}); err != nil {
 		t.Fatal(err)
 	}
-	if state.readingSize() != 16 {
+	if float32(state.preferences.ReadingSize) != 16 {
 		t.Fatal("zoom changed text geometry during composition")
 	}
 	clickID(t, driver, fileMenuID)

@@ -137,7 +137,7 @@ func TestRenameMigratesSnapshotBuckets(t *testing.T) {
 	// 2) File tree inline rename of a file migrates snapshot bucket.
 	state.tree.selection = beta
 	state.beginFileAction(fileActionRename)
-	state.tree.name = text.NewEditor("gamma.md")
+	state.tree.nameInput.Editor = text.NewEditor("gamma.md")
 	state.applyFileAction()
 	gamma := filepath.Join(root, "gamma.md")
 	if state.tree.fileAction != fileActionNone || state.session.Current().Path != gamma {
@@ -150,7 +150,7 @@ func TestRenameMigratesSnapshotBuckets(t *testing.T) {
 	// 3) File tree inline rename of a folder migrates nested file snapshot buckets.
 	state.tree.selection = sub
 	state.beginFileAction(fileActionRename)
-	state.tree.name = text.NewEditor("unit")
+	state.tree.nameInput.Editor = text.NewEditor("unit")
 	state.applyFileAction()
 	movedNested := filepath.Join(root, "unit", "part.md")
 	if state.tree.fileAction != fileActionNone {

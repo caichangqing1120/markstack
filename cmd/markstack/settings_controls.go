@@ -31,7 +31,7 @@ func softRowDivider(p colors) ui.Color {
 }
 
 func (view settingsView) label(text string, bounds ui.Rect, size, weight float32, color ui.Color) {
-	size = view.state.uiSize(size)
+	size = view.state.preferences.UISize(size)
 	view.canvas.Label(ellipsizeWeight(view.canvas, text, bounds.Width, size, weight), bounds, gfx.TextStyle{Size: size, Weight: weight, Color: color})
 }
 
@@ -68,12 +68,12 @@ func (view settingsView) control(id gfx.ID, label string, bounds ui.Rect, radius
 }
 
 func (view settingsView) center(text string, bounds ui.Rect, size, weight float32, color ui.Color) {
-	size = view.state.uiSize(size)
+	size = view.state.preferences.UISize(size)
 	view.canvas.LabelCenter(ellipsizeWeight(view.canvas, text, bounds.Width-10, size, weight), bounds, gfx.TextStyle{Size: size, Weight: weight, Color: color})
 }
 
 func (view settingsView) value(bounds ui.Rect, value string) {
-	size := view.state.uiSize(12)
+	size := view.state.preferences.UISize(12)
 	value = ellipsizeWeight(view.canvas, value, bounds.Width, size, gfx.WeightRegular)
 	width := view.canvas.TextWidthWeight(value, size, gfx.WeightRegular)
 	bounds.X += max(0, bounds.Width-width-1)
@@ -133,7 +133,7 @@ func (view settingsView) paintSearchInput(bounds ui.Rect, id gfx.ID, label, plac
 		Width: iconSize, Height: iconSize,
 	}, iconCol)
 	inputTheme := view.theme
-	inputTheme.Metrics.FontSizeM = view.state.uiSize(12)
+	inputTheme.Metrics.FontSizeM = view.state.preferences.UISize(12)
 	contentRect := ui.Rect{X: bounds.X + 28, Y: bounds.Y, Width: max(40, bounds.Width-36), Height: bounds.Height}
 	components.PaintInputContent(view.canvas, inputTheme, bounds, contentRect, components.InputSnapshot{
 		ID:              id,

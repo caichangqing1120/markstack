@@ -11,6 +11,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+
 	"markstack/internal/editing"
 	"markstack/internal/richedit"
 )
@@ -92,7 +93,7 @@ func TestMDHTMLInlineToolbarAndLinkEditor(t *testing.T) {
 	if !state.chrome.linkOpen || state.focusRequest != linkInputID {
 		t.Fatal("HTML link editor missing")
 	}
-	state.chrome.linkEditor = text.NewEditor("https://example.test/?x=1&y=2")
+	state.chrome.linkInput.Editor = text.NewEditor("https://example.test/?x=1&y=2")
 	state.applyLinkBlock()
 	if state.chrome.linkOpen || !strings.Contains(state.session.Current().Text(), "https://example.test/?x=1&amp;y=2") {
 		t.Fatalf("link=%q message=%q", state.session.Current().Text(), state.message)

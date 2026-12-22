@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/editing"
@@ -161,7 +162,7 @@ func (state *model) paintRichHTML(canvas *gfx.Canvas, theme ui.Theme, palette co
 func (state *model) paintRichHTMLBlock(canvas *gfx.Canvas, palette colors, block *richedit.Block, blockIndex, leafBase int, left, top, width float32) float32 {
 	scale := float32(1)
 	if state.mode == readMode {
-		scale = state.readingSize() / 16
+		scale = float32(state.preferences.ReadingSize) / 16
 	}
 	size, lineHeight := 16*scale, 27*scale
 	indent := float32(0)
@@ -214,7 +215,7 @@ func (state *model) paintRichHTMLBlock(canvas *gfx.Canvas, palette colors, block
 	for leafIndex, leaf := range block.Leaves {
 		style := gfx.TextStyle{Size: size, Weight: gfx.WeightRegular, Color: palette.ink, Italic: leaf.Italic, Mono: leaf.Mono, Face: state.bodyFace(), MonoFace: state.codeFace()}
 		if leaf.Mono && state.preferences.CodeSize != 0 {
-			style.Size = state.codeSize()
+			style.Size = state.preferences.CodeFontSize()
 		}
 		if block.Kind == richedit.Heading || leaf.Bold {
 			style.Weight = gfx.WeightSemibold

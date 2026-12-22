@@ -1,19 +1,21 @@
 package main
 
 import (
+	"strings"
+	"unicode/utf8"
+
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
-	"strings"
-	"unicode/utf8"
 )
 
 type codeBlockEditor struct {
@@ -429,7 +431,7 @@ func (state *model) paintCodeControls(canvas *gfx.Canvas, theme ui.Theme, palett
 		control(copyID, copyWidth, caption, copyLabel, gfx.Icon{}, false, copied, !blockHovered && !copied)
 		editable := state.mode == renderedMode && !state.preview.displayMath[index] && specialSourceBlockIndex(source, &state.parsed, index, blocks) >= 0
 		if editable && active && layout.width >= 260 {
-			control(codeAIButtons.At(index), 28, "", state.keybindingHint(state.local("唤醒 AI 助手", "Open AI Assistant"), keybindings.AIQuickPrompt), icons.Sparkles, true, state.aiCtrl().visibleAIBar() != nil, false)
+			control(codeAIButtons.At(index), 28, "", state.preferences.Shortcuts.Hint(state.local("唤醒 AI 助手", "Open AI Assistant"), keybindings.AIQuickPrompt), icons.Sparkles, true, state.aiCtrl().visibleAIBar() != nil, false)
 		}
 		if active {
 			if layout.width >= 380 {
@@ -451,7 +453,7 @@ func (state *model) paintCodeControls(canvas *gfx.Canvas, theme ui.Theme, palett
 		}
 
 		tag := markdownedit.FenceLanguage(state.parsed.Blocks[index].Info)
-		language := state.codeLanguageName(tag)
+		language := workspace.CodeLanguageLabel(state.effectiveLocale(), tag)
 		if editable {
 			if active && tag == "" {
 				language = state.local("选择语言…", "Choose language…")
@@ -504,13 +506,6 @@ func (state *model) paintCodeControls(canvas *gfx.Canvas, theme ui.Theme, palett
 	}
 	state.paintTechnicalViewportControls(canvas, theme, palette, clip)
 	state.paintCodeLanguagePopover(canvas, theme, palette, anchor, clip)
-}
-
-func (state *model) codeLanguageName(tag string) string {
-	if tag == "" || workspace.NormalizeCodeLanguage(tag) == "plaintext" {
-		return state.local("纯文本", "Plain text")
-	}
-	return workspace.CodeLanguageDisplayName(tag)
 }
 
 func (state *model) paintCodeLanguagePopover(canvas *gfx.Canvas, theme ui.Theme, palette colors, anchor, clip ui.Rect) {
@@ -570,7 +565,7 @@ func (state *model) paintCodeLanguagePopover(canvas *gfx.Canvas, theme ui.Theme,
 		} else if canvas.Hovered() == id || canvas.Focused() == id {
 			canvas.Rounded(bounds, radiusSM, palette.hover)
 		}
-		name := state.codeLanguageName(option)
+		name := workspace.CodeLanguageLabel(state.effectiveLocale(), option)
 		ink := palette.ink
 		if selected {
 			ink = palette.accent

@@ -174,7 +174,7 @@ func TestRenderedLinkFormatKeepsURLComposition(test *testing.T) {
 				context.Fatal(err)
 			}
 			source := state.session.Current().Text()
-			owner := state.chrome.linkEditor
+			owner := state.chrome.linkInput.Editor
 			before, selection := owner.String(), owner.Selection()
 			nativeBefore := app.TextStateOf(owner)
 			pressID(context, driver, target.id)
@@ -190,7 +190,7 @@ func TestRenderedLinkFormatKeepsURLComposition(test *testing.T) {
 			if saved, err := os.ReadFile(filename); err != nil || !bytes.Equal(saved, original) {
 				context.Errorf("pending URL composition reached disk: %q, %v", saved, err)
 			}
-			if !state.chrome.linkOpen || state.chrome.linkEditor != owner || owner.String() != before || owner.Selection() != selection {
+			if !state.chrome.linkOpen || state.chrome.linkInput.Editor != owner || owner.String() != before || owner.Selection() != selection {
 				context.Fatal("format discarded the pending link editor")
 			}
 			if _, composing := owner.Composition(); !composing {

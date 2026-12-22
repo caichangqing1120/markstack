@@ -98,10 +98,6 @@ func (state *model) exportPDFWithPicker(pick func(vivaapp.SaveFileOptions) (stri
 	})
 }
 
-func unsupportedPDFCharacter(s *model, ch exportpdf.UnsupportedCharacter) string {
-	return unsupportedPDFCharacterWithLocal(s.local, ch)
-}
-
 func unsupportedPDFCharacterWithLocal(local func(string, string) string, ch exportpdf.UnsupportedCharacter) string {
 	return fmt.Sprintf(local("PDF 导出不支持字符 U+%04X", "PDF cannot display U+%04X"), rune(ch))
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/parser"
 	mdtext "github.com/yuin/goldmark/text"
+
 	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/markdownedit"
@@ -486,7 +487,7 @@ func (state *model) paintSourceAnchor(canvas *gfx.Canvas, snapshotCaret int) boo
 	}
 	inset := float32(8)
 	if state.preferences.TypewriterMode {
-		inset = state.sourceRect.Height/2 - state.sourceSize()/2
+		inset = state.sourceRect.Height/2 - float32(state.preferences.SourceSize)/2
 	}
 	target -= inset
 	if !state.preferences.TypewriterMode {

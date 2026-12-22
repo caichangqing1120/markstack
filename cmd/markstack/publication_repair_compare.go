@@ -7,6 +7,7 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/exportpdf"
 	"markstack/internal/publication"
 )
@@ -174,19 +175,19 @@ func (review *publicationRepair) excerpts(s *model, p *publicationPanel, change 
 	issue := change.issue
 	if !change.selected {
 		if change.needsVerification() && review.manual[issue.Block] {
-			return issueTitle(s, issue), s.local("需手动调整（已排除）", "Needs review · Excluded")
+			return issue.Title(s.effectiveLocale()), s.local("需手动调整（已排除）", "Needs review · Excluded")
 		}
 		if change.added {
-			return issueTitle(s, issue), s.local("复检新增，勾选后再调整", "New finding. Select to adjust.")
+			return issue.Title(s.effectiveLocale()), s.local("复检新增，勾选后再调整", "New finding. Select to adjust.")
 		}
-		return issueTitle(s, issue), s.local("未选择", "Not selected")
+		return issue.Title(s.effectiveLocale()), s.local("未选择", "Not selected")
 	}
 	if review.trial.outsideProof(change) || change.needsVerification() && (oldPage < 0 || newPage < 0) {
-		return issueTitle(s, issue), s.local("超出预览范围，无法确认", "Beyond the preview · Unverified")
+		return issue.Title(s.effectiveLocale()), s.local("超出预览范围，无法确认", "Beyond the preview · Unverified")
 	}
 	if review.trial.pending(change) {
 		if issue.Kind == "wide-table" {
-			return issueTitle(s, issue), manualAdvice(s, issue)
+			return issue.Title(s.effectiveLocale()), issue.Advice(s.effectiveLocale())
 		}
 		if issue.Kind == "diagram-text" {
 			if change.orientation == exportpdf.DiagramAuto {
@@ -195,13 +196,13 @@ func (review *publicationRepair) excerpts(s *model, p *publicationPanel, change 
 			return publication.DiagramPoints(issue.DiagramPt), s.local("仍小于 8 磅，请换方向或拆图", "Below 8 pt. Try another orientation or split.")
 		}
 		if issue.Kind == "orphan-heading" {
-			return issueTitle(s, issue), fmt.Sprintf(s.local("第 %d 页仍无法同页排下，请调整标题或版式", "Page %d still has no room. Adjust the heading or layout."), newPage+1)
+			return issue.Title(s.effectiveLocale()), fmt.Sprintf(s.local("第 %d 页仍无法同页排下，请调整标题或版式", "Page %d still has no room. Adjust the heading or layout."), newPage+1)
 		}
-		return issueTitle(s, issue), fmt.Sprintf(s.local("第 %d 页仍有孤行，请调整段落或版式", "Isolated line on page %d. Adjust the paragraph or layout."), newPage+1)
+		return issue.Title(s.effectiveLocale()), fmt.Sprintf(s.local("第 %d 页仍有孤行，请调整段落或版式", "Isolated line on page %d. Adjust the paragraph or layout."), newPage+1)
 	}
 	switch issue.Kind {
 	case "diagram-text":
-		return diagramOutcome(s, p.result.diagrams[issue.Block]), diagramOutcome(s, review.trial.result.diagrams[issue.Block])
+		return p.result.diagrams[issue.Block].Outcome(s.effectiveLocale()), review.trial.result.diagrams[issue.Block].Outcome(s.effectiveLocale())
 	case "wide-table":
 		format := s.local("%d 列 · 每列 %.1f mm", "%d columns · %.1f mm each")
 		old, newTable := p.result.proof.Tables[issue.Block], review.trial.result.proof.Tables[issue.Block]

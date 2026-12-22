@@ -354,7 +354,7 @@ func TestDocumentFindWithoutMatchRestoresActiveNativeEditor(t *testing.T) {
 				}
 			}
 			clickID(t, driver, findDocumentID)
-			if err := driver.SelectText(0, state.find.editor.RuneCount()); err != nil {
+			if err := driver.SelectText(0, state.find.input.Editor.RuneCount()); err != nil {
 				t.Fatal(err)
 			}
 			if err := driver.Type("Needle"); err != nil {
@@ -363,7 +363,7 @@ func TestDocumentFindWithoutMatchRestoresActiveNativeEditor(t *testing.T) {
 			if state.previewScroll <= 0 && state.html.scroll <= 0 {
 				t.Fatal("distant search did not move the viewport away from the active editor")
 			}
-			if err := driver.SelectText(0, state.find.editor.RuneCount()); err != nil {
+			if err := driver.SelectText(0, state.find.input.Editor.RuneCount()); err != nil {
 				t.Fatal(err)
 			}
 			if err := driver.Type("absent"); err != nil {

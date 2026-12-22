@@ -6,6 +6,7 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+
 	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/editing"
@@ -402,7 +403,7 @@ func applyRenderedTextEvent(state *model, event vivaapp.TextEvent, automaticPast
 			trimmed := strings.TrimLeft(lineBefore, " \t")
 			hrPending := event.Text == "-" && (trimmed == "-" || trimmed == "--")
 			if !hrPending && !editorcore.SmartPunctBlockedInLine(lineBefore) && !richBlockInsideCode(rich, caretByte) {
-				res := editorcore.TransformSmartPunct(lineBefore, event.Text, state.chineseUI())
+				res := editorcore.TransformSmartPunct(lineBefore, event.Text, state.effectiveLocale().Chinese())
 				if res.Matched {
 					delRunes := utf8.RuneCountInString(lineBefore[len(lineBefore)-res.DeleteBeforeBytes:])
 					if delRunes > 0 {
@@ -535,7 +536,7 @@ func applyRenderedTextEvent(state *model, event vivaapp.TextEvent, automaticPast
 				r := state.rich.validateRenderedReplacement(command.InsertText([]byte(rich.source), sel, inserted, state.session.Current().Newline()), value)
 				if r.Err != nil {
 					state.refuseRenderedInput(before, value)
-					state.message = state.commandErrorText(r.Err)
+					state.message = command.ErrorText(state.effectiveLocale(), r.Err)
 					return vivaapp.TextStateOf(state.rich.input), nil
 				}
 				applyMarkdownCommandWithSelection(state, sel, r, false)

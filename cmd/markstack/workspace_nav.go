@@ -136,10 +136,10 @@ func closeWorkspace(state *model) bool {
 	state.tree.resetTreeCache()
 	state.tree.scroll = 0
 	state.visible = nil
-	if state.search != nil && state.search.String() != "" {
-		if _, composing := state.search.Composition(); !composing {
-			state.search = text.NewEditor("")
-			state.searchInput.Editor = state.search
+	if state.searchInput.Editor != nil && state.searchInput.Editor.String() != "" {
+		if _, composing := state.searchInput.Editor.Composition(); !composing {
+			state.searchInput.Editor = text.NewEditor("")
+
 		}
 	}
 	state.workspaceSearch.cancelWorkspaceSearch()

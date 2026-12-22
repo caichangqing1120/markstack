@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 	"github.com/yuin/goldmark/util"
+
 	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/editing"
@@ -183,8 +184,8 @@ func runInlineLinkAction(state *model, id gfx.ID) {
 		edit := &linkEdit{link: target}
 		edit.input.Editor = text.NewEditor(target.label)
 		state.sourceLink = sourceLinkSelection{document: doc, source: doc.Text(), inline: edit}
-		state.chrome.linkEditor = text.NewEditor(target.address)
-		state.chrome.linkEditor.SetSelection(text.Range{End: state.chrome.linkEditor.RuneCount()})
+		state.chrome.linkInput.Editor = text.NewEditor(target.address)
+		state.chrome.linkInput.Editor.SetSelection(text.Range{End: state.chrome.linkInput.Editor.RuneCount()})
 	case linkUnlinkID:
 		if doc.ReadOnly() {
 			return
@@ -279,7 +280,7 @@ func applyInlineLinkEdit(state *model, edit *linkEdit, destination string) {
 			at++
 		}
 		if !strings.HasPrefix(close[at:], in.Destination) {
-			state.message = state.commandErrorText(command.ErrInlineBoundary)
+			state.message = command.ErrorText(state.effectiveLocale(), command.ErrInlineBoundary)
 			return
 		}
 		close = close[:at] + destination + close[at+len(in.Destination):]

@@ -1026,7 +1026,7 @@ func TestSettingsV127TwoColumnControlsAndSearchKeywords(t *testing.T) {
 
 	// 2. Writing: Show formatting toolbar toggle + shortcut hint
 	clickID(t, driver, settingsWritingID)
-	wantShortcut := state.keybindingLabel(keybindings.ViewFormatBar)
+	wantShortcut := state.preferences.Shortcuts.Label(keybindings.ViewFormatBar)
 	if wantShortcut == "" || !hasText(driver, wantShortcut) {
 		t.Fatalf("expected ViewFormatBar shortcut %q in Show formatting toolbar description", wantShortcut)
 	}

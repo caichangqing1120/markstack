@@ -4,6 +4,7 @@ import (
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/icons"
 )
 
@@ -73,7 +74,7 @@ func (m menuBarController) paintTopExportMenu(canvas *gfx.Canvas, viewport ui.Re
 	reg := m.registry()
 	local := state.local
 	theme, palette := state.look()
-	theme.Metrics.FontSizeM = state.uiSize(12.5)
+	theme.Metrics.FontSizeM = state.preferences.UISize(12.5)
 	entries := m.buildTopExportMenuEntries()
 	const (
 		tileSectionH = float32(76)

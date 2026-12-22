@@ -3,18 +3,16 @@ package main
 import (
 	"fmt"
 	"math"
-	"path/filepath"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
-	"markstack/internal/session"
 	"markstack/internal/workspace"
 	"markstack/internal/workspace/treeindex"
 )
@@ -33,59 +31,6 @@ func paintSidebarBrand(canvas *gfx.Canvas, palette colors, bounds ui.Rect, local
 		brand := local("墨栈 MarkStack", "MarkStack")
 		canvas.Label(ellipsizeWeight(canvas, brand, labelW, palette.textSize(12.5), gfx.WeightSemibold), ui.Rect{X: 34, Y: 0, Width: labelW, Height: topBarHeight}, gfx.TextStyle{Size: palette.textSize(12.5), Weight: gfx.WeightSemibold, Color: palette.ink})
 	}
-}
-func tabDisplayLabels(tabs []*session.Document, local func(string, string) string) []string {
-	labels := make([]string, len(tabs))
-	if len(tabs) == 0 {
-		return labels
-	}
-	diskGroups := make(map[string][]int)
-	diskBases := make(map[string]bool)
-	for i, doc := range tabs {
-		if doc == nil {
-			continue
-		}
-		labels[i] = doc.Title
-		if doc.Path != "" {
-			base := strings.ToLower(recentPathBase(filepath.Clean(doc.Path)))
-			diskGroups[base] = append(diskGroups[base], i)
-			diskBases[base] = true
-			if doc.Title != "" {
-				diskBases[strings.ToLower(doc.Title)] = true
-			}
-		}
-	}
-	for _, indices := range diskGroups {
-		if len(indices) <= 1 {
-			continue
-		}
-		paths := make([]string, len(indices))
-		for k, idx := range indices {
-			paths[k] = tabs[idx].Path
-		}
-		disambiguated := sidebarRecentLabels(paths)
-		for k, idx := range indices {
-			if disambiguated[k] != "" {
-				labels[idx] = disambiguated[k]
-			}
-		}
-	}
-	unsavedSuffix := local(" (未保存)", " (unsaved)")
-	for i, doc := range tabs {
-		if doc != nil && doc.Path == "" && diskBases[strings.ToLower(doc.Title)] {
-			labels[i] = doc.Title + unsavedSuffix
-		}
-	}
-	return labels
-}
-func tabTooltipHint(doc *session.Document, local func(string, string) string) string {
-	if doc == nil {
-		return ""
-	}
-	if doc.Path != "" {
-		return doc.Path
-	}
-	return doc.Title + local("（未保存）", " (unsaved)")
 }
 
 const (
@@ -187,17 +132,17 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 		reserveRight = 72
 	}
 	paintSidebarBrand(canvas, palette, bounds, local, reserveRight)
-	iconButton(canvas, sidebarToggleID, icons.PanelLeft, "", state.keybindingHint(local("收起侧边栏", "Hide sidebar"), keybindings.ViewSidebar), ui.Rect{X: bounds.Width - 36, Y: (topBarHeight - 26) / 2, Width: 26, Height: 26}, true, false, palette, func() { state.sidebar = false })
+	iconButton(canvas, sidebarToggleID, icons.PanelLeft, "", state.preferences.Shortcuts.Hint(local("收起侧边栏", "Hide sidebar"), keybindings.ViewSidebar), ui.Rect{X: bounds.Width - 36, Y: (topBarHeight - 26) / 2, Width: 26, Height: 26}, true, false, palette, func() { state.sidebar = false })
 
 	const footerHeight = float32(40)
 	footerTop := bounds.Y + bounds.Height - footerHeight
-	searchHint := state.keybindingHint(local("筛选文件名", "Filter files"), keybindings.SearchFilename)
+	searchHint := state.preferences.Shortcuts.Hint(local("筛选文件名", "Filter files"), keybindings.SearchFilename)
 
 	if state.session.Root == "" {
 		iconButton(canvas, workspaceOpenID, icons.Search, "", local("工作区全文搜索", "Search workspace content"), ui.Rect{X: bounds.Width - 66, Y: (topBarHeight - 26) / 2, Width: 26, Height: 26}, false, false, palette, state.openWorkspaceSearch)
 		state.tree.nameRect = ui.Rect{}
 		emptyTop := float32(topBarHeight + 8)
-		query := state.search.String()
+		query := state.searchInput.Editor.String()
 		if canvas.Focused() == searchID || state.focusRequest == searchID || query != "" {
 			searchW := max(40, bounds.Width-20)
 			if query != "" {
@@ -213,8 +158,8 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 			})
 			if query != "" {
 				iconButton(canvas, clearSearchID, icons.X, "", local("清空文件筛选", "Clear file filter"), ui.Rect{X: searchBounds.X + searchBounds.Width + 2, Y: searchBounds.Y, Width: 24, Height: 28}, false, false, palette, func() {
-					state.search = text.NewEditor("")
-					state.searchInput.Editor = state.search
+					state.searchInput.Editor = text.NewEditor("")
+
 					state.focusRequest = searchID
 				})
 			}
@@ -236,7 +181,7 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 
 	// Unified search bar: single rounded filter container with leading search icon, optional clear button, and embedded [全文] pill
 	searchY := headerY + 32
-	query := state.search.String()
+	query := state.searchInput.Editor.String()
 	focusedSearch := canvas.Focused() == searchID
 	filterShell := ui.Rect{X: 10, Y: searchY, Width: max(76, bounds.Width-20), Height: 28}
 	shellFill := palette.elevated.Mix(palette.sidebar, 0.25)
@@ -273,8 +218,8 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 	})
 	if query != "" {
 		iconButton(canvas, clearSearchID, icons.X, "", local("清空文件筛选", "Clear file filter"), ui.Rect{X: fullPillRect.X - 23, Y: searchY + 3, Width: 21, Height: 22}, false, false, palette, func() {
-			state.search = text.NewEditor("")
-			state.searchInput.Editor = state.search
+			state.searchInput.Editor = text.NewEditor("")
+
 			state.focusRequest = searchID
 		})
 	}
@@ -424,7 +369,7 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 		}
 		canvas.DrawIcon(icon, ui.Rect{X: row.Content.X + 4, Y: row.Content.Y + (row.Content.Height-iconSizeMD)/2, Width: iconSizeMD, Height: iconSizeMD}, iconColor)
 		labelRect := ui.Rect{X: row.Content.X + 29, Y: row.Content.Y, Width: max(0, row.Content.Width-29-rightReserve), Height: row.Content.Height}
-		canvas.Label(ellipsizeWeight(canvas, state.navigationDocumentTitle(node.Name), labelRect.Width, textSize, weight), labelRect, gfx.TextStyle{Size: textSize, Weight: weight, Color: textColor})
+		canvas.Label(ellipsizeWeight(canvas, state.preferences.NavigationDocumentTitle(node.Name), labelRect.Width, textSize, weight), labelRect, gfx.TextStyle{Size: textSize, Weight: weight, Color: textColor})
 		if showActions {
 			paintTreeRowActions(state, canvas, palette, ui.Rect{X: state.tree.rect.X, Y: row.Content.Y, Width: state.tree.rect.Width, Height: row.Content.Height}, node.Path, false)
 		}

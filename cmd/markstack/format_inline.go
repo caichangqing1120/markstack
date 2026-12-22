@@ -2,17 +2,19 @@ package main
 
 import (
 	"errors"
-	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/markdown"
-	"github.com/vivaui/viva/text"
-	"markstack/cmd/markstack/vivaapp"
-	"markstack/internal/editing"
-	"markstack/internal/markdownedit"
-	"markstack/internal/session"
 	"regexp"
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/markdown"
+	"github.com/vivaui/viva/text"
+
+	"markstack/cmd/markstack/vivaapp"
+	"markstack/internal/editing"
+	"markstack/internal/markdownedit"
+	"markstack/internal/session"
 )
 
 func (state *model) commitFormat(context formatContext, start, end int, value string, caret, targetByte int, kind markdownedit.Kind, cell int) {
@@ -288,7 +290,7 @@ func (state *model) formatInline(command formatCommand) {
 					dest := strings.TrimSpace(clipVal)
 					lower := strings.ToLower(dest)
 					if (strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://")) && markdownedit.SafeLinkURL(dest) {
-						state.chrome.linkEditor = text.NewEditor(dest)
+						state.chrome.linkInput.Editor = text.NewEditor(dest)
 						state.applyLinkBlock()
 					}
 				}

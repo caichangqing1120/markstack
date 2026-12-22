@@ -7,10 +7,10 @@ import (
 	"strings"
 
 	"markstack/cmd/markstack/vivaapp"
-
 	"markstack/internal/exporthtml"
 	"markstack/internal/exportpng"
 	"markstack/internal/session"
+	"markstack/internal/themepack"
 	"markstack/internal/workspace"
 )
 
@@ -59,7 +59,7 @@ func (state *model) activeShareCardTheme() string {
 	if effectiveDarkMode(state) {
 		return exportpng.ShareThemeDark
 	}
-	if canonicalThemeKey(state.preferences.ReadingTheme) == "amber" {
+	if themepack.CanonicalKey(state.preferences.ReadingTheme) == "amber" {
 		return exportpng.ShareThemeParchment
 	}
 	return exportpng.ShareThemePaper

@@ -21,7 +21,7 @@ func indentSource(state *model, outdent bool) {
 		return
 	}
 	source := current.Text()
-	edits, after := sourceIndentReplacements(source, selection, current.Editor.Caret(), outdent, state.codeTabSize())
+	edits, after := sourceIndentReplacements(source, selection, current.Editor.Caret(), outdent, state.preferences.TabWidth())
 	if len(edits) == 0 {
 		return
 	}

@@ -12,6 +12,7 @@ import (
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/docfind"
@@ -32,10 +33,10 @@ type renderedMatch struct {
 }
 
 func (find *findController) compositionFocus() gfx.ID {
-	if _, composing := find.editor.Composition(); composing {
+	if _, composing := find.input.Editor.Composition(); composing {
 		return findInputID
 	}
-	if _, composing := find.replaceEditor.Composition(); composing {
+	if _, composing := find.replaceInput.Editor.Composition(); composing {
 		return replaceInputID
 	}
 	return gfx.ID{}
@@ -130,7 +131,7 @@ func syncDocumentFind(state *model) {
 	if current == nil {
 		return
 	}
-	query, source := state.find.editor.CommittedString(), current.Editor.CommittedString()
+	query, source := state.find.input.Editor.CommittedString(), current.Editor.CommittedString()
 	if state.find.engine.ScopeDocument != current.ID {
 		state.find.engine.ScopeValid = false
 	} else if state.find.engine.ScopeValid && state.find.engine.Source != source {
@@ -395,14 +396,14 @@ func replaceDocumentMatches(state *model, all bool) {
 		return
 	}
 	before := current.Text()
-	replacement := state.find.replaceEditor.CommittedString()
+	replacement := state.find.replaceInput.Editor.CommittedString()
 	if strings.IndexByte(replacement, 0) >= 0 {
 		state.message = state.local("替换文本包含 NUL 字节，已取消", "Replacement text contains a NUL byte; canceled")
 		return
 	}
 	prevIndex := state.find.index
 	if renderedMarkdownReplaceAvailable(state.mode, state.session.Current()) {
-		message, changed := state.find.replaceRenderedMarkdownMatches(current, state.parsed.Blocks, before, replacement, all, state.local, state.commandErrorText)
+		message, changed := state.find.replaceRenderedMarkdownMatches(current, state.parsed.Blocks, before, replacement, all, state.effectiveLocale())
 		if changed || message != "" {
 			state.message = message
 		}
@@ -598,7 +599,7 @@ func paintDocumentFind(state *model, canvas *gfx.Canvas, theme ui.Theme, palette
 	if state.find.err != "" {
 		findTheme.Input = palette.danger
 	}
-	query := state.find.editor.String()
+	query := state.find.input.Editor.String()
 	focused := canvas.Focused() == findInputID
 	components.PaintInput(canvas, findTheme, field, components.InputSnapshot{
 		ID: findInputID, Label: state.local("文内查找", "Find in document"), Value: query, Placeholder: state.local("查找当前文档…", "Find in document…"),
@@ -632,8 +633,8 @@ func paintDocumentFind(state *model, canvas *gfx.Canvas, theme ui.Theme, palette
 		replaceField := ui.Rect{X: bar.X + 8, Y: bar.Y + 44, Width: bar.Width - 166 - (scopeWidth - 36), Height: 28}
 		focused := canvas.Focused() == replaceInputID
 		components.PaintInput(canvas, findTheme, replaceField, components.InputSnapshot{
-			ID: replaceInputID, Label: state.local("替换文本", "Replacement text"), Value: state.find.replaceEditor.String(), Placeholder: state.local("替换为…", "Replace with…"),
-			Focused: focused, PlatformEditing: focused && state.find.replaceEditor.String() != "", ShowCaret: focused && state.find.replaceEditor.String() == "",
+			ID: replaceInputID, Label: state.local("替换文本", "Replacement text"), Value: state.find.replaceInput.Editor.String(), Placeholder: state.local("替换为…", "Replace with…"),
+			Focused: focused, PlatformEditing: focused && state.find.replaceInput.Editor.String() != "", ShowCaret: focused && state.find.replaceInput.Editor.String() == "",
 		})
 		left := replaceField.X + replaceField.Width + 6
 		findCommand(canvas, findScopeID, scopeCaption, state.local("仅在选区中查找", "Find in selection only"), ui.Rect{X: left, Y: bar.Y + 45, Width: scopeWidth, Height: 26}, state.find.selectedOnly, flagsEnabled && (state.find.engine.ScopeValid || state.find.selectedOnly), palette, func() {

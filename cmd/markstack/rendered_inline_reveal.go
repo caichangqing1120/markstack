@@ -9,6 +9,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
@@ -339,12 +340,12 @@ func (state *model) anchorInlineReveal(canvas *gfx.Canvas, bounds ui.Rect) {
 		return
 	}
 	_, width := state.markdownColumn(bounds)
-	size, lineHeight, weight := state.readingSize(), state.markdownBodyLineHeight(state.readingSize()), float32(gfx.WeightRegular)
+	size, lineHeight, weight := float32(state.preferences.ReadingSize), state.preferences.BodyLineHeight(float32(state.preferences.ReadingSize)), float32(gfx.WeightRegular)
 	row := ui.Rect{Width: width}
 	inset, size, weight := renderedTextGeometry(&state.parsed, rich.index, row, state.dark, size)
-	inset -= state.revealedTaskInset(rich.index, width, state.readingSize())
+	inset -= state.revealedTaskInset(rich.index, width, float32(state.preferences.ReadingSize))
 	if rich.block.Kind == markdownedit.Heading {
-		_, lineHeight = markdownHeadingGeometry(state.parsed.Blocks[rich.index].Level, state.dark, state.readingSize())
+		_, lineHeight = markdownHeadingGeometry(state.parsed.Blocks[rich.index].Level, state.dark, float32(state.preferences.ReadingSize))
 	}
 	rich.wrapCache.rows = canvas.WrapRows(rich.wrapCache.rows[:0], rich.input.String(), size, weight, width-inset)
 	at := byteOffsetOfRune(rich.input.String(), rich.input.Caret())

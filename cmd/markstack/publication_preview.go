@@ -7,7 +7,10 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/publication"
+	"markstack/internal/session"
+	"markstack/internal/themepack"
 )
 
 var publicationPreviewLinks = controlTree.Sub(page, controlTree.Name("publication-links"))
@@ -88,9 +91,9 @@ func (p *publicationPanel) paintProofPage(s *model, c *gfx.Canvas, box, pageBox 
 	left, y := pageBox.X, pageBox.Y
 	width, _ := proof.PageSize(i)
 	scale := pageBox.Width / float32(width)
-	spec, _ := lookupThemeFamily("paper")
+	spec, _ := themepack.LookupFamily("paper")
 	appearance := markdownAppearanceFor(false, workbenchPaletteForSpec(spec, false))
-	serif := gfx.FontFamily(resolveBodyFontFamily("serif", s.aux.fontFamilies))
+	serif := gfx.FontFamily(session.ResolveBodyFontFamily("serif", s.aux.fontFamilies))
 	c.Elevate(pageBox, 1, gfx.ShadowXS)
 	paper := ui.RGB(255, 255, 255)
 	if proof.Paper != 0 {
@@ -116,7 +119,7 @@ func (p *publicationPanel) paintProofPage(s *model, c *gfx.Canvas, box, pageBox 
 			}
 			if op.Mono {
 				style.Mono = true
-				style.Face = gfx.FontFamily(bundledCodeFamily)
+				style.Face = gfx.FontFamily(session.BundledCodeFamily)
 				style.MonoFace = markdownCodeFace
 			}
 			rect.Height = max(size*1.4, rect.Height)

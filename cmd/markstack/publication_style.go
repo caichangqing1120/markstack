@@ -8,8 +8,11 @@ import (
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/exporthtml"
 	"markstack/internal/publication"
+	"markstack/internal/session"
+	"markstack/internal/themepack"
 )
 
 // The desktop reading surface interprets only these presentation properties.
@@ -22,7 +25,7 @@ type articleStyle struct {
 }
 
 func (p *publicationPanel) articleStyle(s *model, available float32) articleStyle {
-	spec, _ := lookupThemeFamily("paper")
+	spec, _ := themepack.LookupFamily("paper")
 	pal := workbenchPaletteForSpec(spec, false)
 	a := markdownAppearanceFor(false, pal)
 	a.curated = true
@@ -54,8 +57,8 @@ func (p *publicationPanel) articleStyle(s *model, available float32) articleStyl
 		}
 	}
 	if p.options.Target == publication.HTML {
-		st.family = resolveBodyFontFamily(p.options.BodyFont, s.aux.fontFamilies)
-		if f := p.request.html.BodyFontFamily; f != "" && p.options.BodyFont == p.request.prefs.BodyFont && s.fontAvailable(f) {
+		st.family = session.ResolveBodyFontFamily(p.options.BodyFont, s.aux.fontFamilies)
+		if f := p.request.html.BodyFontFamily; f != "" && p.options.BodyFont == p.request.prefs.BodyFont && session.FontAvailable(s.aux.fontFamilies, f) {
 			st.family = f
 		}
 		st.applyCSS(p.result.htmlCSS)
@@ -66,7 +69,7 @@ func (p *publicationPanel) articleStyle(s *model, available float32) articleStyl
 		st.leading = float32(word.LineSpacing) / 240
 		st.left, st.right = float32(word.Left)/15, float32(word.Right)/15
 		st.top, st.bottom = float32(word.Top)/15, float32(word.Bottom)/15
-		if word.Font != "" && s.fontAvailable(word.Font) {
+		if word.Font != "" && session.FontAvailable(s.aux.fontFamilies, word.Font) {
 			st.family = word.Font
 		}
 		st.appearance.palette.ink = parseHexUIColor(word.Ink, st.appearance.palette.ink)
@@ -161,7 +164,7 @@ func (st articleStyle) textStyle(s *model) components.MarkdownStyle {
 	style := s.markdownStyle(st.size, float32(math.Round(float64(st.size*st.leading))))
 	family := st.family
 	if family == "serif" || family == "" {
-		family = resolveBodyFontFamily(family, s.aux.fontFamilies)
+		family = session.ResolveBodyFontFamily(family, s.aux.fontFamilies)
 	}
 	if family != "" {
 		style.Face = gfx.FontFamily(family)

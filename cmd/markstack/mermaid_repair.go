@@ -16,10 +16,6 @@ import (
 
 const mermaidNoteHeight = 34
 
-func mermaidInvalidMessage(state *model) string {
-	return i18n.Text(state.effectiveLocale(), "ui.mermaid.error.invalid")
-}
-
 func mermaidMessage(locale string, d *diagramrender.Diagnostic) string {
 	lang := i18n.Locale(locale)
 	return i18n.Text(lang, "ui.mermaid.error.line", d.Line, i18n.Text(lang, "ui.mermaid.error."+d.Reason))

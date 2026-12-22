@@ -1,18 +1,21 @@
 package main
 
 import (
+	"strings"
+	"unicode/utf8"
+
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
+	"markstack/internal/i18n"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
 	"markstack/internal/session"
-	"strings"
-	"unicode/utf8"
 )
 
 const tableCellCaretWidth = 2
@@ -473,47 +476,6 @@ func focusMarkdownGap(state *model, current *session.Document, position int) gfx
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
 }
 
-func tableActionShortcut(state *model, action markdownedit.TableAction) string {
-	switch action {
-	case markdownedit.TableFormat, markdownedit.RowDuplicate, markdownedit.RowMoveUp, markdownedit.RowMoveDown,
-		markdownedit.ColumnSortAsc, markdownedit.ColumnSortDesc, markdownedit.TableAppendSumRow, markdownedit.TableAppendAvgRow:
-		return ""
-	}
-	return state.keybindingLabel(keybindings.TableRowAbove + keybindings.Action(action))
-}
-
-func tableActionLabel(state *model, action markdownedit.TableAction) string {
-	switch action {
-	case markdownedit.TableFormat:
-		return state.local("格式化表格", "Format table")
-	case markdownedit.RowDuplicate:
-		return state.local("复制当前行", "Duplicate row")
-	case markdownedit.RowMoveUp:
-		return state.local("上移当前行", "Move row up")
-	case markdownedit.RowMoveDown:
-		return state.local("下移当前行", "Move row down")
-	case markdownedit.ColumnSortAsc:
-		return state.local("按当前列升序排序", "Sort column ascending")
-	case markdownedit.ColumnSortDesc:
-		return state.local("按当前列降序排序", "Sort column descending")
-	case markdownedit.TableAppendSumRow:
-		return state.local("插入数值合计行 (SUM)", "Append SUM summary row")
-	case markdownedit.TableAppendAvgRow:
-		return state.local("插入数值均值行 (AVG)", "Append AVG summary row")
-	}
-	zh, en, _ := (keybindings.TableRowAbove + keybindings.Action(action)).Labels()
-	return state.local(zh, en)
-}
-
-func tableActionHint(state *model, action markdownedit.TableAction) string {
-	switch action {
-	case markdownedit.TableFormat, markdownedit.RowDuplicate, markdownedit.RowMoveUp, markdownedit.RowMoveDown,
-		markdownedit.ColumnSortAsc, markdownedit.ColumnSortDesc, markdownedit.TableAppendSumRow, markdownedit.TableAppendAvgRow:
-		return tableActionLabel(state, action)
-	}
-	return state.keybindingHint(tableActionLabel(state, action), keybindings.TableRowAbove+keybindings.Action(action))
-}
-
 func (table *tableEditor) actionVisible(action markdownedit.TableAction) bool {
 	return table.moreOpen || action == markdownedit.RowBelow && table.rowPlusVisible || action == markdownedit.ColumnRight && table.columnPlusVisible
 }
@@ -651,4 +613,45 @@ func (state *tableEditor) onTableMenuScrollPointer(event gfx.PointerEvent) gfx.E
 		return gfx.EventResult{}
 	}
 	return gfx.EventResult{Handled: true, Repaint: scroll.Drag(event)}
+}
+
+func tableActionLabel(locale i18n.Locale, action markdownedit.TableAction) string {
+	switch action {
+	case markdownedit.TableFormat:
+		return i18n.Legacy(locale, "格式化表格", "Format table")
+	case markdownedit.RowDuplicate:
+		return i18n.Legacy(locale, "复制当前行", "Duplicate row")
+	case markdownedit.RowMoveUp:
+		return i18n.Legacy(locale, "上移当前行", "Move row up")
+	case markdownedit.RowMoveDown:
+		return i18n.Legacy(locale, "下移当前行", "Move row down")
+	case markdownedit.ColumnSortAsc:
+		return i18n.Legacy(locale, "按当前列升序排序", "Sort column ascending")
+	case markdownedit.ColumnSortDesc:
+		return i18n.Legacy(locale, "按当前列降序排序", "Sort column descending")
+	case markdownedit.TableAppendSumRow:
+		return i18n.Legacy(locale, "插入数值合计行 (SUM)", "Append SUM summary row")
+	case markdownedit.TableAppendAvgRow:
+		return i18n.Legacy(locale, "插入数值均值行 (AVG)", "Append AVG summary row")
+	}
+	zh, en, _ := (keybindings.TableRowAbove + keybindings.Action(action)).Labels()
+	return i18n.Legacy(locale, zh, en)
+}
+
+func tableActionHint(locale i18n.Locale, bindings *keybindings.Overrides, action markdownedit.TableAction) string {
+	switch action {
+	case markdownedit.TableFormat, markdownedit.RowDuplicate, markdownedit.RowMoveUp, markdownedit.RowMoveDown,
+		markdownedit.ColumnSortAsc, markdownedit.ColumnSortDesc, markdownedit.TableAppendSumRow, markdownedit.TableAppendAvgRow:
+		return tableActionLabel(locale, action)
+	}
+	return bindings.Hint(tableActionLabel(locale, action), keybindings.TableRowAbove+keybindings.Action(action))
+}
+
+func tableActionShortcut(bindings *keybindings.Overrides, action markdownedit.TableAction) string {
+	switch action {
+	case markdownedit.TableFormat, markdownedit.RowDuplicate, markdownedit.RowMoveUp, markdownedit.RowMoveDown,
+		markdownedit.ColumnSortAsc, markdownedit.ColumnSortDesc, markdownedit.TableAppendSumRow, markdownedit.TableAppendAvgRow:
+		return ""
+	}
+	return bindings.Label(keybindings.TableRowAbove + keybindings.Action(action))
 }

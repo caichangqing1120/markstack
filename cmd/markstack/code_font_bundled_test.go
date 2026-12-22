@@ -8,10 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"markstack/assets"
-
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+
+	"markstack/assets"
+	"markstack/internal/session"
 )
 
 // Match the desktop lifecycle. A previous driver's Pango context may outlive
@@ -38,25 +39,25 @@ func TestBundledCodeFaceUsesJetBrainsMono(t *testing.T) {
 	if engine == nil {
 		t.Fatal("missing native text engine")
 	}
-	if family := gfx.MonoFamilyName(markdownCodeFace); family != bundledCodeFamily {
-		t.Fatalf("registered code family = %q, want %q", family, bundledCodeFamily)
+	if family := gfx.MonoFamilyName(markdownCodeFace); family != session.BundledCodeFamily {
+		t.Fatalf("registered code family = %q, want %q", family, session.BundledCodeFamily)
 	}
 	state := newModel()
-	if !strings.Contains(state.defaultFontLabel(fontCode), bundledCodeFamily) || state.codeFace() != markdownCodeFace {
+	if !strings.Contains(state.defaultFontLabel(session.FontCode), session.BundledCodeFamily) || state.codeFace() != markdownCodeFace {
 		t.Fatal("default code font and settings disagree")
 	}
 	state.aux.fontFamilies = enumerateFontFamilies()
-	if !state.fontAvailable(openSansFamily) || !state.fontAvailable(bundledCodeFamily) {
+	if !session.FontAvailable(state.aux.fontFamilies, session.OpenSansFamily) || !session.FontAvailable(state.aux.fontFamilies, session.BundledCodeFamily) {
 		t.Fatal("bundled families are missing from the native font list")
 	}
-	state.preferences.BodyFontFamily = openSansFamily
-	if face := state.bodyFace(); gfx.FontFamilyName(face) != openSansFamily || !slices.Equal(gfx.FontFallbacks(face), cjkFallbacks) {
+	state.preferences.BodyFontFamily = session.OpenSansFamily
+	if face := state.bodyFace(); gfx.FontFamilyName(face) != session.OpenSansFamily || !slices.Equal(gfx.FontFallbacks(face), cjkFallbacks) {
 		t.Fatalf("Open Sans body font or CJK fallback missing: %v", face)
 	}
 	if !slices.Equal(gfx.MonoFallbacks(state.codeFace()), codeFallbacks) {
 		t.Fatal("default code font lost its CJK fallback")
 	}
-	state.preferences.CodeFontFamily = bundledCodeFamily
+	state.preferences.CodeFontFamily = session.BundledCodeFamily
 	if state.codeFace() != markdownCodeFace {
 		t.Fatal("explicit JetBrains Mono differs from the default code font")
 	}
@@ -68,7 +69,7 @@ func TestBundledCodeFaceUsesJetBrainsMono(t *testing.T) {
 		t.Fatalf("code cell advance = %v at size %d", cell.Advance, size)
 	}
 	for _, weight := range []float32{gfx.WeightRegular, gfx.WeightBold} {
-		style := gfx.TextStyle{Face: gfx.FontFamily(bundledCodeFamily), Size: size, Weight: weight}
+		style := gfx.TextStyle{Face: gfx.FontFamily(session.BundledCodeFamily), Size: size, Weight: weight}
 		for _, value := range []string{"iiii", "WWWW"} {
 			width := engine.(gfx.FaceTextEngine).WidthFace(value, style)
 			if !typographyNear(width, 4*cell.Advance) {

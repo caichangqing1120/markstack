@@ -219,7 +219,7 @@ func (state *renderedEditor) virtualParagraphDepth() int {
 }
 
 func (state *model) virtualParagraphTop() float32 {
-	lineHeight := state.markdownBodyLineHeight(state.readingSize())
+	lineHeight := state.preferences.BodyLineHeight(float32(state.preferences.ReadingSize))
 	height := float32(max(1, len(state.rich.wrapCache.rows))) * lineHeight
 	paragraphGap := markdownParagraphGap(state.dark, 0)
 	top := state.preview.Height() - height - paragraphGap
@@ -283,8 +283,8 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 		mapping = renderedMapping(&state.parsed, blocks)
 	}
 	x, width := state.markdownColumn(bounds)
-	baseSize := state.readingSize()
-	bodyLineHeight := state.markdownBodyLineHeight(baseSize)
+	baseSize := float32(state.preferences.ReadingSize)
+	bodyLineHeight := state.preferences.BodyLineHeight(baseSize)
 	y := bounds.Y + previewTopInset - state.previewScroll
 	canvas.Clip(bounds)
 	defer canvas.Unclip()

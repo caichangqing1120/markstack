@@ -51,8 +51,8 @@ func movePublicationSettings(state *model, from, to string, nodes []workspace.No
 	}
 	move(from, to)
 	for _, node := range nodes {
-		if !node.Dir && node.Path != from && hasPathPrefix(node.Path, from) {
-			move(node.Path, rebasePrefixedPath(node.Path, from, to))
+		if !node.Dir && node.Path != from && workspace.HasPathPrefix(node.Path, from) {
+			move(node.Path, workspace.RebasePath(node.Path, from, to))
 		}
 	}
 }

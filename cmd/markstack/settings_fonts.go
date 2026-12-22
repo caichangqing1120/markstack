@@ -1,16 +1,15 @@
 package main
 
 import (
-	"cmp"
-	"slices"
 	"strings"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
-	"markstack/cmd/markstack/vivaapp"
 
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/icons"
+	"markstack/internal/session"
 )
 
 var (
@@ -26,73 +25,21 @@ var (
 	enumerateFontFamilies = vivaapp.FontFamilies
 )
 
-type fontChoice struct {
-	Family    string
-	Available bool
-}
-
 type fontPickerState struct {
 	open, preview bool
-	slot          fontSlot
+	slot          session.FontSlot
 	family        string
 	query         *text.Editor
 	input         vivaapp.TextInput
 	queryValue    string
 	feedback      string
 	installed     []string
-	choices       []fontChoice
+	choices       []session.FontChoice
 	selected, top int
 	listBounds    ui.Rect
 }
 
-func installedFontChoices(installed []string, query string) []fontChoice {
-	query = strings.ToLower(strings.TrimSpace(query))
-	seen := make(map[string]bool, len(installed))
-	var choices []fontChoice
-	for _, name := range installed {
-		family := strings.TrimSpace(name)
-		key := strings.ToLower(family)
-		if key == "" || seen[key] || !strings.Contains(key, query) {
-			continue
-		}
-		seen[key] = true
-		choices = append(choices, fontChoice{Family: family, Available: true})
-	}
-	slices.SortFunc(choices, func(first, second fontChoice) int {
-		return strings.Compare(strings.ToLower(first.Family), strings.ToLower(second.Family))
-	})
-	return choices
-}
-
-// Show the bundled family first, then other recommended installed fonts.
-func fontChoiceRank(slot fontSlot, family string) int {
-	primary := openSansFamily
-	if slot == fontCode {
-		primary = bundledCodeFamily
-	}
-	if strings.EqualFold(family, primary) {
-		return 0
-	}
-	candidates := editorialSerifFamilies
-	if slot == fontCode {
-		if strings.EqualFold(family, "Sarasa Mono SC") || strings.EqualFold(family, "等距更纱黑体 SC") {
-			return 1
-		}
-		candidates = editorialMonoFamilies
-	} else if slot == fontUI {
-		candidates = []string{"Inter", "SF Pro Text", "Segoe UI", "PingFang SC", "Noto Sans CJK SC", "Noto Sans"}
-	}
-	if slices.ContainsFunc(candidates, func(candidate string) bool { return strings.EqualFold(candidate, family) }) {
-		return 1
-	}
-	return 2
-}
-
-func recommendedFont(slot fontSlot, family string) bool {
-	return fontChoiceRank(slot, family) < 2
-}
-
-func (state *model) openFontPicker(slot fontSlot) {
+func (state *model) openFontPicker(slot session.FontSlot) {
 	state.closeFontPicker()
 	installed := enumerateFontFamilies()
 	state.aux.fontFamilies = installed
@@ -117,23 +64,7 @@ func (state *model) filterFontPicker() {
 		return
 	}
 	picker.queryValue = query
-	picker.choices = installedFontChoices(picker.installed, query)
-	if query == "" {
-		slices.SortStableFunc(picker.choices, func(first, second fontChoice) int {
-			return cmp.Compare(fontChoiceRank(picker.slot, first.Family), fontChoiceRank(picker.slot, second.Family))
-		})
-		picker.choices = append([]fontChoice{{Available: true}}, picker.choices...)
-	}
-	stored := state.preferences.UIFontFamily
-	if picker.slot == fontBody {
-		stored = state.preferences.BodyFontFamily
-	} else if picker.slot == fontCode {
-		stored = state.preferences.CodeFontFamily
-	}
-	if stored != "" && strings.Contains(strings.ToLower(stored), strings.ToLower(query)) &&
-		!slices.ContainsFunc(picker.choices, func(choice fontChoice) bool { return strings.EqualFold(choice.Family, stored) }) {
-		picker.choices = append([]fontChoice{{Family: stored}}, picker.choices...)
-	}
+	picker.choices = state.preferences.FontChoices(picker.slot, picker.installed, query)
 	picker.selected, picker.top = 0, 0
 	if query != "" && len(picker.choices) != 0 {
 		state.previewFontChoice(0)
@@ -169,7 +100,7 @@ func (state *model) applyFontChoice() {
 		return
 	}
 	if err := state.setFontFamily(picker.slot, picker.choices[picker.selected].Family); err != nil {
-		picker.feedback = state.settingsErrorText(err)
+		picker.feedback = session.PreferencesErrorText(state.effectiveLocale(), err)
 		return
 	}
 	state.closeFontPicker()
@@ -264,9 +195,9 @@ func (view settingsView) paintFontPicker(viewport ui.Rect) {
 	query := ui.Rect{X: box.X + 16, Y: box.Y + 49, Width: box.Width - 32, Height: 32}
 	view.paintSearchInput(query, fontPickerSearchID, state.local("搜索已安装字体", "Search installed fonts"), state.local("输入中文或英文字体名称…", "Type a font family name…"), picker.query.String())
 	sample := gfx.TextStyle{Size: 18, Color: palette.ink, Face: gfx.FontFamily(picker.family)}
-	if picker.slot == fontBody {
+	if picker.slot == session.FontBody {
 		sample.Face = state.bodyFace()
-	} else if picker.slot == fontCode {
+	} else if picker.slot == session.FontCode {
 		sample.Mono, sample.MonoFace = true, state.codeFace()
 	}
 	canvas.Label("墨栈 Aa 0123 · 中文 English 日本語 한국어", ui.Rect{X: box.X + 18, Y: box.Y + 91, Width: box.Width - 36, Height: 34}, sample)
@@ -282,7 +213,7 @@ func (view settingsView) paintFontPicker(viewport ui.Rect) {
 			canvas.Rounded(row, radiusMD, palette.selected)
 		}
 		name := choice.Family
-		if name == "" && picker.slot == fontCode {
+		if name == "" && picker.slot == session.FontCode {
 			// The next row lets the user pin a family independently of the default.
 			name = state.local("默认代码字体", "Default code font")
 		} else if name == "" {
@@ -291,7 +222,7 @@ func (view settingsView) paintFontPicker(viewport ui.Rect) {
 		description := ""
 		if !choice.Available {
 			description = state.local("未安装 · 使用系统回退", "Not installed · system fallback")
-		} else if recommendedFont(picker.slot, choice.Family) {
+		} else if session.RecommendedFont(picker.slot, choice.Family) {
 			description = state.local("精选", "Recommended")
 		}
 		canvas.Label(name, ui.Rect{X: row.X + 10, Y: row.Y, Width: row.Width - 178, Height: row.Height}, gfx.TextStyle{Size: 13, Color: palette.ink, Face: gfx.FontFamily(choice.Family)})
@@ -316,11 +247,11 @@ func (view settingsView) paintFontPicker(viewport ui.Rect) {
 func (view settingsView) paintFontSlots(bounds ui.Rect) {
 	card := view.group(bounds, view.state.local("独立字体", "Independent Fonts"), 3)
 	for slot, label := range []string{view.state.local("界面字体", "Interface font"), view.state.local("正文字体", "Body font"), view.state.local("代码字体", "Code font")} {
-		font := fontSlot(slot)
+		font := session.FontSlot(slot)
 		family := view.state.fontFamily(font)
 		if family == "" {
 			family = view.state.defaultFontLabel(font)
-		} else if !view.state.fontAvailable(family) {
+		} else if !session.FontAvailable(view.state.aux.fontFamilies, family) {
 			family += view.state.local("（回退）", " (fallback)")
 		}
 		row := view.row(card, slot, label, settingsLongControl)
@@ -328,11 +259,11 @@ func (view settingsView) paintFontSlots(bounds ui.Rect) {
 	}
 }
 
-func (state *model) defaultFontLabel(slot fontSlot) string {
+func (state *model) defaultFontLabel(slot session.FontSlot) string {
 	switch slot {
-	case fontBody:
+	case session.FontBody:
 		return state.local("跟随正文预设", "Follow body preset")
-	case fontCode:
+	case session.FontCode:
 		if family := gfx.MonoFamilyName(markdownCodeFace); family != "" {
 			return state.local("默认", "Default") + " · " + family
 		}

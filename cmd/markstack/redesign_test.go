@@ -44,7 +44,7 @@ func TestRedesignAppearancePopoverControls(t *testing.T) {
 	clickID(t, driver, popFocusToggleID)
 	clickID(t, driver, popFormatBarToggleID)
 
-	if !state.dark || state.preferences.ReadingTheme != "pine" || state.readingSize() != 18 ||
+	if !state.dark || state.preferences.ReadingTheme != "pine" || float32(state.preferences.ReadingSize) != 18 ||
 		state.preferences.LineSpacing != "relaxed" || state.preferences.EditorWidth != "wide" ||
 		!state.preferences.TypewriterMode || !state.preferences.FocusMode || state.preferences.HideFormatBar {
 		t.Fatalf("appearance popover preferences did not apply: dark=%v prefs=%+v", state.dark, state.preferences)

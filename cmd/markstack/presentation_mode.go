@@ -233,7 +233,7 @@ func (state *model) paintPresentationOverlay(canvas *gfx.Canvas, theme ui.Theme,
 	}
 	p.bodyRect = body
 
-	slideSize := min(float32(22), max(float32(18), state.readingSize()*1.28))
+	slideSize := min(float32(22), max(float32(18), float32(state.preferences.ReadingSize)*1.28))
 	lineH := slideSize * 1.62
 	fonts := state.fontLayoutIdentity(canvas)
 	if p.layoutSlide != slideSrc || p.layoutW != body.Width || p.layoutSize != slideSize || p.layoutDark != state.dark || p.layoutThm != state.preferences.ReadingTheme || p.layoutFonts != fonts || p.preview.hooks.locale != string(state.effectiveLocale()) {

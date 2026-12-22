@@ -2,11 +2,15 @@ package main
 
 import (
 	"fmt"
+	"strings"
+	"unicode/utf8"
+
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
 	"markstack/internal/icons"
@@ -14,8 +18,6 @@ import (
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
 	"markstack/internal/session"
-	"strings"
-	"unicode/utf8"
 )
 
 func paintTableToolbar(state *model, canvas *gfx.Canvas, palette colors, clip, tableBounds ui.Rect) {
@@ -97,7 +99,7 @@ func paintTableToolbar(state *model, canvas *gfx.Canvas, palette colors, clip, t
 			canvas.RoundedBorder(moreControl, radiusSM, 1.5, palette.accent, ui.Color{})
 		}
 		canvas.DrawIcon(icons.Ellipsis, ui.Rect{X: moreControl.X + 5, Y: moreControl.Y + 4, Width: 16, Height: 16}, iconInk)
-		canvas.HitWithOptions(tableMoreID, moreControl, state.local("更多表格操作", "More table actions"), gfx.HitOptions{Role: gfx.RoleButton, Hint: state.keybindingHint(state.local("更多表格操作（行、列、对齐、删除）", "More table actions (rows, columns, alignment, delete)"), keybindings.TableMore), Selected: table.moreOpen, Expanded: table.moreOpen})
+		canvas.HitWithOptions(tableMoreID, moreControl, state.local("更多表格操作", "More table actions"), gfx.HitOptions{Role: gfx.RoleButton, Hint: state.preferences.Shortcuts.Hint(state.local("更多表格操作（行、列、对齐、删除）", "More table actions (rows, columns, alignment, delete)"), keybindings.TableMore), Selected: table.moreOpen, Expanded: table.moreOpen})
 	}
 	overlaps := func(a, b ui.Rect) bool {
 		return a.X < b.X+b.Width && a.X+a.Width > b.X && a.Y < b.Y+b.Height && a.Y+a.Height > b.Y
@@ -124,7 +126,7 @@ func paintTableToolbar(state *model, canvas *gfx.Canvas, palette colors, clip, t
 			Width:  aiIconSize,
 			Height: aiIconSize,
 		}, aiInk)
-		canvas.HitWithOptions(tableAIActionID, aiControl, state.local("AI 助手", "AI Assistant"), gfx.HitOptions{Role: gfx.RoleButton, Hint: state.keybindingHint(state.local("用 AI 改写或分析当前表格", "Ask AI to edit or explain this table"), keybindings.AIQuickPrompt)})
+		canvas.HitWithOptions(tableAIActionID, aiControl, state.local("AI 助手", "AI Assistant"), gfx.HitOptions{Role: gfx.RoleButton, Hint: state.preferences.Shortcuts.Hint(state.local("用 AI 改写或分析当前表格", "Ask AI to edit or explain this table"), keybindings.AIQuickPrompt)})
 	}
 	if !table.moreOpen {
 		paintTableReorder(state, canvas, palette, clip, tableBounds, rowTop, columnRight, columnOnRow, moreControl.X < tableBounds.X)
@@ -138,7 +140,7 @@ func paintTableToolbar(state *model, canvas *gfx.Canvas, palette colors, clip, t
 		return
 	}
 	theme, _ := state.look()
-	theme.Metrics.FontSizeM = state.uiSize(13)
+	theme.Metrics.FontSizeM = state.preferences.UISize(13)
 	groups := [...][]markdownedit.TableAction{
 		{markdownedit.RowAbove, markdownedit.RowBelow, markdownedit.RowDelete},
 		{markdownedit.ColumnLeft, markdownedit.ColumnRight, markdownedit.ColumnDelete},
@@ -151,7 +153,7 @@ func paintTableToolbar(state *model, canvas *gfx.Canvas, palette colors, clip, t
 			count++
 			icon := tableActionIcon(action)
 			item := components.DropdownMenuItem{
-				Label: tableActionLabel(state, action), Shortcut: tableActionShortcut(state, action), Icon: icon, Inset: len(icon.Commands) == 0,
+				Label: tableActionLabel(state.effectiveLocale(), action), Shortcut: tableActionShortcut(&state.preferences.Shortcuts, action), Icon: icon, Inset: len(icon.Commands) == 0,
 			}
 			menuWidth = max(menuWidth, components.DropdownMenuItemWidth(canvas, theme, prepareDropdownItemKbd(canvas, item, palette)))
 		}
@@ -173,9 +175,9 @@ func paintTableToolbar(state *model, canvas *gfx.Canvas, palette colors, clip, t
 			icon := tableActionIcon(action)
 			opt := components.DropdownMenuItem{
 				ID:       tableActions.At(int(action)),
-				Label:    tableActionLabel(state, action),
-				Hint:     tableActionHint(state, action),
-				Shortcut: tableActionShortcut(state, action),
+				Label:    tableActionLabel(state.effectiveLocale(), action),
+				Hint:     tableActionHint(state.effectiveLocale(), &state.preferences.Shortcuts, action),
+				Shortcut: tableActionShortcut(&state.preferences.Shortcuts, action),
 				Icon:     icon,
 				Inset:    len(icon.Commands) == 0,
 			}
@@ -234,7 +236,7 @@ func paintTableEdgeButton(state *model, canvas *gfx.Canvas, palette colors, id g
 	if canvas.FocusVisible() == id {
 		canvas.RoundedBorder(bounds, radiusSM, 1.5, palette.accent, ui.Color{})
 	}
-	canvas.HitWithOptions(id, bounds, tableActionLabel(state, action), gfx.HitOptions{Role: gfx.RoleButton, Hint: tableActionHint(state, action)})
+	canvas.HitWithOptions(id, bounds, tableActionLabel(state.effectiveLocale(), action), gfx.HitOptions{Role: gfx.RoleButton, Hint: tableActionHint(state.effectiveLocale(), &state.preferences.Shortcuts, action)})
 }
 
 func tableCellEditUnavailable(state *model, start, end int) gfx.EventResult {

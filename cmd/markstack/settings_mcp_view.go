@@ -1,13 +1,15 @@
 package main
 
 import (
+	"strconv"
+	"strings"
+
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/aiclient"
 	"markstack/internal/icons"
 	"markstack/internal/mcpserver"
-	"strconv"
-	"strings"
 )
 
 // =============================================================================
@@ -169,9 +171,9 @@ func (view settingsView) paintAIModelsCard(bounds ui.Rect) {
 	controls := view.rowAt(card, y, view.subRowH(), false, titleStr, subtitle, 212)
 	if form.lastLatencyMs > 0 {
 		latText := "✓ " + strconv.FormatInt(form.lastLatencyMs, 10) + "ms"
-		latStyle := gfx.TextStyle{Size: state.uiSize(10.5), Weight: gfx.WeightSemibold, Color: view.palette.success, Mono: true}
+		latStyle := gfx.TextStyle{Size: state.preferences.UISize(10.5), Weight: gfx.WeightSemibold, Color: view.palette.success, Mono: true}
 		latW := view.canvas.TextWidthStyle(latText, latStyle) + 14
-		titleW := view.canvas.TextWidthWeight(titleStr, state.uiSize(13), gfx.WeightMedium)
+		titleW := view.canvas.TextWidthWeight(titleStr, state.preferences.UISize(13), gfx.WeightMedium)
 		latX := card.X + settingsInset + titleW + 10
 		if latX+latW <= controls.X-8 {
 			top := y + (view.subRowH()-view.palette.scaled(36))/2
@@ -217,7 +219,7 @@ func (view settingsView) paintAIModelsCard(bounds ui.Rect) {
 			start := form.modelPage * aiModelPageSize
 			end := min(start+aiModelPageSize, len(filtered))
 			for index, item := range filtered[start:end] {
-				title, sub := aiModelTitleSubtitle(local, item, isCLI)
+				title, sub := aiclient.ModelTitleSubtitle(local, item, isCLI)
 				h := view.rowH()
 				if sub != "" {
 					h = view.aiModelRowH()
@@ -517,11 +519,11 @@ func (view settingsView) paintMCPLocalCard(bounds ui.Rect) {
 		line1 = `[mcp_servers.markstack] command = "markstack"`
 	}
 	line2 := `HTTP: http://127.0.0.1:` + strconv.Itoa(state.ai.config.ServerPort) + `/mcp · Authorization = "Bearer ********"`
-	view.canvas.Label(ellipsize(view.canvas, line1, boxRect.Width-24, state.uiSize(11)), ui.Rect{X: boxRect.X + 12, Y: boxRect.Y + 28, Width: boxRect.Width - 24, Height: 16}, gfx.TextStyle{
-		Size: state.uiSize(11), Weight: gfx.WeightRegular, Color: view.palette.ink, Mono: true,
+	view.canvas.Label(ellipsize(view.canvas, line1, boxRect.Width-24, state.preferences.UISize(11)), ui.Rect{X: boxRect.X + 12, Y: boxRect.Y + 28, Width: boxRect.Width - 24, Height: 16}, gfx.TextStyle{
+		Size: state.preferences.UISize(11), Weight: gfx.WeightRegular, Color: view.palette.ink, Mono: true,
 	})
-	view.canvas.Label(ellipsize(view.canvas, line2, boxRect.Width-24, state.uiSize(11)), ui.Rect{X: boxRect.X + 12, Y: boxRect.Y + 46, Width: boxRect.Width - 24, Height: 16}, gfx.TextStyle{
-		Size: state.uiSize(11), Weight: gfx.WeightRegular, Color: view.palette.muted, Mono: true,
+	view.canvas.Label(ellipsize(view.canvas, line2, boxRect.Width-24, state.preferences.UISize(11)), ui.Rect{X: boxRect.X + 12, Y: boxRect.Y + 46, Width: boxRect.Width - 24, Height: 16}, gfx.TextStyle{
+		Size: state.preferences.UISize(11), Weight: gfx.WeightRegular, Color: view.palette.muted, Mono: true,
 	})
 }
 

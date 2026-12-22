@@ -9,6 +9,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/exporttemplate"
@@ -46,10 +47,6 @@ type templateManager struct {
 	fields   map[gfx.ID]*vivaapp.TextInput
 }
 
-func templateText(s *model, key string) string {
-	return i18n.Text(s.effectiveLocale(), "ui.export.library."+key)
-}
-
 func (m *templateManager) begin(s *model, item session.ExportTemplate) {
 	m.deleting = ""
 	m.original, m.item = item.Name, item
@@ -75,11 +72,11 @@ func (m *templateManager) store(s *model, set session.TemplateSet) {
 	next := s.preferences
 	next.ExportTemplates = next.ExportTemplates.With(m.format, set)
 	if err := s.applyPreferences(next); err != nil {
-		s.settings.feedback = s.settingsErrorText(err)
+		s.settings.feedback = session.PreferencesErrorText(s.effectiveLocale(), err)
 		return
 	}
 	s.settings.templates = templateManager{format: m.format}
-	s.settings.feedback = templateText(s, "saved")
+	s.settings.feedback = s.effectiveLocale().ExportTemplate("saved")
 	s.settings.scroll = 0
 	s.focusRequest = settingsExportID
 	s.invalidator.Invalidate()
@@ -102,11 +99,11 @@ func (m *templateManager) save(s *model) {
 	if item.Name == "" || len(item.Name) > 256 || slices.ContainsFunc(set.Items, func(other session.ExportTemplate) bool {
 		return other.Name != m.original && strings.EqualFold(other.Name, item.Name)
 	}) {
-		s.settings.feedback = templateText(s, "badname")
+		s.settings.feedback = s.effectiveLocale().ExportTemplate("badname")
 		return
 	}
 	if err := exporttemplate.ValidateTemplate(m.format, item); err != nil {
-		s.settings.feedback = templateText(s, "failed") + " · " + err.Error()
+		s.settings.feedback = s.effectiveLocale().ExportTemplate("failed") + " · " + err.Error()
 		return
 	}
 	set.Items = slices.Clone(set.Items)
@@ -130,7 +127,7 @@ func (m *templateManager) pickFile(s *model, id gfx.ID, ext string) {
 	if ext == "html" {
 		pattern += ";*.htm"
 	}
-	files, err := vivaapp.OpenFiles(vivaapp.OpenFileOptions{Title: templateText(s, "choose"), Filters: []vivaapp.FileFilter{{Name: strings.ToUpper(ext), Pattern: pattern}}})
+	files, err := vivaapp.OpenFiles(vivaapp.OpenFileOptions{Title: s.effectiveLocale().ExportTemplate("choose"), Filters: []vivaapp.FileFilter{{Name: strings.ToUpper(ext), Pattern: pattern}}})
 	if !s.settingsOpen || s.settings.section != settingsExport || m.fields[id] != field || errors.Is(err, vivaapp.ErrCanceled) {
 		return
 	}
@@ -168,7 +165,7 @@ func (view settingsView) paintTemplates(bounds ui.Rect) {
 		view.paintTemplateForm(bounds)
 		return
 	}
-	tr := func(key string) string { return templateText(s, key) }
+	tr := func(key string) string { return s.effectiveLocale().ExportTemplate(key) }
 	row := ui.Rect{X: bounds.X, Y: bounds.Y, Width: bounds.Width, Height: view.btnH()}
 	add := row
 	add.Width = min(row.Width*.4, view.palette.scaled(146))
@@ -252,7 +249,7 @@ func (view settingsView) paintTemplates(bounds ui.Rect) {
 func (view settingsView) paintTemplateForm(bounds ui.Rect) {
 	s := view.state
 	m := &s.settings.templates
-	tr := func(key string) string { return templateText(s, key) }
+	tr := func(key string) string { return s.effectiveLocale().ExportTemplate(key) }
 	enabled := !m.composing() && !m.picking
 	h := view.rowH()
 	back := ui.Rect{X: bounds.X, Y: bounds.Y, Width: view.palette.scaled(110), Height: view.btnH()}

@@ -66,9 +66,9 @@ func (state *model) beginFileAction(action fileActionKind) {
 			isDir = true
 		}
 	}
-	state.tree.name = text.NewEditor(name)
+	state.tree.nameInput.Editor = text.NewEditor(name)
 	if name != "" {
-		selectFileNameStem(state.tree.name, name, isDir)
+		selectFileNameStem(state.tree.nameInput.Editor, name, isDir)
 	}
 	state.focusRequest, state.focusReset = treeNameID, true
 	state.invalidator.Invalidate()
@@ -85,12 +85,12 @@ func (state *model) applyFileAction() {
 	if state.tree.fileAction == fileActionNone || state.tree.fileAction == fileActionTrashConfirm {
 		return
 	}
-	if state.tree.name != nil {
-		if _, composing := state.tree.name.Composition(); composing {
+	if state.tree.nameInput.Editor != nil {
+		if _, composing := state.tree.nameInput.Editor.Composition(); composing {
 			return
 		}
 	}
-	name := strings.TrimSpace(state.tree.name.String())
+	name := strings.TrimSpace(state.tree.nameInput.Editor.String())
 	if name == "" {
 		state.message = state.local("请输入名称", "Enter a name")
 		return
@@ -161,13 +161,13 @@ func (state *model) applyFileAction() {
 		if oldPath != "" && resultPath != "" && oldPath != resultPath {
 			state.rewriteWorkspaceMarkdownLinks(oldPath, resultPath)
 			state.tree.rebaseCollapsedNodes(oldPath, resultPath)
-			recentErr = state.persistence.rebaseRecents(oldPath, resultPath)
+			recentErr = state.persistence.recents.RewritePaths(state.persistence.recentStore, oldPath, resultPath)
 			state.navHistory.rename(oldPath, resultPath)
 			state.persistence.sessionWriter.markDirty()
 			movePublicationSettings(state, oldPath, resultPath, beforeNodes)
 			migrateSnapshotBuckets(state.persistence.snapshots, oldPath, resultPath, beforeNodes)
-			if state.panels.localHistory.open && hasPathPrefix(state.panels.localHistory.filePath, oldPath) {
-				state.panels.localHistory.filePath = rebasePrefixedPath(state.panels.localHistory.filePath, oldPath, resultPath)
+			if state.panels.localHistory.open && workspace.HasPathPrefix(state.panels.localHistory.filePath, oldPath) {
+				state.panels.localHistory.filePath = workspace.RebasePath(state.panels.localHistory.filePath, oldPath, resultPath)
 			}
 		}
 		state.resetDocumentView()
@@ -209,18 +209,18 @@ func migrateSnapshotBuckets(store session.SnapshotStore, oldPath, newPath string
 	}
 	_ = store.MigrateBucket(oldPath, newPath)
 	for _, node := range nodes {
-		if node.Dir || node.Path == oldPath || !hasPathPrefix(node.Path, oldPath) {
+		if node.Dir || node.Path == oldPath || !workspace.HasPathPrefix(node.Path, oldPath) {
 			continue
 		}
-		_ = store.MigrateBucket(node.Path, rebasePrefixedPath(node.Path, oldPath, newPath))
+		_ = store.MigrateBucket(node.Path, workspace.RebasePath(node.Path, oldPath, newPath))
 	}
 }
 
 func (state *fileTreeController) rebaseCollapsedNodes(oldPath, newPath string) {
 	updated := make(map[string]bool, len(state.collapsed))
 	for path, value := range state.collapsed {
-		if hasPathPrefix(path, oldPath) {
-			path = rebasePrefixedPath(path, oldPath, newPath)
+		if workspace.HasPathPrefix(path, oldPath) {
+			path = workspace.RebasePath(path, oldPath, newPath)
 		}
 		updated[path] = value
 	}
@@ -228,8 +228,8 @@ func (state *fileTreeController) rebaseCollapsedNodes(oldPath, newPath string) {
 	if len(state.lazyExpanded) > 0 {
 		lazy := make(map[string]bool, len(state.lazyExpanded))
 		for path, value := range state.lazyExpanded {
-			if hasPathPrefix(path, oldPath) {
-				path = rebasePrefixedPath(path, oldPath, newPath)
+			if workspace.HasPathPrefix(path, oldPath) {
+				path = workspace.RebasePath(path, oldPath, newPath)
 			}
 			lazy[path] = value
 		}
@@ -249,14 +249,14 @@ func (state *model) confirmTreeTrash() {
 		return
 	}
 	old := state.tree.fileActionTarget
-	recentErr := state.persistence.removeRecentPaths(old)
+	recentErr := state.persistence.recents.RewritePaths(state.persistence.recentStore, old, "")
 	for path := range state.tree.collapsed {
-		if hasPathPrefix(path, old) {
+		if workspace.HasPathPrefix(path, old) {
 			delete(state.tree.collapsed, path)
 		}
 	}
 	for path := range state.tree.lazyExpanded {
-		if hasPathPrefix(path, old) {
+		if workspace.HasPathPrefix(path, old) {
 			delete(state.tree.lazyExpanded, path)
 		}
 	}

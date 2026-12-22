@@ -29,9 +29,9 @@ func TestParagraphTableMenuHintsFollowReboundAndDisabledShortcuts(t *testing.T) 
 		action markdownedit.TableAction
 		want   string
 	}{
-		{markdownedit.RowAbove, state.keybindingLabel(keybindings.TableRowAbove)},
+		{markdownedit.RowAbove, state.preferences.Shortcuts.Label(keybindings.TableRowAbove)},
 		{markdownedit.AlignCenter, ""},
-		{markdownedit.RowBelow, state.keybindingLabel(keybindings.TableRowBelow)},
+		{markdownedit.RowBelow, state.preferences.Shortcuts.Label(keybindings.TableRowBelow)},
 		{markdownedit.TableFormat, ""},
 	} {
 		found := false

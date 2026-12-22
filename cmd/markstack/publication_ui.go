@@ -8,10 +8,12 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/exportpdf"
 	"markstack/internal/icons"
 	"markstack/internal/imagehost"
+	"markstack/internal/markdownmedia"
 	"markstack/internal/publication"
 )
 
@@ -179,7 +181,7 @@ func (p *publicationPanel) paint(s *model, c *gfx.Canvas, theme ui.Theme, pal co
 	if p.err != nil && note == "" {
 		note = p.err.Error()
 		if errors.As(p.err, &character) {
-			note = unsupportedPDFCharacter(s, character)
+			note = unsupportedPDFCharacterWithLocal(s.local, character)
 		}
 	}
 	w := bottom.Right() - left - 154
@@ -415,7 +417,7 @@ func (p *publicationPanel) openImageFinding(s *model, issue publication.Issue) {
 				a.inspect(s)
 				if issue.Kind == "missing" {
 					if err := a.startImageRepair(s, false); err != nil {
-						a.status = assetErrorText(s, err)
+						a.status = markdownmedia.AssetErrorText(s.effectiveLocale(), err)
 					}
 				}
 				break

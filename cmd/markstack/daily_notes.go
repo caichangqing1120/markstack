@@ -69,7 +69,7 @@ func activeDailyTemplateState(state *model) (hasWorkspace, hasGlobal bool) {
 }
 
 func openDailyTemplateForEdit(state *model, global bool) {
-	zh := state.chineseUI()
+	zh := state.effectiveLocale().Chinese()
 	seed := editorcore.NormalizeMarkdownNewlines(session.DefaultDailyNoteTemplate(zh), state.preferences.NewlineForNewFiles())
 	var (
 		path    string
@@ -149,7 +149,7 @@ func resetDailyTemplate(state *model, global bool) {
 }
 
 func (state *model) renderDailyNoteInitialBody(now time.Time) string {
-	zh := state.chineseUI()
+	zh := state.effectiveLocale().Chinese()
 	vars := session.TemplateVars{
 		Title: now.Format("2006-01-02"),
 		Now:   now,
@@ -251,7 +251,7 @@ func (state *model) newFromWorkspaceTemplate(tpl session.WorkspaceTemplate) {
 		return
 	}
 	now := state.aux.currentDailyClock()
-	zh := state.chineseUI()
+	zh := state.effectiveLocale().Chinese()
 	expanded := session.ExpandTemplateVariables(tpl.Body, session.TemplateVars{
 		Title: tpl.Name,
 		Now:   now,

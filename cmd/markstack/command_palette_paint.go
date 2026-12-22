@@ -6,6 +6,7 @@ import (
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 )
@@ -227,7 +228,7 @@ func (p paletteController) paint(canvas *gfx.Canvas, theme ui.Theme, palette col
 		}
 		label := local(entry.zh, entry.en)
 		if entry.category == paletteCatFile {
-			label = state.navigationDocumentTitle(label)
+			label = state.preferences.NavigationDocumentTitle(label)
 		}
 		availW := max(24, rightX-curX)
 		titleFont := palette.textSize(13)

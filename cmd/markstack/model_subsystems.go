@@ -11,6 +11,7 @@ import (
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/aiclient"
@@ -76,7 +77,6 @@ type mcpWorkspaceState struct {
 
 // findController owns in-document find & replace editors, regex/scope flags, and visual match ranges.
 type findController struct {
-	editor        *text.Editor
 	input         vivaapp.TextInput
 	open          bool
 	matches       []int
@@ -90,7 +90,6 @@ type findController struct {
 	selectedOnly  bool
 	scope         text.Span
 	err           string
-	replaceEditor *text.Editor
 	replaceInput  vivaapp.TextInput
 }
 
@@ -106,7 +105,6 @@ type fileTreeController struct {
 	fileAction         fileActionKind
 	fileActionTarget   string
 	selection          string
-	name               *text.Editor
 	nameInput          vivaapp.TextInput
 	nameRect           ui.Rect
 	trashResult        workspace.TrashResult
@@ -143,7 +141,6 @@ type persistenceState struct {
 	recents           session.RecentState
 	recentOpen        bool
 	recentShowFiles   bool
-	recentFilter      *text.Editor
 	recentFilterInput vivaapp.TextInput
 	recentLastFilter  string
 	recentScroll      float32
@@ -177,7 +174,6 @@ type chromePopoverState struct {
 	nativeApp           *vivaapp.Application
 	nativeMenuActive    bool
 	lastNativeMenu      nativeMenuKey
-	linkEditor          *text.Editor
 	linkInput           vivaapp.TextInput
 	linkOpen            bool
 	linkRect            ui.Rect

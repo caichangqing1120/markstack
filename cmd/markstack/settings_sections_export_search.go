@@ -6,6 +6,7 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/session"
@@ -20,7 +21,7 @@ func (view settingsView) paintTypographyPreview(bounds ui.Rect) {
 	titleSize, bodySize, codeSize, quoteSize, lineGap, bodyH := typographyPreviewMetrics(prefs)
 	card := view.groupSized(bounds, local("排版实时预览", "Live Typography Preview"), bodyH)
 
-	spec, _ := lookupThemeFamily(prefs.ReadingTheme)
+	spec, _ := themepack.LookupFamily(prefs.ReadingTheme)
 	themeName := local(spec.Zh, spec.En)
 	if customPack, ok := themepack.Find(state.workspaceCustomThemes(), prefs.ReadingTheme); ok {
 		themeName = customPack.Name
@@ -59,12 +60,12 @@ func (view settingsView) paintTypographyPreview(bounds ui.Rect) {
 	dotsW := float32(len(builtinThemeFamilies))*dotSize + float32(len(builtinThemeFamilies)-1)*dotGap
 	dotsStartX := headerRect.Right() - dotsW
 	metaRect := ui.Rect{X: headerRect.X, Y: headerRect.Y, Width: max(60, dotsStartX-headerRect.X-10), Height: headerH}
-	view.canvas.Label(ellipsize(view.canvas, meta, metaRect.Width, state.uiSize(11)), metaRect, gfx.TextStyle{
-		Size: state.uiSize(11), Weight: gfx.WeightMedium, Color: view.palette.muted,
+	view.canvas.Label(ellipsize(view.canvas, meta, metaRect.Width, state.preferences.UISize(11)), metaRect, gfx.TextStyle{
+		Size: state.preferences.UISize(11), Weight: gfx.WeightMedium, Color: view.palette.muted,
 	})
 
 	dark := effectiveDarkMode(state)
-	activeKey := canonicalThemeKey(prefs.ReadingTheme)
+	activeKey := themepack.CanonicalKey(prefs.ReadingTheme)
 	hoveredDotIdx := -1
 	var hoveredDotRect ui.Rect
 	for i, fam := range builtinThemeFamilies {
@@ -113,7 +114,7 @@ func (view settingsView) paintTypographyPreview(bounds ui.Rect) {
 	if hoveredDotIdx >= 0 && hoveredDotIdx < len(builtinThemeFamilies) {
 		fam := builtinThemeFamilies[hoveredDotIdx]
 		tipLabel := local(fam.Zh, fam.En)
-		tipFont := state.uiSize(11.5)
+		tipFont := state.preferences.UISize(11.5)
 		tipW := view.canvas.TextWidthWeight(tipLabel, tipFont, gfx.WeightMedium) + 28
 		tipH := float32(24)
 		tipX := hoveredDotRect.X + (hoveredDotRect.Width-tipW)/2

@@ -10,6 +10,8 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+
+	"markstack/internal/session"
 )
 
 type slotMetricsEngine struct {
@@ -92,7 +94,7 @@ func TestIndependentFontSlotsKeepOtherMetricsStable(t *testing.T) {
 	state, driver, canvas, engine := fontSlotDriver(t, source)
 	beforeUI := canvas.TextWidth("Interface", 14)
 	beforeHeight := state.preview.blocks[0].height
-	if err := state.setFontFamily(fontBody, "Wide Body"); err != nil {
+	if err := state.setFontFamily(session.FontBody, "Wide Body"); err != nil {
 		t.Fatal(err)
 	}
 	if err := driver.Pump(); err != nil {
@@ -102,7 +104,7 @@ func TestIndependentFontSlotsKeepOtherMetricsStable(t *testing.T) {
 		t.Fatalf("body font did not reflow independently: before=%v after=%v", beforeHeight, height)
 	}
 	bodyHeight := state.preview.blocks[0].height
-	if err := state.setFontFamily(fontUI, "Wide UI"); err != nil {
+	if err := state.setFontFamily(session.FontUI, "Wide UI"); err != nil {
 		t.Fatal(err)
 	}
 	// Model the platform's interface family change. Explicit body faces must
@@ -114,7 +116,7 @@ func TestIndependentFontSlotsKeepOtherMetricsStable(t *testing.T) {
 	if canvas.TextWidth("Interface", 14) == beforeUI || state.preview.blocks[0].height != bodyHeight {
 		t.Fatal("interface family leaked into the body's line wrapping")
 	}
-	if err := state.setFontFamily(fontCode, "Wide Code"); err != nil {
+	if err := state.setFontFamily(session.FontCode, "Wide Code"); err != nil {
 		t.Fatal(err)
 	}
 	next := state.preferences

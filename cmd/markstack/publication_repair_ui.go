@@ -6,6 +6,7 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/exportpdf"
 	"markstack/internal/icons"
 	"markstack/internal/publication"
@@ -352,7 +353,7 @@ func (review *publicationRepair) paintList(s *model, p *publicationPanel, c *gfx
 		if change.count > 1 {
 			name += fmt.Sprintf(" × %d", change.count)
 		}
-		location := issueLocation(s, issue)
+		location := issue.Location(s.effectiveLocale())
 		detail := change.description(s)
 		detailInk := pal.inkSecondary
 		if change.needsVerification() && !change.selected && review.manual[issue.Block] {
@@ -418,7 +419,7 @@ func (change repairChange) name(s *model) string {
 		if change.mode == "sequence-pages" {
 			return s.local("时序图文字偏小", "Small sequence labels")
 		}
-		return issueTitle(s, change.issue)
+		return change.issue.Title(s.effectiveLocale())
 	}
 	var kind string
 	switch change.mode {

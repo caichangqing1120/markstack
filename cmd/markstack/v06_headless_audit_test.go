@@ -157,7 +157,7 @@ func TestV06HeadlessSystemsAndInterop(t *testing.T) {
 	// 3. Verify [[WikiLink]] rename refactoring preserves UTF-8 BOM + CRLF in index.md!
 	state.tree.selection = archPath
 	state.beginFileAction(fileActionRename)
-	state.tree.name = text.NewEditor("system-design.md")
+	state.tree.nameInput.Editor = text.NewEditor("system-design.md")
 	state.applyFileAction()
 	assertV05LayoutClean(t, hs, driver, state, "after-wikilink-rename")
 	rawAfterRename, err := os.ReadFile(indexPath)

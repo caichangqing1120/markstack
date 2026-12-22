@@ -2,10 +2,10 @@ package main
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/icons"
 	"markstack/internal/publication"
 )
@@ -102,45 +102,6 @@ func groupedIssues(issues []publication.Issue) []publicationGroup {
 	return groups
 }
 
-func issueTitle(s *model, issue publication.Issue) string {
-	switch issue.Kind {
-	case "wide-table":
-		return s.local("表格过宽", "Wide table")
-	case "diagram-text":
-		return s.local("图表文字小于 8 磅", "Diagram text below 8 pt")
-	case "wide-code":
-		return s.local("代码行过长", "Long code lines")
-	case "orphan-line":
-		return s.local("跨页孤行", "Isolated lines")
-	case "orphan-heading":
-		return s.local("页末标题落单", "Stranded headings")
-	case "glyph":
-		return s.local("字体缺字", "Missing glyphs")
-	case "punctuation":
-		return s.local("重复标点", "Repeated punctuation")
-	case "task":
-		return s.local("未完成的待办", "Open tasks")
-	case "missing":
-		return s.local("缺少本地图片", "Missing images")
-	case "pending":
-		return s.local("待上传的图片", "Pending uploads")
-	}
-	return s.local(issue.ZH, issue.EN)
-}
-
-func issueLocation(s *model, issue publication.Issue) string {
-	if issue.Page > 0 && strings.HasPrefix(issue.Kind, "orphan-") {
-		return fmt.Sprintf(s.local("第 %d 页", "Page %d"), issue.Page)
-	}
-	if issue.Line > 0 {
-		return fmt.Sprintf("L%d", issue.Line)
-	}
-	if issue.Page > 0 {
-		return fmt.Sprintf(s.local("第 %d 页", "Page %d"), issue.Page)
-	}
-	return ""
-}
-
 func (p *publicationPanel) paintIssueGroups(s *model, c *gfx.Canvas, pal colors, box ui.Rect) {
 	const h = float32(36)
 	groups := groupedIssues(p.result.issues)
@@ -164,7 +125,7 @@ func (p *publicationPanel) paintIssueGroups(s *model, c *gfx.Canvas, pal colors,
 				n := group.indices[0]
 				id := publicationGroups.At(n)
 				issue := p.result.issues[n]
-				title := issueTitle(s, issue)
+				title := issue.Title(s.effectiveLocale())
 				label := fmt.Sprintf("%s · %d", title, len(group.indices))
 				if c.Hovered() == id || c.FocusVisible() == id {
 					c.Rounded(row, radiusSM, pal.hover)

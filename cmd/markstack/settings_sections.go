@@ -9,12 +9,14 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/desktopintegration"
 	"markstack/internal/i18n"
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/session"
+	"markstack/internal/themepack"
 )
 
 func colorToHex24(c ui.Color) uint32 {
@@ -30,13 +32,13 @@ func colorToHex24(c ui.Color) uint32 {
 	return (clampByte(c.Red) << 16) | (clampByte(c.Green) << 8) | clampByte(c.Blue)
 }
 
-func customThemePreviewSpec(pack CustomThemePack) ThemeFamilySpec {
+func customThemePreviewSpec(pack CustomThemePack) themepack.Family {
 	lightBase := workbenchPaletteForSpec(builtinThemeFamilies[0], false)
 	darkBase := workbenchPaletteForSpec(builtinThemeFamilies[0], true)
 	lightPal := applyCustomWorkbenchPaletteForPack(pack, false, lightBase)
 	darkPal := applyCustomWorkbenchPaletteForPack(pack, true, darkBase)
-	toVariant := func(p colors) ThemeVariantSpec {
-		return ThemeVariantSpec{
+	toVariant := func(p colors) themepack.Variant {
+		return themepack.Variant{
 			Paper:        colorToHex24(p.background),
 			Sidebar:      colorToHex24(p.sidebar),
 			Bar:          colorToHex24(p.bar),
@@ -49,7 +51,7 @@ func customThemePreviewSpec(pack CustomThemePack) ThemeFamilySpec {
 			AccentFill:   colorToHex24(p.accentFill),
 		}
 	}
-	return ThemeFamilySpec{
+	return themepack.Family{
 		Key:   pack.Key,
 		Zh:    pack.Name,
 		En:    pack.Name,
@@ -76,7 +78,7 @@ func (view settingsView) paintThemeCardsGrid(topLeft ui.Rect) {
 	local := state.local
 	prefs := state.preferences
 	dark := effectiveDarkMode(state)
-	activeKey := canonicalThemeKey(prefs.ReadingTheme)
+	activeKey := themepack.CanonicalKey(prefs.ReadingTheme)
 
 	const cols = 4
 	const gap = float32(8)
@@ -173,7 +175,7 @@ func (view settingsView) paintGeneral(bounds ui.Rect) {
 		preset = ""
 	}
 	view.options(presets, preset, options, func(next *session.Preferences, value string) { next.UITextSize, next.UIZoom = value, 0 })
-	value := int(state.uiSize(session.DefaultUISize) + 0.5)
+	value := int(state.preferences.UISize(session.DefaultUISize) + 0.5)
 	buttons := ui.Rect{X: row.Right() - 120, Y: row.Y, Width: 120, Height: row.Height}
 	view.canvas.Rounded(buttons, radiusMD, view.palette.well)
 	button := ui.Rect{X: buttons.X + 2, Y: buttons.Y + 2, Width: 28, Height: buttons.Height - 4}
@@ -353,11 +355,11 @@ func (view settingsView) paintWriting(bounds ui.Rect) {
 	y += rowH
 	stepperAt(y, true, prefs.ReadingSize, local("正文字号", "Editor & reading size"), local("减小正文字号", "Decrease editor & reading size"), local("增大正文字号", "Increase editor & reading size"), readingSizeDecreaseID, readingSizeIncreaseID, func(next *session.Preferences, size int) { next.ReadingSize = size })
 	y += rowH
-	stepperAt(y, true, int(state.codeSize()), local("代码字号", "Code text size"), local("减小代码字号", "Decrease code text size"), local("增大代码字号", "Increase code text size"), codeSizeDecreaseID, codeSizeIncreaseID, func(next *session.Preferences, size int) { next.CodeSize = size })
+	stepperAt(y, true, int(state.preferences.CodeFontSize()), local("代码字号", "Code text size"), local("减小代码字号", "Decrease code text size"), local("增大代码字号", "Increase code text size"), codeSizeDecreaseID, codeSizeIncreaseID, func(next *session.Preferences, size int) { next.CodeSize = size })
 	y += rowH
 
 	formatBarLabel := local("显示顶部格式工具栏", "Show formatting toolbar")
-	formatBarDesc := state.keybindingHint(
+	formatBarDesc := state.preferences.Shortcuts.Hint(
 		local("常驻显示顶部格式栏（关闭时使用选中文字悬浮胶囊与 / 菜单）", "Pin the top formatting bar (use selection bubble & / menu when hidden)"),
 		keybindings.ViewFormatBar,
 	)

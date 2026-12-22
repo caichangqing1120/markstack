@@ -21,7 +21,7 @@ func checkTemplateOutput(state *model, output string) error {
 					continue
 				}
 				if filepath.Clean(output) == filepath.Clean(file) || info != nil && exporttemplate.SameTemplateFile(info, file) {
-					return fmt.Errorf("%s: %s", templateText(state, "protect"), filepath.Base(file))
+					return fmt.Errorf("%s: %s", state.effectiveLocale().ExportTemplate("protect"), filepath.Base(file))
 				}
 			}
 		}

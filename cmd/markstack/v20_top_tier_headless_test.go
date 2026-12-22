@@ -270,8 +270,8 @@ func TestV20TopTierFiveBattlesHeadlessSuite(t *testing.T) {
 	state.cmdReg().setViewMode(editMode)
 	openDocumentFind(state)
 	state.find.regex = true
-	setEditorAllText(state.find.editor, `v([0-9]+)`)
-	setEditorAllText(state.find.replaceEditor, `milestone-$1`)
+	setEditorAllText(state.find.input.Editor, `v([0-9]+)`)
+	setEditorAllText(state.find.replaceInput.Editor, `milestone-$1`)
 	syncDocumentFind(state)
 	replaceDocumentMatches(state, true)
 	if got := state.session.Current().Text(); !strings.Contains(got, "milestone-10") || !strings.Contains(got, "milestone-20") {

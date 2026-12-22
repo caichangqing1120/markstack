@@ -1,10 +1,12 @@
 package main
 
 import (
-	"github.com/vivaui/viva/gfx"
-	"markstack/internal/markdownedit"
 	"strings"
 	"testing"
+
+	"github.com/vivaui/viva/gfx"
+
+	"markstack/internal/markdownedit"
 )
 
 func TestInlineLinkBarEditsOnlyTarget(t *testing.T) {
@@ -24,7 +26,7 @@ func TestInlineLinkBarEditsOnlyTarget(t *testing.T) {
 		t.Fatalf("copied %q", d.Clipboard())
 	}
 	clickID(t, d, linkChangeID)
-	if !m3HasHit(d, linkLabelID) || state.chrome.linkEditor.String() != "https://example.com/a" {
+	if !m3HasHit(d, linkLabelID) || state.chrome.linkInput.Editor.String() != "https://example.com/a" {
 		t.Fatal("editor not filled")
 	}
 	clickID(t, d, linkLabelID)
@@ -95,7 +97,7 @@ func TestInlineLinkBarUnlinkAndRejectUnsafe(t *testing.T) {
 				t.Fatal(err)
 			}
 			clickID(t, d, linkChangeID)
-			if err := d.SelectText(0, state.chrome.linkEditor.RuneCount()); err != nil {
+			if err := d.SelectText(0, state.chrome.linkInput.Editor.RuneCount()); err != nil {
 				t.Fatal(err)
 			}
 			if err := d.Type("javascript:bad"); err != nil {
@@ -163,7 +165,7 @@ func TestInlineLinkBarKeepsTitleWhenEditingDestination(t *testing.T) {
 		s, d, _, _ := renderedSourceCollisionFixture(t, tc.link+"\n", false, 1000)
 		clickID(t, d, renderedRows.At(0))
 		clickID(t, d, linkChangeID)
-		if err := d.SelectText(0, s.chrome.linkEditor.RuneCount()); err != nil {
+		if err := d.SelectText(0, s.chrome.linkInput.Editor.RuneCount()); err != nil {
 			t.Fatal(err)
 		}
 		if err := d.Type(tc.edit); err != nil {

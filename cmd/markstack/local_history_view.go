@@ -10,23 +10,13 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/historydiff"
 	"markstack/internal/icons"
 	"markstack/internal/session"
 )
-
-func (state *model) snapshotReasonLabel(reason string) string {
-	switch reason {
-	case session.SnapshotReasonAutoSave:
-		return state.local("自动保存", "Auto-save")
-	case session.SnapshotReasonBeforeRestore:
-		return state.local("恢复前备份", "Pre-restore")
-	default:
-		return state.local("手动保存", "Saved")
-	}
-}
 
 var (
 	localHistoryDeleteIDs  = controlTree.Sub(page, controlTree.Name("local-history-delete"))
@@ -207,153 +197,6 @@ func displayOffsetToRawByte(raw string, dispOffset int) int {
 	return len(raw)
 }
 
-func localHistoryPointAt(canvas *gfx.Canvas, h *localHistoryModal, layoutRows []localHistoryWrappedRow, style gfx.TextStyle, textX float32, pt ui.Point) (localHistoryPoint, bool) {
-	if len(layoutRows) == 0 {
-		return localHistoryPoint{}, false
-	}
-	contentY := pt.Y - h.diffRect.Y + h.diffScroll
-	rowIdx := len(layoutRows) - 1
-	if contentY < layoutRows[0].top {
-		rowIdx = 0
-	} else {
-		for i, lr := range layoutRows {
-			if contentY < lr.top+lr.height {
-				rowIdx = i
-				break
-			}
-		}
-	}
-	lr := layoutRows[rowIdx]
-	if len(lr.rows) == 0 {
-		return localHistoryPoint{line: rowIdx, offset: 0}, true
-	}
-	relY := contentY - (lr.top + localHistoryRowPadY/2)
-	subIdx := int(relY / localHistoryVisualLineH)
-	if subIdx < 0 {
-		subIdx = 0
-	}
-	if subIdx >= len(lr.rows) {
-		subIdx = len(lr.rows) - 1
-	}
-	seg := lr.rows[subIdx]
-	subText := lr.display[seg.Start:seg.End]
-	relX := pt.X - textX
-	subOff := 0
-	if relX > 0 && subText != "" {
-		subOff = canvas.TextOffsetAtStyle(subText, style, relX)
-	}
-	return localHistoryPoint{line: rowIdx, offset: seg.Start + subOff}, true
-}
-
-func (h *localHistoryModal) selectedText() string {
-	sel := localHistorySelectionFor(h)
-	start, end, ok := sel.ordered()
-	if !ok {
-		return ""
-	}
-	lineCount := len(h.diff.Lines)
-	if h.showFull {
-		lineCount = len(h.previewLines)
-	}
-	if lineCount == 0 || start.line < 0 || start.line >= lineCount {
-		return ""
-	}
-	endLine := min(end.line, lineCount-1)
-	var out strings.Builder
-	for lineIdx := start.line; lineIdx <= endLine; lineIdx++ {
-		raw := ""
-		if h.showFull {
-			raw = h.previewLines[lineIdx]
-		} else {
-			raw = h.diff.Lines[lineIdx].Text
-		}
-		from := 0
-		if lineIdx == start.line {
-			from = displayOffsetToRawByte(raw, start.offset)
-		}
-		to := len(raw)
-		if lineIdx == endLine {
-			to = displayOffsetToRawByte(raw, end.offset)
-		}
-		if from > to {
-			from = to
-		}
-		out.WriteString(raw[from:to])
-		if lineIdx < endLine {
-			out.WriteByte('\n')
-		}
-	}
-	return out.String()
-}
-
-func wrapLocalHistoryDisplay(canvas *gfx.Canvas, raw string, style gfx.TextStyle, width float32) (string, []gfx.TextRow) {
-	display := raw
-	if !utf8.ValidString(display) {
-		display = strings.ToValidUTF8(display, "\uFFFD")
-	}
-	if strings.ContainsRune(display, '\t') {
-		display = strings.ReplaceAll(display, "\t", "    ")
-	}
-	if display == "" {
-		return "", []gfx.TextRow{{Start: 0, End: 0}}
-	}
-	rows := canvas.WrapRowsStyle(nil, display, style, max(24, width))
-	if len(rows) == 0 {
-		rows = []gfx.TextRow{{Start: 0, End: len(display)}}
-	}
-	return display, rows
-}
-
-func computeLocalHistoryLayout(canvas *gfx.Canvas, h *localHistoryModal, style gfx.TextStyle, width float32) ([]localHistoryWrappedRow, float32) {
-	lineCount := len(h.diff.Lines)
-	if h.showFull {
-		lineCount = len(h.previewLines)
-	}
-	key := localHistoryLayoutKey{
-		canvas:         weak.Make(canvas),
-		filePath:       h.filePath,
-		previewID:      h.previewID,
-		previewDoc:     h.previewDoc,
-		showFull:       h.showFull,
-		lineCount:      lineCount,
-		width:          width,
-		fontGeneration: canvas.FontGeneration(),
-	}
-	localHistoryLayoutMu.Lock()
-	if localHistoryLayoutCache.key == key && len(localHistoryLayoutCache.rows) == lineCount {
-		rows, totalH := localHistoryLayoutCache.rows, localHistoryLayoutCache.totalH
-		localHistoryLayoutMu.Unlock()
-		return rows, totalH
-	}
-	localHistoryLayoutMu.Unlock()
-
-	rows := make([]localHistoryWrappedRow, lineCount)
-	y := float32(6)
-	for i := 0; i < lineCount; i++ {
-		raw := ""
-		if h.showFull {
-			raw = h.previewLines[i]
-		} else {
-			raw = h.diff.Lines[i].Text
-		}
-		display, wrapped := wrapLocalHistoryDisplay(canvas, raw, style, width)
-		rowH := float32(len(wrapped))*localHistoryVisualLineH + localHistoryRowPadY
-		rows[i] = localHistoryWrappedRow{
-			top:     y,
-			height:  rowH,
-			display: display,
-			rows:    wrapped,
-		}
-		y += rowH
-	}
-	totalH := y + 6
-
-	localHistoryLayoutMu.Lock()
-	localHistoryLayoutCache = localHistoryLayout{key: key, rows: rows, totalH: totalH}
-	localHistoryLayoutMu.Unlock()
-	return rows, totalH
-}
-
 func (h *localHistoryModal) copyParagraph(state *model, raw string) {
 	if err := vivaapp.SetClipboardText(raw); err != nil {
 		state.message = err.Error()
@@ -452,7 +295,7 @@ func (state *model) paintLocalHistory(canvas *gfx.Canvas, palette colors, viewpo
 		return
 	}
 	state.syncLocalHistoryPreview()
-	zh := state.chineseUI()
+	zh := state.effectiveLocale().Chinese()
 
 	canvas.PushLayer(layerOverlayPanel)
 	canvas.PushFocusScope(localHistoryScope)
@@ -472,7 +315,7 @@ func (state *model) paintLocalHistory(canvas *gfx.Canvas, palette colors, viewpo
 	}
 
 	// Header
-	canvas.Label(state.local("本地历史版本与差异对比", "Local Version History & Diff"), ui.Rect{X: box.X + 20, Y: box.Y + 14, Width: width - 80, Height: 26}, gfx.TextStyle{Size: state.uiSize(15), Weight: gfx.WeightSemibold, Color: palette.ink})
+	canvas.Label(state.local("本地历史版本与差异对比", "Local Version History & Diff"), ui.Rect{X: box.X + 20, Y: box.Y + 14, Width: width - 80, Height: 26}, gfx.TextStyle{Size: state.preferences.UISize(15), Weight: gfx.WeightSemibold, Color: palette.ink})
 	iconButton(canvas, localHistoryCloseID, icons.X, "", state.local("关闭", "Close"), ui.Rect{X: box.X + width - 42, Y: box.Y + 13, Width: 28, Height: 28}, false, false, palette, state.closeLocalHistory)
 	canvas.Fill(ui.Rect{X: box.X, Y: box.Y + 48, Width: width, Height: 1}, palette.border)
 
@@ -481,7 +324,7 @@ func (state *model) paintLocalHistory(canvas *gfx.Canvas, palette colors, viewpo
 	if len(h.entries) == 0 {
 		h.listRect = ui.Rect{}
 		h.diffRect = ui.Rect{}
-		canvas.LabelCenter(state.local("暂无保存快照（每次保存会自动记录版本）", "No snapshots yet (created automatically on Save)"), ui.Rect{X: box.X + 20, Y: bodyTop, Width: width - 40, Height: bodyH}, gfx.TextStyle{Size: state.uiSize(13), Color: palette.muted})
+		canvas.LabelCenter(state.local("暂无保存快照（每次保存会自动记录版本）", "No snapshots yet (created automatically on Save)"), ui.Rect{X: box.X + 20, Y: bodyTop, Width: width - 40, Height: bodyH}, gfx.TextStyle{Size: state.preferences.UISize(13), Color: palette.muted})
 	} else {
 		leftW := min(float32(256), max(190, width*0.33))
 		h.listRect = ui.Rect{X: box.X + 12, Y: bodyTop, Width: leftW, Height: bodyH}
@@ -506,15 +349,15 @@ func (state *model) paintLocalHistory(canvas *gfx.Canvas, palette colors, viewpo
 			}
 			relTime := historydiff.RelativeTime(entry.Timestamp, now, zh)
 			stamp := entry.Timestamp.Local().Format("01-02 15:04:05")
-			reasonTag := state.snapshotReasonLabel(entry.Reason)
+			reasonTag := session.SnapshotReasonLabel(state.effectiveLocale(), entry.Reason)
 			meta := fmt.Sprintf(state.local("%d 行 · %.1f KiB · %s", "%d lines · %.1f KiB · %s"), entry.Lines, float64(entry.Size)/1024.0, reasonTag)
 			titleColor := palette.ink
 			if i == h.selected {
 				titleColor = palette.accent
 			}
 			textW := row.Width - 38
-			canvas.Label(ellipsizeWeight(canvas, relTime+"  "+stamp, textW, state.uiSize(12.5), gfx.WeightMedium), ui.Rect{X: row.X + 10, Y: row.Y + 4, Width: textW, Height: 18}, gfx.TextStyle{Size: state.uiSize(12.5), Weight: gfx.WeightMedium, Color: titleColor})
-			canvas.Label(ellipsize(canvas, meta, textW, state.uiSize(11)), ui.Rect{X: row.X + 10, Y: row.Y + 23, Width: textW, Height: 16}, gfx.TextStyle{Size: state.uiSize(11), Color: palette.muted})
+			canvas.Label(ellipsizeWeight(canvas, relTime+"  "+stamp, textW, state.preferences.UISize(12.5), gfx.WeightMedium), ui.Rect{X: row.X + 10, Y: row.Y + 4, Width: textW, Height: 18}, gfx.TextStyle{Size: state.preferences.UISize(12.5), Weight: gfx.WeightMedium, Color: titleColor})
+			canvas.Label(ellipsize(canvas, meta, textW, state.preferences.UISize(11)), ui.Rect{X: row.X + 10, Y: row.Y + 23, Width: textW, Height: 16}, gfx.TextStyle{Size: state.preferences.UISize(11), Color: palette.muted})
 			canvas.HitWithOptions(id, ui.Rect{X: row.X, Y: row.Y, Width: row.Width - 28, Height: row.Height}, stamp+" "+meta, gfx.HitOptions{Role: gfx.RoleButton, Selected: i == h.selected})
 			if canvas.Clicked(id) {
 				idx := i
@@ -553,14 +396,14 @@ func (state *model) paintLocalHistory(canvas *gfx.Canvas, palette colors, viewpo
 			dirX := paneX + 182
 			addText := fmt.Sprintf("+%d", h.diff.Added)
 			remText := fmt.Sprintf("-%d", h.diff.Removed)
-			addW := canvas.TextWidthStyle(addText, gfx.TextStyle{Size: state.uiSize(11.5), Weight: gfx.WeightSemibold, Mono: true}) + 6
-			remW := canvas.TextWidthStyle(remText, gfx.TextStyle{Size: state.uiSize(11.5), Weight: gfx.WeightSemibold, Mono: true}) + 6
-			canvas.Label(addText, ui.Rect{X: dirX, Y: modeY, Width: addW, Height: 26}, gfx.TextStyle{Size: state.uiSize(11.5), Weight: gfx.WeightSemibold, Color: palette.success, Mono: true})
-			canvas.Label(remText, ui.Rect{X: dirX + addW + 2, Y: modeY, Width: remW, Height: 26}, gfx.TextStyle{Size: state.uiSize(11.5), Weight: gfx.WeightSemibold, Color: palette.danger, Mono: true})
+			addW := canvas.TextWidthStyle(addText, gfx.TextStyle{Size: state.preferences.UISize(11.5), Weight: gfx.WeightSemibold, Mono: true}) + 6
+			remW := canvas.TextWidthStyle(remText, gfx.TextStyle{Size: state.preferences.UISize(11.5), Weight: gfx.WeightSemibold, Mono: true}) + 6
+			canvas.Label(addText, ui.Rect{X: dirX, Y: modeY, Width: addW, Height: 26}, gfx.TextStyle{Size: state.preferences.UISize(11.5), Weight: gfx.WeightSemibold, Color: palette.success, Mono: true})
+			canvas.Label(remText, ui.Rect{X: dirX + addW + 2, Y: modeY, Width: remW, Height: 26}, gfx.TextStyle{Size: state.preferences.UISize(11.5), Weight: gfx.WeightSemibold, Color: palette.danger, Mono: true})
 			hintX := dirX + addW + remW + 10
 			if avail := paneX + paneW - hintX; avail >= 72 {
 				dirLabel := state.local("所选快照 → 当前文档", "Snapshot → Current")
-				canvas.Label(ellipsize(canvas, dirLabel, avail, state.uiSize(11)), ui.Rect{X: hintX, Y: modeY, Width: avail, Height: 26}, gfx.TextStyle{Size: state.uiSize(11), Color: palette.muted})
+				canvas.Label(ellipsize(canvas, dirLabel, avail, state.preferences.UISize(11)), ui.Rect{X: hintX, Y: modeY, Width: avail, Height: 26}, gfx.TextStyle{Size: state.preferences.UISize(11), Color: palette.muted})
 			}
 		}
 
@@ -763,14 +606,14 @@ func (state *model) paintLocalHistory(canvas *gfx.Canvas, palette colors, viewpo
 			canvas.Unclip()
 			if h.diff.Added > 0 || h.diff.Removed > 0 {
 				note := state.local("注：绿行为当前较快照新增，点击「恢复此版本」将还原为左侧所选快照（恢复前自动备份当前内容）", "Note: Green lines were added after this snapshot; restoring reverts to the snapshot (current state is auto-backed up)")
-				canvas.Label(ellipsize(canvas, note, paneW, state.uiSize(10.5)), ui.Rect{X: paneX + 2, Y: h.diffRect.Y + h.diffRect.Height + 4, Width: paneW - 4, Height: 16}, gfx.TextStyle{Size: state.uiSize(10.5), Color: palette.muted})
+				canvas.Label(ellipsize(canvas, note, paneW, state.preferences.UISize(10.5)), ui.Rect{X: paneX + 2, Y: h.diffRect.Y + h.diffRect.Height + 4, Width: paneW - 4, Height: 16}, gfx.TextStyle{Size: state.preferences.UISize(10.5), Color: palette.muted})
 			}
 		}
 	}
 
 	footerY := box.Y + height - 44
 	canvas.Fill(ui.Rect{X: box.X, Y: footerY - 8, Width: width, Height: 1}, palette.border)
-	canvas.Label(state.local("↑↓ 切换版本   Enter 恢复   Esc 关闭", "↑↓ Select   Enter Restore   Esc Close"), ui.Rect{X: box.X + 20, Y: footerY, Width: width - 180, Height: 30}, gfx.TextStyle{Size: state.uiSize(11.5), Color: palette.muted})
+	canvas.Label(state.local("↑↓ 切换版本   Enter 恢复   Esc 关闭", "↑↓ Select   Enter Restore   Esc Close"), ui.Rect{X: box.X + 20, Y: footerY, Width: width - 180, Height: 30}, gfx.TextStyle{Size: state.preferences.UISize(11.5), Color: palette.muted})
 	disabled := len(h.entries) == 0 || h.selected < 0 || h.selected >= len(h.entries)
 	paintStyledButton(canvas, localHistoryRestoreID, state.local("恢复此版本", "Restore Snapshot"), "", icons.Check, ui.Rect{X: box.X + width - 148, Y: footerY, Width: 128, Height: 30}, btnPrimary, false, disabled, palette, func() {
 		state.restoreLocalSnapshot(h.selected)

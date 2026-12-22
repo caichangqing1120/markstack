@@ -14,6 +14,7 @@ import (
 
 	"markstack/internal/assetledger"
 	"markstack/internal/imagecodec"
+	"markstack/internal/markdownmedia"
 	"markstack/internal/workspace"
 )
 
@@ -222,7 +223,7 @@ func (a *documentAssets) drainImageRepair(s *model) {
 		}
 	}
 	if err != nil {
-		a.status = assetErrorText(s, err)
+		a.status = markdownmedia.AssetErrorText(s.effectiveLocale(), err)
 		if !errors.Is(err, workspace.ErrAssetContentConflict) {
 			a.changes = nil
 			a.previewIndex = 0

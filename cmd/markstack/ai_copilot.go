@@ -4,20 +4,23 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/text"
-	"markstack/cmd/markstack/vivaapp"
-	"markstack/internal/aiclient"
-	"markstack/internal/editproposal"
-	"markstack/internal/markdownedit"
-	"markstack/internal/mcpbridge"
-	"markstack/internal/mcpclient"
-	"markstack/internal/workspace"
 	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/text"
+
+	"markstack/cmd/markstack/vivaapp"
+	"markstack/internal/aiclient"
+	"markstack/internal/aicontext"
+	"markstack/internal/editproposal"
+	"markstack/internal/markdownedit"
+	"markstack/internal/mcpbridge"
+	"markstack/internal/mcpclient"
+	"markstack/internal/workspace"
 )
 
 var (
@@ -73,7 +76,7 @@ type aiRunParams struct {
 	WholeDoc         bool
 	MaxTokens        int
 	Resources        []mcpResourceRef
-	VaultRefs        []aiVaultCapsule
+	VaultRefs        []aicontext.VaultCapsule
 	PriorInstruction string
 	PriorDraft       string
 	Refinement       string
@@ -89,7 +92,7 @@ type aiPromptBar struct {
 	input           vivaapp.TextInput
 	returnFocus     gfx.ID
 	resources       []mcpResourceRef
-	vaultRefs       []aiVaultCapsule
+	vaultRefs       []aicontext.VaultCapsule
 	template        int
 }
 

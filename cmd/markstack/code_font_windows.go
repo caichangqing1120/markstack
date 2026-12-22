@@ -2,7 +2,11 @@
 
 package main
 
-import "github.com/vivaui/viva/gfx"
+import (
+	"github.com/vivaui/viva/gfx"
+
+	"markstack/internal/session"
+)
 
 // Windows' "Courier" is a bitmap font DirectWrite cannot open, so the code cell
 // was measured in a proportional stand-in and every character took the width
@@ -16,7 +20,7 @@ var codeFallbacks = append(cjkFallbacks, "Consolas")
 
 // installedCodeFamilies are tried, in order, when the bundled font cannot be
 // registered.
-var installedCodeFamilies = []string{bundledCodeFamily, "Cascadia Mono", "Cascadia Code"}
+var installedCodeFamilies = []string{session.BundledCodeFamily, "Cascadia Mono", "Cascadia Code"}
 
 // defaultCodeFace is the face before the bundled font is registered, and the
 // face kept if nothing better is found: Consolas ships with every Windows.

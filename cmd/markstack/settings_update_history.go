@@ -7,6 +7,7 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/icons"
 	"markstack/internal/updater"
@@ -96,7 +97,7 @@ func paintReleaseHistory(view settingsView, bounds ui.Rect) {
 	}
 	captionRect := row
 	captionRect.Width = max(0, button.X-row.X-12)
-	view.label(ellipsize(view.canvas, caption, captionRect.Width, state.uiSize(11.5)), captionRect, 11.5, gfx.WeightRegular, color)
+	view.label(ellipsize(view.canvas, caption, captionRect.Width, state.preferences.UISize(11.5)), captionRect, 11.5, gfx.WeightRegular, color)
 	y := card.Y + view.subRowH()
 	for index, item := range history.items {
 		row := view.cardRowAt(card, y, view.palette.scaled(86), true)
@@ -111,12 +112,12 @@ func paintReleaseHistory(view settingsView, bounds ui.Rect) {
 		if item.URL != "" {
 			view.buttonVariant(updateHistoryLinks.At(index), local("完整说明", "Full notes"), icons.ExternalLink, link, btnGhost, true, func() { _ = vivaapp.OpenURL(item.URL) })
 		}
-		view.label(ellipsize(view.canvas, heading, max(0, row.Width-104), state.uiSize(12)), ui.Rect{X: row.X, Y: row.Y + 8, Width: max(0, row.Width-104), Height: view.palette.scaled(24)}, 12, gfx.WeightSemibold, view.palette.ink)
-		notes := strings.Join(updater.ExtractReleaseHighlights(item.Notes, !state.chineseUI(), 2), " · ")
+		view.label(ellipsize(view.canvas, heading, max(0, row.Width-104), state.preferences.UISize(12)), ui.Rect{X: row.X, Y: row.Y + 8, Width: max(0, row.Width-104), Height: view.palette.scaled(24)}, 12, gfx.WeightSemibold, view.palette.ink)
+		notes := strings.Join(updater.ExtractReleaseHighlights(item.Notes, !state.effectiveLocale().Chinese(), 2), " · ")
 		if notes == "" {
 			notes = local("暂无版本说明", "No release notes")
 		}
-		style := gfx.TextStyle{Size: state.uiSize(11.5), Color: view.palette.inkSecondary}
+		style := gfx.TextStyle{Size: state.preferences.UISize(11.5), Color: view.palette.inkSecondary}
 		lines := view.canvas.WrapLinesStyle(nil, notes, style, row.Width, 2, nil)
 		for line, text := range lines {
 			view.canvas.Label(text, ui.Rect{X: row.X, Y: row.Y + 37 + float32(line)*view.palette.scaled(17), Width: row.Width, Height: view.palette.scaled(17)}, style)

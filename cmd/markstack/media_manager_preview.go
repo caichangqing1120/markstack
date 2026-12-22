@@ -212,7 +212,7 @@ func (state *model) paintMediaPreviewPane(canvas *gfx.Canvas, palette colors, bo
 		return
 	}
 	if image == nil {
-		canvas.LabelCenter(state.local("选择图片以预览详情", "Select an image to preview"), bounds, gfx.TextStyle{Size: state.uiSize(12), Color: palette.muted})
+		canvas.LabelCenter(state.local("选择图片以预览详情", "Select an image to preview"), bounds, gfx.TextStyle{Size: state.preferences.UISize(12), Color: palette.muted})
 		return
 	}
 	entry := state.media.mediaThumb(state.media.manager.root, image.Relative)
@@ -237,14 +237,14 @@ func (state *model) paintMediaPreviewPane(canvas *gfx.Canvas, palette colors, bo
 			Width:  26,
 			Height: 26,
 		}, palette.muted)
-		canvas.LabelCenter(placeholder, ui.Rect{X: stage.X + 10, Y: stage.Y + stage.Height/2 + 10, Width: stage.Width - 20, Height: 20}, gfx.TextStyle{Size: state.uiSize(11.5), Color: palette.muted})
+		canvas.LabelCenter(placeholder, ui.Rect{X: stage.X + 10, Y: stage.Y + stage.Height/2 + 10, Width: stage.Width - 20, Height: 20}, gfx.TextStyle{Size: state.preferences.UISize(11.5), Color: palette.muted})
 	}
 
 	y := stage.Y + stage.Height + 12
 	name := path.Base(image.Relative)
-	canvas.Label(ellipsizeWeight(canvas, name, bounds.Width, state.uiSize(13), gfx.WeightSemibold), ui.Rect{X: bounds.X, Y: y, Width: bounds.Width, Height: 20}, gfx.TextStyle{Size: state.uiSize(13), Weight: gfx.WeightSemibold, Color: palette.ink})
+	canvas.Label(ellipsizeWeight(canvas, name, bounds.Width, state.preferences.UISize(13), gfx.WeightSemibold), ui.Rect{X: bounds.X, Y: y, Width: bounds.Width, Height: 20}, gfx.TextStyle{Size: state.preferences.UISize(13), Weight: gfx.WeightSemibold, Color: palette.ink})
 	y += 20
-	canvas.Label(ellipsize(canvas, image.Relative, bounds.Width, state.uiSize(11)), ui.Rect{X: bounds.X, Y: y, Width: bounds.Width, Height: 16}, gfx.TextStyle{Size: state.uiSize(11), Color: palette.muted, Mono: true})
+	canvas.Label(ellipsize(canvas, image.Relative, bounds.Width, state.preferences.UISize(11)), ui.Rect{X: bounds.X, Y: y, Width: bounds.Width, Height: 16}, gfx.TextStyle{Size: state.preferences.UISize(11), Color: palette.muted, Mono: true})
 	y += 22
 
 	dimText := state.local("尺寸未知", "Dimensions n/a")
@@ -254,26 +254,26 @@ func (state *model) paintMediaPreviewPane(canvas *gfx.Canvas, palette colors, bo
 		dimText = state.local("矢量格式", "Vector")
 	}
 	metaLine := fmt.Sprintf("%s  ·  %s", formatByteSize(image.Bytes), dimText)
-	canvas.Label(ellipsize(canvas, metaLine, bounds.Width, state.uiSize(11.5)), ui.Rect{X: bounds.X, Y: y, Width: bounds.Width, Height: 18}, gfx.TextStyle{Size: state.uiSize(11.5), Weight: gfx.WeightMedium, Color: palette.inkSecondary})
+	canvas.Label(ellipsize(canvas, metaLine, bounds.Width, state.preferences.UISize(11.5)), ui.Rect{X: bounds.X, Y: y, Width: bounds.Width, Height: 18}, gfx.TextStyle{Size: state.preferences.UISize(11.5), Weight: gfx.WeightMedium, Color: palette.inkSecondary})
 	y += 24
 
 	if len(image.Documents) == 0 {
 		badgeRect := ui.Rect{X: bounds.X, Y: y, Width: bounds.Width, Height: 28}
 		canvas.RoundedBorder(badgeRect, radiusSM, 1, palette.warning.WithAlpha(0.35), palette.elevated.Mix(palette.warning, 0.10))
-		canvas.Label(ellipsize(canvas, state.local("未引用 · 可安全移入系统回收站", "Unreferenced · Safe to move to Trash"), badgeRect.Width-16, state.uiSize(11)), ui.Rect{X: badgeRect.X + 8, Y: badgeRect.Y, Width: badgeRect.Width - 16, Height: badgeRect.Height}, gfx.TextStyle{Size: state.uiSize(11), Weight: gfx.WeightMedium, Color: palette.warning})
+		canvas.Label(ellipsize(canvas, state.local("未引用 · 可安全移入系统回收站", "Unreferenced · Safe to move to Trash"), badgeRect.Width-16, state.preferences.UISize(11)), ui.Rect{X: badgeRect.X + 8, Y: badgeRect.Y, Width: badgeRect.Width - 16, Height: badgeRect.Height}, gfx.TextStyle{Size: state.preferences.UISize(11), Weight: gfx.WeightMedium, Color: palette.warning})
 		return
 	}
 
-	canvas.Label(fmt.Sprintf(state.local("引用文档（%d 篇）", "Referenced by (%d)"), len(image.Documents)), ui.Rect{X: bounds.X, Y: y, Width: bounds.Width, Height: 18}, gfx.TextStyle{Size: state.uiSize(11), Weight: gfx.WeightMedium, Color: palette.muted})
+	canvas.Label(fmt.Sprintf(state.local("引用文档（%d 篇）", "Referenced by (%d)"), len(image.Documents)), ui.Rect{X: bounds.X, Y: y, Width: bounds.Width, Height: 18}, gfx.TextStyle{Size: state.preferences.UISize(11), Weight: gfx.WeightMedium, Color: palette.muted})
 	y += 20
 	maxY := bounds.Y + bounds.Height
 	for i, doc := range image.Documents {
 		if y+18 > maxY {
 			more := fmt.Sprintf(state.local("… 以及另外 %d 篇", "… and %d more"), len(image.Documents)-i)
-			canvas.Label(more, ui.Rect{X: bounds.X, Y: y, Width: bounds.Width, Height: 16}, gfx.TextStyle{Size: state.uiSize(11), Color: palette.muted})
+			canvas.Label(more, ui.Rect{X: bounds.X, Y: y, Width: bounds.Width, Height: 16}, gfx.TextStyle{Size: state.preferences.UISize(11), Color: palette.muted})
 			break
 		}
-		state.paintMediaReferenceRow(canvas, palette, i, doc, ui.Rect{X: bounds.X, Y: y, Width: bounds.Width, Height: 18}, state.uiSize(11.5))
+		state.paintMediaReferenceRow(canvas, palette, i, doc, ui.Rect{X: bounds.X, Y: y, Width: bounds.Width, Height: 18}, state.preferences.UISize(11.5))
 		if !state.media.manager.open {
 			return
 		}

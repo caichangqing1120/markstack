@@ -24,7 +24,7 @@ func TestRenderedContextLinkCancelContinuesTyping(t *testing.T) {
 			if !state.chrome.linkOpen || driver.Snapshot().Focused != linkInputID {
 				t.Fatal("link editor did not receive focus")
 			}
-			state.chrome.linkEditor = text.NewEditor("javascript:alert(1)")
+			state.chrome.linkInput.Editor = text.NewEditor("javascript:alert(1)")
 			state.applyLinkBlock()
 			if state.session.Current().Text() != source || !state.chrome.linkOpen || state.mode != renderedMode {
 				t.Fatalf("invalid link changed source or closed editor: %q", state.session.Current().Text())
@@ -63,7 +63,7 @@ func TestRenderedStructuredContextLinkContinuesTyping(t *testing.T) {
 			}
 			openRenderedContextForTest(t, state, driver, richInputID)
 			clickID(t, driver, renderedContextItems.At(renderedContextLink))
-			state.chrome.linkEditor = text.NewEditor("https://example.com")
+			state.chrome.linkInput.Editor = text.NewEditor("https://example.com")
 			state.applyLinkBlock()
 			if state.chrome.linkOpen || state.session.Current().Text() != scenario.linked || state.mode != renderedMode || !state.rich.active {
 				t.Fatalf("link left rendered edit state: source=%q open=%v active=%v mode=%v", state.session.Current().Text(), state.chrome.linkOpen, state.rich.active, state.mode)
@@ -94,7 +94,7 @@ func TestRenderedContextLinkContinuationSaveReopenAndUndo(t *testing.T) {
 	}
 	openRenderedContextForTest(t, state, driver, richInputID)
 	clickID(t, driver, renderedContextItems.At(renderedContextLink))
-	state.chrome.linkEditor = text.NewEditor("https://example.com")
+	state.chrome.linkInput.Editor = text.NewEditor("https://example.com")
 	state.applyLinkBlock()
 	state.rich.input.MoveTo(state.rich.input.RuneCount(), false)
 	if err := driver.Type("!"); err != nil {

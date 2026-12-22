@@ -158,7 +158,7 @@ func (state *model) paintRenderedWritingModes(canvas *gfx.Canvas, palette colors
 		if key.block < 0 || key.block >= len(state.preview.blocks) || state.writing.key == key && !state.writing.tracking {
 			return
 		}
-		caret = ui.Rect{Y: origin + state.preview.blocks[key.block].top, Height: state.markdownBodyLineHeight(state.readingSize())}
+		caret = ui.Rect{Y: origin + state.preview.blocks[key.block].top, Height: state.preferences.BodyLineHeight(float32(state.preferences.ReadingSize))}
 	}
 	current := state.previewScroll
 	target := current + caret.Y + caret.Height/2 - (bounds.Y + bounds.Height/2)

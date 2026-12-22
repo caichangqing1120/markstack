@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"image"
 	"os"
 	"path/filepath"
 	"sort"
@@ -87,7 +86,7 @@ func (a *documentAssets) inspect(state *model) {
 	}
 	_, p, _, err := a.currentAccess(state).read(r.Destination)
 	if err != nil {
-		a.status = assetErrorText(state, err)
+		a.status = markdownmedia.AssetErrorText(state.effectiveLocale(), err)
 		return
 	}
 	a.resolved = p
@@ -378,7 +377,7 @@ func (a *documentAssets) drainBundle(state *model) {
 		err = a.publishBundle(state, a.bundleTarget, result.data)
 	}
 	if err != nil {
-		a.status = assetErrorText(state, err)
+		a.status = markdownmedia.AssetErrorText(state.effectiveLocale(), err)
 		return
 	}
 	remote := 0
@@ -413,26 +412,4 @@ func offerMovedArticleAssets(state *model, document *session.Document, priorPath
 			return
 		}
 	}
-}
-
-func assetErrorText(state *model, err error) string {
-	switch {
-	case errors.Is(err, workspace.ErrImageSearchIncomplete):
-		return state.local("部分目录无法查完，请手动重连图片", "Search incomplete. Reconnect images manually.")
-	case errors.Is(err, workspace.ErrConflict):
-		return state.local("文档或图片已变化，请重新检查", "Article or images changed. Check again.")
-	case errors.Is(err, os.ErrNotExist):
-		return state.local("找不到图片，可重选或批量重连", "Image missing. Choose a replacement or reconnect a folder.")
-	case errors.Is(err, workspace.ErrOutsideWorkspace):
-		return state.local("路径受保护或超出已授权目录", "Path protected or outside an authorized folder.")
-	case errors.Is(err, image.ErrFormat):
-		return state.local("文件格式无效或不受支持", "Invalid or unsupported image format.")
-	case errors.Is(err, workspace.ErrAssetTooLarge), errors.Is(err, imagecodec.ErrTooLarge):
-		return state.local("图片或便携包超出大小限制", "Image or package exceeds the size limit.")
-	case errors.Is(err, imagecodec.ErrUnsafeSVG):
-		return state.local("SVG 含活动内容或外部引用", "SVG contains active content or external references.")
-	case errors.Is(err, workspace.ErrAssetContentConflict):
-		return state.local("目标图片已存在且内容不同", "A different image already exists at the destination.")
-	}
-	return err.Error()
 }

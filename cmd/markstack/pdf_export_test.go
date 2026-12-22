@@ -91,6 +91,7 @@ func TestPDFExportRichHTMLPreservesUnknownSource(t *testing.T) {
 }
 
 func TestPDFExportUnsupportedTextPreservesDraftAndPicker(t *testing.T) {
+	t.Setenv("MARKSTACK_PDF_SUPPLEMENTARY_FONT", "none")
 	for _, fixture := range []struct {
 		extension, original, draft, unsupported, codepoint string
 	}{

@@ -1215,6 +1215,7 @@ func TestRenderMarkdownWithoutHeadingsOmitsOutlines(t *testing.T) {
 }
 
 func TestRenderMarkdownEmojiFallbackAndMathAlphanumericSafety(t *testing.T) {
+	t.Setenv("MARKSTACK_PDF_SUPPLEMENTARY_FONT", "none")
 	font := testFont(t)
 
 	// 1. \mathbb{E} (U+1D53C) and \mathcal{O} (U+1D4AA) must never crash fpdf even with FallbackEmoji=false.

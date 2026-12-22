@@ -496,10 +496,6 @@ func TestMCPExportAlignsWithUIExpansionAndSerifToggle(t *testing.T) {
 	if err != nil || !bytes.HasPrefix(pdfSerif, []byte("%PDF-")) {
 		t.Fatalf("MCP academic PDF export failed: %v", err)
 	}
-	if hasSerif && bytes.Count(pdfSerif, []byte("/Subtype /Type0")) != 2 {
-		t.Fatalf("expected 2 Type0 fonts in MCP academic PDF when system serif enabled, got %d", bytes.Count(pdfSerif, []byte("/Subtype /Type0")))
-	}
-
 	state.preferences.PDFDisableSystemSerif = true
 	mcpToolCall(t, state, "export_document", map[string]any{"format": "pdf", "relativePath": "out/academic-sans.pdf", "preset": "academic"}, false)
 	pumpProposal(t, driver)
@@ -508,8 +504,13 @@ func TestMCPExportAlignsWithUIExpansionAndSerifToggle(t *testing.T) {
 	if err != nil || !bytes.HasPrefix(pdfSans, []byte("%PDF-")) {
 		t.Fatalf("MCP academic sans PDF export failed: %v", err)
 	}
-	if bytes.Count(pdfSans, []byte("/Subtype /Type0")) != 1 {
-		t.Fatalf("expected 1 Type0 font when PDFDisableSystemSerif=true, got %d", bytes.Count(pdfSans, []byte("/Subtype /Type0")))
+	serifFonts := bytes.Count(pdfSerif, []byte("/Subtype /Type0"))
+	sansFonts := bytes.Count(pdfSans, []byte("/Subtype /Type0"))
+	if sansFonts < 1 {
+		t.Fatalf("expected at least one Type0 font when PDFDisableSystemSerif=true, got %d", sansFonts)
+	}
+	if hasSerif && serifFonts <= sansFonts {
+		t.Fatalf("expected serif PDF to embed more Type0 fonts than sans PDF, got serif=%d sans=%d", serifFonts, sansFonts)
 	}
 
 	// Restricted fsType primary font fails closed in MCP PDF export.

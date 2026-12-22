@@ -98,6 +98,15 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 		state.codeBlock = codeBlockEditor{}
 		state.table = tableEditor{}
 	}
+	// Save acknowledgements can outlive the toast or a language change.
+	// Never infer them from a translated prefix shared with other messages.
+	if status := state.chrome.savedStatus; status != "" {
+		if state.message != status {
+			state.chrome.savedStatus = ""
+		} else if doc := state.session.Current(); doc == nil || doc.Dirty() || state.documentComposing(doc) || state.hasCommittedProjectionFor(doc) {
+			state.message, state.chrome.savedStatus = "", ""
+		}
+	}
 	syncDocumentFind(state)
 	if eff := effectiveDarkMode(state); state.dark != eff {
 		state.dark = eff
@@ -268,6 +277,13 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 		}
 	}
 	paletteController{state: state}.paint(canvas, theme, palette, viewport)
+	// A command earlier in this frame may have changed the active tab.
+	if id := state.toast.savedDocumentID; id != 0 {
+		current := state.session.Current()
+		if current == nil || current.ID != id || state.chrome.savedStatus == "" || state.message != state.chrome.savedStatus || current.Dirty() {
+			state.toast = toastState{}
+		}
+	}
 	state.toast.paint(canvas, palette, viewport, statusHeight)
 	state.paintUpdatePrompt(canvas, palette, viewport)
 	focusedForFileMenu := canvas.Focused()

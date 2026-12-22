@@ -19,9 +19,10 @@ const (
 )
 
 type toastState struct {
-	label   string
-	expires time.Duration
-	tone    feedbackTone
+	label           string
+	expires         time.Duration
+	tone            feedbackTone
+	savedDocumentID int // nonzero only for a document save confirmation
 }
 
 func (state *model) showToast(zh, english string) {

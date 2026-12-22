@@ -150,6 +150,7 @@ type persistenceState struct {
 
 // chromePopoverState owns window split widths, menus, popovers, native menubar sync, and wheel zoom state.
 type chromePopoverState struct {
+	savedStatus         string // exact save acknowledgement, independent of toast expiry and language changes
 	view                chromestate.State[viewMode, commandID]
 	locale              i18n.LocaleResolver
 	titleHint           titleHover

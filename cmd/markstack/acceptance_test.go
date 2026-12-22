@@ -76,13 +76,15 @@ func TestDocumentNavigationClearsStaleSaveStatus(t *testing.T) {
 }
 
 func TestDirtyDocumentDoesNotDisplaySavedStatus(t *testing.T) {
-	state, driver := testDriver(t)
-	state.message = "已保存 edited.md"
+	state, driver, _, status := saveFeedbackFixture(t, "zh-CN")
+	if !hasText(driver, status) {
+		t.Fatal("save status missing before the edit")
+	}
 	state.session.Current().Replace("new unsaved content")
 	if err := driver.Resize(1100, 740); err != nil {
 		t.Fatal(err)
 	}
-	if hasText(driver, "已保存 edited.md") {
+	if hasText(driver, status) {
 		t.Fatal("dirty document still claims its latest content was saved")
 	}
 }

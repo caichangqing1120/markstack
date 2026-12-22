@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"sort"
 	"strconv"
-	"strings"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -372,9 +371,6 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 	}
 
 	message := state.message
-	if current.Dirty() && (strings.HasPrefix(message, "已保存 ") || strings.HasPrefix(message, "Saved ")) {
-		message = ""
-	}
 	if current.ReadOnly() {
 		encoding := documentEncodingLabel(current)
 		labelRight(local("局部预览 · ", "Partial preview · ") + encoding)

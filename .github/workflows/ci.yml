@@ -301,7 +301,9 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: macos-15
-    timeout-minutes: 25
+    # Full headless suite plus native and gallery checks can exceed 25 minutes
+    # on a cold macOS runner. Keep the job alive long enough to report results.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:

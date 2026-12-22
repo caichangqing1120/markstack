@@ -204,9 +204,16 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 		feedbackValue = &state.settingsError
 	}
 	feedback := *feedbackValue
-	tone := settingsFeedbackTone(feedback)
-	if panel.section == settingsSync && state.sync.form != nil {
+	// A preference failure has a known severity in every language. Never
+	// let a translated error fall through to the expiring success banner.
+	var tone feedbackTone
+	switch {
+	case feedbackValue == &state.settingsError:
+		tone = feedbackError
+	case panel.section == settingsSync && state.sync.form != nil:
 		tone = state.sync.feedbackTone
+	default:
+		tone = settingsFeedbackTone(feedback)
 	}
 	notice := &panel.feedbackNotice
 	if notice.label != feedback || notice.tone != tone {

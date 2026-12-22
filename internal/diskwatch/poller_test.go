@@ -116,6 +116,10 @@ func TestPollerNotifiesOnceOnExternalChangeAndPreservesObservedAcrossSync(t *tes
 		if len(obs) != 1 || obs[0].DocID != 7 || obs[0].Path != p || !obs[0].Baseline.Same(base) || obs[0].Observed.Same(base) {
 			t.Fatalf("unexpected observation: %+v", obs)
 		}
+		// The application acknowledges the observation on the UI thread. This
+		// prevents a second background cycle from racing ahead of delivery on
+		// filesystems with coarse timestamp updates.
+		poller.RecordObserved(7, p, base, obs[0].Observed)
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for external change callback")
 	}

@@ -4,57 +4,26 @@ import (
 	"errors"
 
 	"markstack/internal/markdownmedia"
-	"markstack/internal/remotemedia"
+	"markstack/internal/publication"
 	"markstack/internal/session"
 )
 
-type exportMediaSnapshot struct {
-	access         markdownmedia.Access
-	cachedRemote   bool
-	remoteCache    *remotemedia.Cache
-	remoteCacheErr error
-	missingMsg     string
-}
-
-func newExportMediaSnapshot(root, docPath, saved string, roots []string, cachedRemote bool, remote *remoteImageState, missingMsg string) exportMediaSnapshot {
-	snap := exportMediaSnapshot{
-		access: markdownmedia.Access{
+func newExportMediaSnapshot(root, docPath, saved string, roots []string, cachedRemote bool, remote *remoteImageState, missingMsg string) publication.ExportMedia {
+	snap := publication.ExportMedia{
+		Access: markdownmedia.Access{
 			Root:  root,
 			Path:  docPath,
 			Saved: saved,
 			Roots: append([]string(nil), roots...),
 		},
-		cachedRemote: cachedRemote,
-		missingMsg:   missingMsg,
+		CachedRemote: cachedRemote,
+		MissingMsg:   missingMsg,
 	}
 	if cachedRemote && remote != nil {
-		snap.remoteCache = remote.cache
-		snap.remoteCacheErr = remote.err
+		snap.RemoteCache = remote.cache
+		snap.RemoteCacheErr = remote.err
 	}
 	return snap
-}
-
-// prepareExportMediaSnapshot runs strictly off an immutable media snapshot with
-// zero *model/*Document access and zero network requests (reading only
-// authorized local files and already-cached remote blobs).
-func prepareExportMediaSnapshot(snap exportMediaSnapshot, source []byte) ([]byte, func(string) ([]byte, error), error) {
-	var cached func(string) ([]byte, error)
-	if snap.cachedRemote {
-		cached = func(destination string) ([]byte, error) {
-			if snap.remoteCacheErr != nil {
-				return nil, snap.remoteCacheErr
-			}
-			if snap.remoteCache == nil {
-				return nil, errors.New(snap.missingMsg)
-			}
-			data, err := snap.remoteCache.ReadCached(destination)
-			if err != nil {
-				return nil, errors.New(snap.missingMsg)
-			}
-			return data, nil
-		}
-	}
-	return snap.access.Prepare(source, cached, markdownmedia.NewImageBudget(0))
 }
 
 // prepareExportMedia builds a source projection and an alias loader. Remote

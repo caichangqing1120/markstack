@@ -354,7 +354,7 @@ func (p *publicationPanel) save(s *model, pick func(vivaapp.SaveFileOptions) (st
 	if err = p.verify(s); err != nil {
 		return err
 	}
-	if err = checkTemplateOutput(s, path); err != nil {
+	if err = publication.ProtectTemplates(s.preferences.ExportTemplates, s.effectiveLocale()).Check(path); err != nil {
 		return err
 	}
 	if path == "" {

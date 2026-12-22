@@ -12,6 +12,6 @@ func (state *model) exportManuscriptWithPicker(asDOCX bool, pick func(vivaapp.Sa
 	if err != nil || canceled {
 		return err
 	}
-	outcome := snap.execute(context.Background())
+	outcome := snap.Execute(context.Background())
 	return mb.applyExportOutcome(state, snap, outcome)
 }

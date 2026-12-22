@@ -60,7 +60,7 @@ func printPreviewWithOpener(state *model, opener func(string) error) {
 	}
 	data, err := render(source, loadImage, font, options)
 	if err != nil {
-		msg := pdfErrorText(state, err)
+		msg := publication.PDFErrorText(state.local, state.preferences.PDFEmojiFallback, err)
 		showFeedback(state, feedbackError, msg, msg)
 		return
 	}

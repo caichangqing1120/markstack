@@ -15,6 +15,7 @@ import (
 
 	"markstack/internal/aiclient"
 	"markstack/internal/exportpng"
+	"markstack/internal/publication"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -167,13 +168,13 @@ func TestRenameMigratesSnapshotBuckets(t *testing.T) {
 func TestPNGTruncationNoticeFormatting(t *testing.T) {
 	zh := func(z, _ string) string { return z }
 	en := func(_, e string) string { return e }
-	if got := pngTruncationNotice(zh, exportpng.RenderResult{Truncated: false}); got != "" {
+	if got := publication.PNGTruncationNotice(zh, exportpng.RenderResult{Truncated: false}); got != "" {
 		t.Fatalf("unexpected notice when not truncated: %q", got)
 	}
-	if got := pngTruncationNotice(zh, exportpng.RenderResult{Truncated: true}); !strings.Contains(got, "截断") || !strings.Contains(got, "8192 px") {
+	if got := publication.PNGTruncationNotice(zh, exportpng.RenderResult{Truncated: true}); !strings.Contains(got, "截断") || !strings.Contains(got, "8192 px") {
 		t.Fatalf("unexpected zh truncation notice: %q", got)
 	}
-	if got := pngTruncationNotice(en, exportpng.RenderResult{Truncated: true}); !strings.Contains(got, "truncated") || !strings.Contains(got, "8192 px") {
+	if got := publication.PNGTruncationNotice(en, exportpng.RenderResult{Truncated: true}); !strings.Contains(got, "truncated") || !strings.Contains(got, "8192 px") {
 		t.Fatalf("unexpected en truncation notice: %q", got)
 	}
 }

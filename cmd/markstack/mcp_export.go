@@ -100,7 +100,7 @@ func (c mcpCoordinator) confirmExport(rootPath string, rootInfo os.FileInfo, req
 	if err := mcpbridge.CheckExportDestination(root, parts, false); err != nil {
 		return err
 	}
-	if err := checkTemplateOutput(state, filepath.Join(rootPath, request.RelativePath)); err != nil {
+	if err := publication.ProtectTemplates(state.preferences.ExportTemplates, state.effectiveLocale()).Check(filepath.Join(rootPath, request.RelativePath)); err != nil {
 		return mcpbridge.ErrExportPath
 	}
 	loadImage := func(relative string) ([]byte, error) {

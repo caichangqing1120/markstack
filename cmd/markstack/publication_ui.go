@@ -181,7 +181,7 @@ func (p *publicationPanel) paint(s *model, c *gfx.Canvas, theme ui.Theme, pal co
 	if p.err != nil && note == "" {
 		note = p.err.Error()
 		if errors.As(p.err, &character) {
-			note = unsupportedPDFCharacterWithLocal(s.local, character)
+			note = publication.UnsupportedPDFCharacter(s.local, character)
 		}
 	}
 	w := bottom.Right() - left - 154

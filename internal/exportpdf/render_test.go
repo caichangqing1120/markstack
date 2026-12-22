@@ -81,7 +81,10 @@ for index in 0..<document.pageCount {
 	if err != nil {
 		t.Fatalf("PDF text extraction: %v: %s", err, output)
 	}
-	return string(output)
+	// PDF text extraction uses platform-native line endings on Windows.
+	// All render comparisons are about document text, so normalize them here.
+	text := strings.ReplaceAll(string(output), "\r\n", "\n")
+	return strings.ReplaceAll(text, "\r", "\n")
 }
 
 func savePDFArtifact(t *testing.T, name string, data []byte) {

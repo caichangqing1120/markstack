@@ -14,26 +14,19 @@ import (
 
 func countOpenFDs(t *testing.T) int {
 	t.Helper()
-	for attempt := 0; attempt < 5; attempt++ {
-		entries, err := os.ReadDir("/dev/fd")
-		if err != nil {
-			t.Fatalf("read /dev/fd: %v", err)
-		}
-		valid := 0
-		for _, entry := range entries {
-			if _, err := os.Stat(filepath.Join("/dev/fd", entry.Name())); err == nil {
-				valid++
-			}
-		}
-		// /dev/fd is a live view. A descriptor can disappear between ReadDir
-		// and Stat while the runner or test harness closes it. Count only
-		// descriptors that still exist instead of turning that race into a test failure.
-		if valid > 0 || attempt == 4 {
-			return valid
-		}
-		runtime.Gosched()
+	dir, err := os.Open("/dev/fd")
+	if err != nil {
+		t.Fatalf("open /dev/fd: %v", err)
 	}
-	return 0
+	defer dir.Close()
+	names, err := dir.Readdirnames(-1)
+	if err != nil {
+		t.Fatalf("read /dev/fd: %v", err)
+	}
+	// Readdirnames reads directory entries without stat'ing each live FD.
+	// A concurrent close can make a /dev/fd child disappear between listing
+	// and inspection, which should not fail the leak test.
+	return len(names)
 }
 
 func TestH64DarwinKqueueReconcileIntervalPolicy(t *testing.T) {

@@ -150,7 +150,7 @@ func (view settingsView) paintSearchInput(bounds ui.Rect, id gfx.ID, label, plac
 func (view settingsView) themeCardH() float32 { return view.palette.scaled(58) }
 
 func (view settingsView) swatchesH() float32 {
-	customCount := len(view.state.workspaceCustomThemes())
+	customCount := len(view.state.chrome.workspaceThemes(view.state.session.Root, view.state.settingsStore))
 	totalCards := len(builtinThemeFamilies) + customCount
 	rows := (totalCards + 3) / 4
 	const gap = float32(8)

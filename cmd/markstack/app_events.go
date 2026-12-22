@@ -389,7 +389,7 @@ func (r eventRouter) dispatchRichInputKey(event gfx.KeyEvent) (gfx.EventResult, 
 	case gfx.KeyUp:
 		index--
 	case gfx.KeyDown:
-		if !s.virtualParagraphNeedsPlaceholder() {
+		if !s.rich.needsPlaceholder(&s.parsed) {
 			index++
 		}
 	default:

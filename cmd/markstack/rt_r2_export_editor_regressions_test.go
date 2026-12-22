@@ -38,7 +38,7 @@ func TestR2P0_1_CJKPlainParagraphEditingTrailingSpacesShiftEnterAndFindAlignment
 	if err := driver.Key(gfx.KeyEnd, 0); err != nil {
 		t.Fatal(err)
 	}
-	if state.activeMixedSpan() || (len(state.preview.blocks) > 0 && state.preview.blocks[0].technicalEditable) {
+	if state.rich.activeMixedSpan(&state.parsed, &state.preview) || (len(state.preview.blocks) > 0 && state.preview.blocks[0].technicalEditable) {
 		t.Fatal("ordinary CJK+Latin plain paragraph must not activate mixed/technical editing span")
 	}
 	caretAtEnd, ok := state.rich.CaretBounds()

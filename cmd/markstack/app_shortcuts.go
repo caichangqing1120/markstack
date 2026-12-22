@@ -150,7 +150,7 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		}
 		return gfx.EventResult{Handled: true}
 	}
-	if state.updates.prompt {
+	if state.updates.Prompt {
 		return gfx.EventResult{Handled: true}
 	}
 	if retargeted, result, handled := state.shortcutFromRenderedContext(event); handled {

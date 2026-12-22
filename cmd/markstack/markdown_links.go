@@ -161,7 +161,7 @@ func (state *model) previewAnchor(canvas *gfx.Canvas, bounds ui.Rect) {
 				state.focusRequest = result.Focus
 				state.invalidator.Invalidate()
 			}
-			minimum, maximum := state.previewLimits(bounds)
+			minimum, maximum := state.preview.scrollLimits(state.mode == renderedMode && state.preferences.TypewriterMode, bounds)
 			target := max(minimum, min(state.preview.blocks[index].top-8, maximum))
 			state.previewScroll = state.anchor.step(canvas, state.previewScroll, target)
 		}

@@ -261,14 +261,14 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	state.paintRenderedContextMenu(canvas, theme, viewport)
 	paintFileContextMenu(state, canvas, theme, viewport)
 	paintTabRenameModal(state, canvas, theme, palette, viewport)
-	if !hasBlockingOverlay(state) || (state.settingsOpen && state.palette.query == nil && !state.chrome.fileMenuOpen && !state.renderedContext.open && !state.tree.itemMenu.open && !state.updates.prompt) {
+	if !hasBlockingOverlay(state) || (state.settingsOpen && state.palette.query == nil && !state.chrome.fileMenuOpen && !state.renderedContext.open && !state.tree.itemMenu.open && !state.updates.Prompt) {
 		state.chrome.tooltip.ShowOnFocus()
 		if !state.chrome.titleHint.paint(canvas, theme, viewport, state.tree.singleDocTitleRect) && !state.outlinePanel.peek.visible {
 			state.chrome.tooltip.Paint(canvas, theme, viewport, chromeTooltipOptions, 420*time.Millisecond)
 		}
 	}
 	paletteController{state: state}.paint(canvas, theme, palette, viewport)
-	state.paintToast(canvas, palette, viewport, statusHeight)
+	state.toast.paint(canvas, palette, viewport, statusHeight)
 	state.paintUpdatePrompt(canvas, palette, viewport)
 	focusedForFileMenu := canvas.Focused()
 	if !appliedFocus.IsZero() {

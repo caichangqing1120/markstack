@@ -375,7 +375,7 @@ func (m menuBarController) buildNativeMenus() []vivaapp.Menu {
 	for _, t := range readingThemeSpecs {
 		themeItems = append(themeItems, reg.nativeItem(t.id))
 	}
-	for _, ct := range state.workspaceCustomThemes() {
+	for _, ct := range state.chrome.workspaceThemes(state.session.Root, state.settingsStore) {
 		ctCopy := ct
 		themeItems = append(themeItems, vivaapp.MenuBarItem{
 			Title:    ctCopy.Name,

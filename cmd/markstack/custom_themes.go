@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/session"
@@ -71,12 +72,12 @@ func ensureWCAGContrast(fg, bg, fallback ui.Color, minRatio float64) ui.Color {
 	return target
 }
 
-func (state *model) workspaceCustomThemes() []CustomThemePack {
+func (chrome *chromePopoverState) workspaceThemes(root string, store *session.PreferencesStore) []CustomThemePack {
 	globalRoot := ""
-	if state.settingsStore != nil {
-		globalRoot, _ = state.settingsStore.Directory()
+	if store != nil {
+		globalRoot, _ = store.Directory()
 	}
-	return state.chrome.customThemes.Load(state.session.Root, globalRoot)
+	return chrome.customThemes.Load(root, globalRoot)
 }
 
 func openUserThemeDirectory(settingsStore *session.PreferencesStore, settings *settingsPanel, local func(zh, en string) string) {

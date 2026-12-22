@@ -373,7 +373,7 @@ func (m menuBarController) themeMenuOptions() []markdownMenuItem {
 	for index, theme := range readingThemeSpecs {
 		items = append(items, reg.dropdownItem(themeMenuItems.At(index+2), theme.id))
 	}
-	if custom := state.workspaceCustomThemes(); len(custom) > 0 {
+	if custom := state.chrome.workspaceThemes(state.session.Root, state.settingsStore); len(custom) > 0 {
 		items = append(items, markdownMenuItem{})
 		baseOffset := 2 + len(readingThemeSpecs)
 		for index, ct := range custom {

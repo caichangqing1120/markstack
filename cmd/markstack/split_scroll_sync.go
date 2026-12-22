@@ -18,7 +18,7 @@ func (state *model) syncSplitScrollFromSource() {
 	if maxSource <= 0 {
 		return
 	}
-	minimum, maximum := state.previewLimits(state.previewRect)
+	minimum, maximum := state.preview.scrollLimits(state.mode == renderedMode && state.preferences.TypewriterMode, state.previewRect)
 	if maximum <= minimum {
 		return
 	}
@@ -97,7 +97,7 @@ func (state *model) syncSplitScrollFromPreview() {
 	if maxSource <= 0 {
 		return
 	}
-	minimum, maximum := state.previewLimits(state.previewRect)
+	minimum, maximum := state.preview.scrollLimits(state.mode == renderedMode && state.preferences.TypewriterMode, state.previewRect)
 	if maximum <= minimum {
 		return
 	}

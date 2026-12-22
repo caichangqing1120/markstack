@@ -23,7 +23,7 @@ func (view settingsView) paintTypographyPreview(bounds ui.Rect) {
 
 	spec, _ := themepack.LookupFamily(prefs.ReadingTheme)
 	themeName := local(spec.Zh, spec.En)
-	if customPack, ok := themepack.Find(state.workspaceCustomThemes(), prefs.ReadingTheme); ok {
+	if customPack, ok := themepack.Find(state.chrome.workspaceThemes(state.session.Root, state.settingsStore), prefs.ReadingTheme); ok {
 		themeName = customPack.Name
 	}
 

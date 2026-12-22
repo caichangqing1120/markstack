@@ -305,7 +305,7 @@ func virtualBlockSource(rich *renderedEditor, value string) ([]byte, error) {
 }
 
 func (rich *renderedEditor) virtualListRow(parsed *markdown.Document) bool {
-	return rich.active && rich.virtual && rich.block.Kind == markdownedit.ListItem && rich.input.String() == "" && rich.index < len(parsed.Blocks) && parsed.Blocks[rich.index].Kind == markdown.Item && markdownview.Plain(parsed, rich.index) == ""
+	return rich.active && rich.virtual && rich.block.Kind == markdownedit.ListItem && rich.input.String() == "" && rich.index >= 0 && rich.index < len(parsed.Blocks) && parsed.Blocks[rich.index].Kind == markdown.Item && markdownview.Plain(parsed, rich.index) == ""
 }
 
 func syncPendingRenderedForSelection(state *model) {

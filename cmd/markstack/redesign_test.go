@@ -174,8 +174,8 @@ func TestRedesignFriendlyUpdateErrorSummary(t *testing.T) {
 		{`update: unexpected status 503 Service Unavailable`, "检查或下载更新失败"},
 	}
 	for _, tc := range cases {
-		state.updates.err = errors.New(tc.raw)
-		title, detail := state.updateErrorSummary()
+		state.updates.Err = errors.New(tc.raw)
+		title, detail := state.updates.ErrorSummary(state.effectiveLocale())
 		if !strings.Contains(title, tc.wantPart) || strings.Contains(title, "https://") || detail == "" {
 			t.Errorf("summary for %q = (%q, %q), want friendly message containing %q without raw URL", tc.raw, title, detail, tc.wantPart)
 		}

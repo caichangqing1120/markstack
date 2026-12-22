@@ -117,7 +117,7 @@ func (state *model) revealRenderedHistoryTarget(canvas *gfx.Canvas, theme ui.The
 	case state.codeBlock.active && state.codeBlock.documentID == current.ID && state.codeBlock.source == current.Text():
 		index = state.codeBlock.renderedIndex
 	}
-	if index < 0 || index >= len(state.preview.blocks) && !(state.rich.active && state.virtualParagraphNeedsPlaceholder()) {
+	if index < 0 || index >= len(state.preview.blocks) && !(state.rich.active && state.rich.needsPlaceholder(&state.parsed)) {
 		return
 	}
 	top, height := float32(0), float32(26)
@@ -128,14 +128,14 @@ func (state *model) revealRenderedHistoryTarget(canvas *gfx.Canvas, theme ui.The
 	measure.SetTextEngine(&previewMeasurements{canvas: canvas})
 	switch {
 	case state.rich.active:
-		if state.virtualParagraphNeedsPlaceholder() {
+		if state.rich.needsPlaceholder(&state.parsed) {
 			top = state.virtualParagraphTop()
 		}
 		offset := byteOffsetOfRune(state.rich.input.String(), state.rich.input.Caret())
 		if v := state.rich.markers; v != nil && len(v.layout.technical) > 0 {
 			caret := v.layout.technicalCaret(canvas, v.viewAt(offset, state.rich.caretState.upstream), state.rich.caretState.upstream)
 			top, height = top+caret.Y-v.layout.technicalOrigin.Y, caret.Height
-		} else if state.activeMixedSpan() {
+		} else if state.rich.activeMixedSpan(&state.parsed, &state.preview) {
 			view := state.preview.blocks[index].view
 			view.Paint(&measure, components.MarkdownPaint{})
 			if caret, ok := view.CaretAt(offset); ok {

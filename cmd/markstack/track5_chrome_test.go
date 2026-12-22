@@ -620,13 +620,13 @@ func TestCrossOSHelpersPortablePathPrefixAndBlockingOverlay(t *testing.T) {
 		t.Fatal("hasBlockingOverlay missed ai.mention.open")
 	}
 	state.ai.mention.open = false
-	state.updates.prompt = true
+	state.updates.Prompt = true
 	if !hasBlockingOverlay(state) {
 		t.Fatal("hasBlockingOverlay missed updates.prompt")
 	}
 
 	// Verify brand mark paints inside workspace search panel when leading inset == 0.
-	state.updates.prompt = false
+	state.updates.Prompt = false
 	state.panes.Sidebar = true
 	state.workspaceSearch.open = true
 	var canvas gfx.Canvas

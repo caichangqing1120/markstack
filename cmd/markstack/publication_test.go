@@ -172,7 +172,7 @@ func TestExperiencePublicationUploads(t *testing.T) {
 	if !errors.Is(err, imagehost.ErrStatus) || calls != 2 || len(first.LocalImagesPending) != 1 {
 		t.Fatalf("first result %v calls %d pending %q", err, calls, first.LocalImagesPending)
 	}
-	if !strings.Contains(state.imageHostErrorText(err), "401") {
+	if !strings.Contains(imagehost.ErrorText(state.local, err), "401") {
 		t.Fatal("missing host status", err)
 	}
 	baseline.Clip = first

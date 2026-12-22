@@ -219,7 +219,7 @@ func (state *model) commitPreferences(next session.Preferences, restored bool) e
 		}
 	}
 	channelChanged := next.UpdateChannel != state.preferences.UpdateChannel
-	if channelChanged && (state.updates.busy() || state.updates.refreshCancel != nil) {
+	if channelChanged && (state.updates.busy() || state.updates.RefreshCancel != nil) {
 		return errors.New("update channel cannot change while an update is running")
 	}
 	if state.settingsStore != nil {
@@ -264,8 +264,8 @@ func (state *model) commitPreferences(next session.Preferences, restored bool) e
 		if autoUpdateChanged {
 			if next.AutoUpdate {
 				state.updates.arm(state.updates.firstDelay(), &state.preferences, &state.chrome.locale, state.runtime.delivery.Post, state.invalidator.Invalidate)
-				if state.updates.offer != nil && state.updates.prepared == nil && !state.updates.busy() {
-					state.updates.automatic = true
+				if state.updates.Offer != nil && state.updates.Prepared == nil && !state.updates.busy() {
+					state.updates.Automatic = true
 					state.updates.startDownload(&state.preferences, &state.chrome.locale, state.runtime.delivery.Post, state.invalidator.Invalidate)
 				}
 			} else {

@@ -636,7 +636,7 @@ func TestH08_CJKLatinCriticalWidthNoLineJumpAndMetricAlignment(t *testing.T) {
 				if !state.rich.active || state.rich.index != 0 {
 					t.Fatalf("winW=%d: failed to activate paragraph 0", winW)
 				}
-				if state.activeMixedSpan() {
+				if state.rich.activeMixedSpan(&state.parsed, &state.preview) {
 					t.Fatalf("winW=%d: plain CJK+Latin paragraph must stay on plain editing path", winW)
 				}
 				editHeight := state.preview.blocks[0].height

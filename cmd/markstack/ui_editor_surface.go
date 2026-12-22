@@ -133,7 +133,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		docID = current.ID
 		blocked = state.viewport.PendingAnchor >= 0 || state.anchor.Active || state.historyReveal
 	}
-	glideMinimum, glideMaximum := state.previewLimits(state.previewRect)
+	glideMinimum, glideMaximum := state.preview.scrollLimits(state.mode == renderedMode && state.preferences.TypewriterMode, state.previewRect)
 	if result := state.viewport.Step(canvas.Now(), canvas.HasClock(), canvas.ReduceMotion(), docID, state.mode, state.previewScroll, glideMinimum, glideMaximum, blocked); result.Apply {
 		state.previewScroll = result.Scroll
 		if result.RequestFrame {
@@ -231,10 +231,10 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		marked, _ = state.rich.input.Composition()
 	}
 	editingInline := -1
-	if state.mode == renderedMode && state.rich.active && !state.virtualParagraphNeedsPlaceholder() && state.rich.documentID == current.ID {
+	if state.mode == renderedMode && state.rich.active && !state.rich.needsPlaceholder(&state.parsed) && state.rich.documentID == current.ID {
 		editingInline = state.rich.index
 	}
-	cacheable := !state.virtualParagraphNeedsPlaceholder() && state.selection.anchorVirtual == nil
+	cacheable := !state.rich.needsPlaceholder(&state.parsed) && state.selection.anchorVirtual == nil
 	formatted := state.mode == renderedMode && state.chrome.formatBarRect.Height > 0
 	state.preview.bodyFont = state.preferences.BodyFont
 	state.preview.equalTableColumns = !state.preferences.TableAutoWidth
@@ -381,7 +381,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 			state.preview.reserveBlockHeight(index, layout.editorHeight)
 		}
 	}
-	if state.mode == renderedMode && state.rich.active && !state.virtualParagraphNeedsPlaceholder() && state.rich.documentID == current.ID && state.rich.index >= 0 && state.rich.index < len(state.preview.blocks) {
+	if state.mode == renderedMode && state.rich.active && !state.rich.needsPlaceholder(&state.parsed) && state.rich.documentID == current.ID && state.rich.index >= 0 && state.rich.index < len(state.preview.blocks) {
 		index := state.rich.index
 		block := &state.parsed.Blocks[index]
 		textInset, size, weight := renderedTextGeometry(&state.parsed, index, ui.Rect{Width: width}, state.dark, readingSize)
@@ -393,7 +393,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		minimum := lineHeight
 		if state.rich.markers != nil {
 			minimum = state.rich.layoutMarkerView(canvas, width-textInset, size, lineHeight, weight)
-		} else if !state.activeMixedSpan() {
+		} else if !state.rich.activeMixedSpan(&state.parsed, &state.preview) {
 			available := width - textInset
 			if state.rich.block.IsCard() {
 				available -= markdownCardInset
@@ -411,7 +411,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	}
 	virtualIndex, virtualDepth := -1, 0
 	textHeight := bodyLineHeight
-	if state.mode == renderedMode && state.rich.active && state.virtualParagraphNeedsPlaceholder() {
+	if state.mode == renderedMode && state.rich.active && state.rich.needsPlaceholder(&state.parsed) {
 		virtualWidth := width
 		if state.rich.block.Kind == markdownedit.Quote {
 			virtualWidth -= 14
@@ -431,7 +431,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	state.anchorInlineReveal(canvas, bounds)
 	restoreTableLayoutAnchor(state, bounds, current)
 	state.revealRenderedHistoryTarget(canvas, theme, bounds)
-	minimum, maximum := state.previewLimits(bounds)
+	minimum, maximum := state.preview.scrollLimits(state.mode == renderedMode && state.preferences.TypewriterMode, bounds)
 	state.previewScroll = max(minimum, min(state.previewScroll, maximum))
 	state.preview.ensureVisibleLaidOut(canvas, state.previewScroll, bounds.Height)
 	state.previewAnchor(canvas, bounds)
@@ -476,8 +476,8 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	firstHit := len(canvas.Hits())
 	if state.mode == renderedMode && state.codeBlock.active && state.codeBlock.documentID == current.ID {
 		state.preview.PaintExcept(canvas, paint, state.codeBlock.renderedIndex)
-	} else if state.mode == renderedMode && state.rich.active && !state.virtualParagraphNeedsPlaceholder() {
-		if state.rich.markers == nil && state.activeMixedSpan() {
+	} else if state.mode == renderedMode && state.rich.active && !state.rich.needsPlaceholder(&state.parsed) {
+		if state.rich.markers == nil && state.rich.activeMixedSpan(&state.parsed, &state.preview) {
 			selection := state.rich.input.Selection()
 			value := state.rich.input.String()
 			state.preview.PaintSelected(canvas, paint, state.rich.index, base.TextRange{

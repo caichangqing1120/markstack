@@ -57,7 +57,7 @@ func paintNavigationMarks(s *model, c *gfx.Canvas, p colors, track ui.Rect, sour
 		}
 		c.Rounded(ui.Rect{X: track.X + 3, Y: track.Y, Width: 2, Height: track.Height}, 1, p.muted.WithAlpha(.16))
 		thumbH := min(track.Height, max(18, track.Height*track.Height/extent))
-		_, maximum := s.previewLimits(s.previewRect)
+		_, maximum := s.preview.scrollLimits(s.mode == renderedMode && s.preferences.TypewriterMode, s.previewRect)
 		y := track.Y + (track.Height-thumbH)*min(1, max(0, s.previewScroll/max(1, maximum)))
 		c.Rounded(ui.Rect{X: track.X + 2, Y: y, Width: 4, Height: thumbH}, 2, p.muted.WithAlpha(.48))
 	}

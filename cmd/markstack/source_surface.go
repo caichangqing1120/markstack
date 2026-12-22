@@ -150,7 +150,7 @@ func (state *model) paintSource(canvas *gfx.Canvas, theme ui.Theme, palette colo
 		if caret, ok := state.source.CaretBounds(); ok {
 			previous := state.sourceWritingScroll()
 			target := previous + caret.Y + caret.Height/2 - (bounds.Y + bounds.Height/2)
-			state.setSourceWritingScroll(state.followWritingCaret(canvas, key, previous, target))
+			state.setSourceWritingScroll(state.writing.followCaret(canvas, key, previous, target))
 			if previous != state.sourceWritingScroll() {
 				canvas.RequestFrame()
 			}

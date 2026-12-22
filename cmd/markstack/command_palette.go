@@ -255,7 +255,7 @@ func (p paletteController) commands() []paletteEntry {
 			run:      func() { reg.setReadingTheme(themeKey) },
 		})
 	}
-	for _, cTheme := range state.workspaceCustomThemes() {
+	for _, cTheme := range state.chrome.workspaceThemes(state.session.Root, state.settingsStore) {
 		ct := cTheme
 		commands = append(commands, paletteEntry{
 			zh:       "阅读主题（自定义）：" + ct.Name,

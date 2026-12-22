@@ -305,7 +305,7 @@ func (state *model) selectRendered(index int) gfx.EventResult {
 	first, last := min(index, state.rich.index), max(index, state.rich.index)
 	anchor := byteOffsetOfRune(state.rich.input.String(), state.rich.input.Caret())
 	selection := renderedSelection{sourceSelection: markdownedit.Selection{Affinity: markdownedit.AffinityFromUpstream(state.rich.caretState.upstream), Card: -1}, active: true, documentID: current.ID, source: current.Text(), first: first, last: last, anchorIndex: state.rich.index, anchorOffset: anchor, extentIndex: index}
-	if state.virtualParagraphNeedsPlaceholder() && state.rich.block.Kind == markdownedit.Paragraph {
+	if state.rich.needsPlaceholder(&state.parsed) && state.rich.block.Kind == markdownedit.Paragraph {
 		selection.anchorVirtual = state.rich.virtualState()
 	}
 	if state.rich.documentID == current.ID && state.rich.source == current.Text() {
@@ -339,9 +339,8 @@ func (state *model) selectRenderedAt(index int, x, y float32) gfx.EventResult {
 	return result
 }
 
-func (state *model) renderedRowAt(y float32) int {
-	base := state.previewRect.Y + previewTopInset - state.previewScroll
-	for index, block := range state.preview.blocks {
+func (view *previewView) rowAt(y, base float32) int {
+	for index, block := range view.blocks {
 		top := base + block.top
 		if y >= top && y < top+block.height {
 			return index

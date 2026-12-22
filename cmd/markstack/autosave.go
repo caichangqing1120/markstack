@@ -112,11 +112,10 @@ func (state *model) scheduleAutoSave() {
 			delete(writer.recovered, id)
 		}
 	}
-	state.armAutoSave(now)
+	state.persistence.autoSave.arm(state.invalidator.Invalidate, now)
 }
 
-func (state *model) armAutoSave(now time.Time) {
-	writer := &state.persistence.autoSave
+func (writer *autoSaveState) arm(invalidate func(), now time.Time) {
 	var earliest time.Time
 	for _, pending := range writer.pending {
 		if earliest.IsZero() || pending.due.Before(earliest) {
@@ -142,7 +141,7 @@ func (state *model) armAutoSave(now time.Time) {
 		wait = 0
 	}
 	writer.armedDue = earliest
-	writer.timer = time.AfterFunc(wait, func() { state.invalidator.Invalidate() })
+	writer.timer = time.AfterFunc(wait, invalidate)
 }
 
 func (state *model) drainAutoSave() {

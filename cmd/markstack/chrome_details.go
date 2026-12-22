@@ -199,7 +199,7 @@ func currentReadingProgress(state *model) float32 {
 		}
 		return min(1, max(0, state.source.ScrollY()/maxScroll))
 	}
-	_, maximum := state.previewLimits(state.previewRect)
+	_, maximum := state.preview.scrollLimits(state.mode == renderedMode && state.preferences.TypewriterMode, state.previewRect)
 	if maximum <= 1 {
 		return 0
 	}

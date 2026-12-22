@@ -214,7 +214,7 @@ func TestV10HeadlessEnginesAndWorkflows(t *testing.T) {
 	}
 
 	// 7. Custom Theme Pack (.markstack/themes/amber.json) + Custom AI Skill (.markstack/prompts/polish.md)
-	themes := state.workspaceCustomThemes()
+	themes := state.chrome.workspaceThemes(state.session.Root, state.settingsStore)
 	if len(themes) != 1 || themes[0].Key != "custom:amber" {
 		t.Fatalf("expected custom:amber theme pack, got %+v", themes)
 	}
@@ -326,15 +326,15 @@ func TestV10HeadlessVisualSurfacesAudit(t *testing.T) {
 	// 1. Updater "更新已准备好" Modal + Settings "关于与更新": MUST show release notes & delta size ONLY (NO 全量包!)
 	releaseNotes := "• 新增交互式全库/局部知识图谱与 Cmd+悬停即时预览\n• 新增 Mermaid 思维导图、甘特图与表格智能排序/求和\n• 新增多章合订 PDF/DOCX 成书导出与中英排版精修\n• 精简增量更新体积徽章展示"
 	state.openSettingsSection(settingsAbout)
-	state.updates.phase = updateReady
-	state.updates.offer = &updater.Offer{
+	state.updates.Phase = updateReady
+	state.updates.Offer = &updater.Offer{
 		Version:   "1.0.0",
 		PatchSize: 1258291,  // 1.2 MiB
 		FullSize:  16357785, // 15.6 MiB — MUST NOT be shown!
 		Notes:     releaseNotes,
 		NotesURL:  "https://github.com/caichangqing1120/markstack/releases/tag/v1.0.0",
 	}
-	state.updates.prepared = &updater.Prepared{}
+	state.updates.Prepared = &updater.Prepared{}
 	capture("01-settings-about-release-notes-delta-only-light", 1280, 820, false)
 	if snapshotContainsText(hs, "全量包") || snapshotContainsText(hs, "15.6 MiB") {
 		t.Fatal("About update card must NOT display full package size!")
@@ -343,7 +343,7 @@ func TestV10HeadlessVisualSurfacesAudit(t *testing.T) {
 		t.Fatal("About update card missing delta size badge or release notes preview!")
 	}
 
-	state.updates.prompt = true
+	state.updates.Prompt = true
 	capture("02-update-ready-modal-with-notes-light", 1280, 820, false)
 	capture("03-update-ready-modal-with-notes-dark", 1280, 820, true)
 	if snapshotContainsText(hs, "全量包") || snapshotContainsText(hs, "15.6 MiB") {

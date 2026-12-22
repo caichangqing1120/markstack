@@ -443,7 +443,7 @@ func TestRenderedStyledTailSpacesKeepIMEProjectionAndCancellation(test *testing.
 		if got := markdownview.Plain(&state.parsed, 0); got != "Task  中" {
 			test.Fatalf("tail-space IME preedit was not projected: %q, input=%q", got, state.rich.input.String())
 		}
-		if !state.activeMixedSpan() {
+		if !state.rich.activeMixedSpan(&state.parsed, &state.preview) {
 			test.Fatal("tail-space IME projection lost inline styling")
 		}
 	}

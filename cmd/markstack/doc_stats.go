@@ -35,7 +35,7 @@ func (state *model) statusCaret(target gfx.ID) (line, column int) {
 		switch target {
 		case richInputID:
 			if state.rich.source == source {
-				if state.virtualParagraphNeedsPlaceholder() {
+				if state.rich.needsPlaceholder(&state.parsed) {
 					offset = state.rich.virtualBlock.start
 				} else {
 					offset = state.rich.block.CaretSourceOffsetIn(source, visibleOffset)

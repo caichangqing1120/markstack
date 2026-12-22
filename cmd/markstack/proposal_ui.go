@@ -490,7 +490,7 @@ func (ctrl aiController) proposalCardVisible() bool {
 	if bar := ctrl.visibleAIBar(); bar != nil && bar.refineID != "" {
 		return false
 	}
-	if ctrl.state.settingsOpen || ctrl.state.palette.query != nil || ctrl.state.session.Pending() != nil || ctrl.state.updates.prompt ||
+	if ctrl.state.settingsOpen || ctrl.state.palette.query != nil || ctrl.state.session.Pending() != nil || ctrl.state.updates.Prompt ||
 		ctrl.state.media.manager.open || ctrl.state.persistence.diskWatch.confirm != nil || ctrl.state.media.imageInspector.open || ctrl.state.tree.fileAction == fileActionTrashConfirm || ctrl.state.quickCapture.open {
 		return false
 	}

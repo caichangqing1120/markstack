@@ -34,8 +34,7 @@ func (motion *scrollMotion) step(canvas *gfx.Canvas, current, target float32) fl
 	return motion.Motion.Step(canvas.Now(), canvas.RequestFrameIn, current, target)
 }
 
-func (state *model) followWritingCaret(canvas *gfx.Canvas, key writingCaret, current, target float32) float32 {
-	motion := &state.writing
+func (motion *writingMotion) followCaret(canvas *gfx.Canvas, key writingCaret, current, target float32) float32 {
 	if motion.key != key {
 		motion.key, motion.tracking = key, true
 	}
@@ -138,7 +137,7 @@ func (state *model) paintRenderedWritingModes(canvas *gfx.Canvas, palette colors
 			if y >= bounds.Y+bounds.Height {
 				break
 			}
-			if index == key.block && !state.virtualParagraphNeedsPlaceholder() {
+			if index == key.block && !state.rich.needsPlaceholder(&state.parsed) {
 				if state.writing.sentence {
 					paintSentenceMask(state, canvas, ui.Rect{X: bounds.X, Y: y, Width: bounds.Width, Height: block.height}, color)
 				}
@@ -158,16 +157,16 @@ func (state *model) paintRenderedWritingModes(canvas *gfx.Canvas, palette colors
 	}
 	current := state.previewScroll
 	target := current + caret.Y + caret.Height/2 - (bounds.Y + bounds.Height/2)
-	minimum, maximum := state.previewLimits(bounds)
-	state.previewScroll = state.followWritingCaret(canvas, key, current, min(maximum, max(minimum, target)))
+	minimum, maximum := state.preview.scrollLimits(state.mode == renderedMode && state.preferences.TypewriterMode, bounds)
+	state.previewScroll = state.writing.followCaret(canvas, key, current, min(maximum, max(minimum, target)))
 	if current != state.previewScroll {
 		canvas.RequestFrame()
 	}
 }
 
-func (state *model) previewLimits(bounds ui.Rect) (float32, float32) {
-	if state.mode == renderedMode && state.preferences.TypewriterMode {
-		return -bounds.Height / 2, max(0, state.preview.Height()-bounds.Height/2+46)
+func (view *previewView) scrollLimits(typewriter bool, bounds ui.Rect) (float32, float32) {
+	if typewriter {
+		return -bounds.Height / 2, max(0, view.Height()-bounds.Height/2+46)
 	}
-	return 0, max(0, state.preview.Height()-bounds.Height+60)
+	return 0, max(0, view.Height()-bounds.Height+60)
 }

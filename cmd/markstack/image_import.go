@@ -83,7 +83,7 @@ func pickMarkdownImageMarkup(state *model, current *session.Document, start, end
 	if current.Path == "" {
 		return "", errors.New(state.local("请先保存 Markdown 文件，再插入图片", "Save the Markdown file before inserting an image"))
 	}
-	if err := state.verifyMarkdownImagePaste(current, start, end); err != nil {
+	if err := state.session.VerifyMarkdownImagePaste(state.effectiveLocale(), current, start, end); err != nil {
 		return "", err
 	}
 	source := current.Editor.CommittedString()
@@ -168,7 +168,7 @@ func startImageImport(state *model, current *session.Document, start, end int, i
 	if state.imageHost.paste != nil || state.imageHost.batch != nil {
 		return errors.New(state.local("请先处理上一次图片导入", "Resolve the previous image import first"))
 	}
-	if err := state.verifyMarkdownImagePaste(current, start, end); err != nil {
+	if err := state.session.VerifyMarkdownImagePaste(state.effectiveLocale(), current, start, end); err != nil {
 		return err
 	}
 	batch := &imageImportBatch{document: current, editor: editoradapter.Native(current.Editor), path: current.Path, source: current.Editor.CommittedString(), start: start, end: end, items: items, prefix: prefix, suffix: suffix, rendered: rendered, cfg: state.imageHost.cfg}
@@ -277,7 +277,7 @@ func applyImageImport(state *model) {
 		batch.feedback = state.local("原文或文档已变化，请放弃后重新导入", "The source or document changed; discard this batch and import again")
 		return
 	}
-	if err := state.verifyMarkdownImagePaste(current, batch.start, batch.end); err != nil {
+	if err := state.session.VerifyMarkdownImagePaste(state.effectiveLocale(), current, batch.start, batch.end); err != nil {
 		batch.feedback = err.Error()
 		return
 	}
@@ -351,7 +351,7 @@ func paintImageImportBanner(state *model, canvas *gfx.Canvas, theme ui.Theme, pa
 	if item.scan.ready != nil {
 		label += state.local(" · 正在上传…", " · Uploading…")
 	} else if item.err != nil {
-		label += " · " + state.imageHostErrorText(item.err)
+		label += " · " + imagehost.ErrorText(state.local, item.err)
 	} else if item.discarded {
 		label += state.local(" · 已丢弃", " · Discarded")
 	} else if item.local {

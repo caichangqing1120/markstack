@@ -41,7 +41,7 @@ func TestUpdateCenterHistoryCannotBypassSignedInstall(t *testing.T) {
 	request := <-service.requests
 	request.response <- []updater.ReleaseSummary{{Version: "99.0.0", Date: "2026-12-10", Notes: "Unsigned display metadata"}}
 	pumpAIUntil(t, driver, func() bool { return state.updates.history.loaded })
-	if len(state.updates.history.items) != 1 || state.updates.offer != nil || state.updates.prepared != nil || state.updates.phase != updateIdle {
+	if len(state.updates.history.items) != 1 || state.updates.Offer != nil || state.updates.Prepared != nil || state.updates.Phase != updateIdle {
 		t.Fatal("release history became an installable offer or disturbed update state")
 	}
 	state.requestUpdateInstall()

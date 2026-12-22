@@ -18,6 +18,7 @@ import (
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/exporthtml"
 	"markstack/internal/exporttemplate"
+	"markstack/internal/imagehost"
 	"markstack/internal/markdownmedia"
 	"markstack/internal/publication"
 	"markstack/internal/session"
@@ -294,13 +295,13 @@ func (p *publicationPanel) drain(s *model) {
 	}
 	if r, ok := p.uploading.receive(); ok {
 		if r.data.HTML == "" {
-			p.message = s.imageHostErrorText(r.err)
+			p.message = imagehost.ErrorText(s.local, r.err)
 			return
 		}
 		p.result.Clip = r.data
 		p.message = fmt.Sprintf(s.local("上传成功 %d 张，待处理 %d 张", "%d uploaded, %d pending"), r.data.UploadedCount, len(r.data.LocalImagesPending))
 		if r.err != nil {
-			p.message = s.imageHostErrorText(r.err) + " · " + p.message
+			p.message = imagehost.ErrorText(s.local, r.err) + " · " + p.message
 		}
 		p.result.UpdatePending()
 	}

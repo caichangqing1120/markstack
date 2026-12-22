@@ -103,7 +103,7 @@ func (view settingsView) paintThemeCardsGrid(topLeft ui.Rect) {
 		})
 	}
 
-	customs := state.workspaceCustomThemes()
+	customs := state.chrome.workspaceThemes(state.session.Root, state.settingsStore)
 	for cIdx, pack := range customs {
 		slot := len(builtinThemeFamilies) + cIdx
 		col := slot % cols

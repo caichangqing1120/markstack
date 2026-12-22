@@ -77,7 +77,7 @@ func (state *model) insertMediaImage(relative string) error {
 			start, end, prefix, suffix = formatInsertion(state.formatContext())
 		}
 	}
-	if err := state.verifyMarkdownImagePaste(current, start, end); err != nil {
+	if err := state.session.VerifyMarkdownImagePaste(state.effectiveLocale(), current, start, end); err != nil {
 		return err
 	}
 	imageURL := (&url.URL{Path: filepath.ToSlash(destination)}).String()

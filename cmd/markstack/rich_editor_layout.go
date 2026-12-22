@@ -192,27 +192,25 @@ func (rich *renderedEditor) moveVisualRow(key gfx.Key, extend bool) bool {
 	return true
 }
 
-func (state *model) activeMixedSpan() bool {
-	rich := &state.rich
-	if !rich.active || rich.revealState.active != nil || rich.revealState.live != nil || rich.virtual || rich.input == nil || rich.index < 0 || rich.index >= len(state.parsed.Blocks) || rich.index >= len(state.preview.blocks) {
+func (rich *renderedEditor) activeMixedSpan(parsed *markdown.Document, preview *previewView) bool {
+	if !rich.active || rich.revealState.active != nil || rich.revealState.live != nil || rich.virtual || rich.input == nil || rich.index < 0 || rich.index >= len(parsed.Blocks) || rich.index >= len(preview.blocks) {
 		return false
 	}
-	if _, composing := rich.input.Composition(); composing && markdownview.Plain(&state.parsed, rich.index) != rich.input.String() {
+	if _, composing := rich.input.Composition(); composing && markdownview.Plain(parsed, rich.index) != rich.input.String() {
 		return false
 	}
-	if state.preview.blocks[rich.index].technicalEditable {
+	if preview.blocks[rich.index].technicalEditable {
 		return true
 	}
-	spans := state.parsed.Spans(&state.parsed.Blocks[rich.index])
+	spans := parsed.Spans(&parsed.Blocks[rich.index])
 	return len(spans) > 1 || len(spans) == 1 && (spans[0].Style != 0 || spans[0].Link != "")
 }
 
-func (state *model) virtualParagraphNeedsPlaceholder() bool {
-	rich := &state.rich
-	if !rich.virtual || rich.block.Visible != "" || rich.virtualListRow(&state.parsed) {
+func (rich *renderedEditor) needsPlaceholder(parsed *markdown.Document) bool {
+	if !rich.virtual || rich.block.Visible != "" || rich.virtualListRow(parsed) {
 		return false
 	}
-	return rich.block.Kind != markdownedit.Heading || rich.index >= len(state.parsed.Blocks) || state.parsed.Blocks[rich.index].Kind != markdown.Heading
+	return rich.block.Kind != markdownedit.Heading || rich.index < 0 || rich.index >= len(parsed.Blocks) || parsed.Blocks[rich.index].Kind != markdown.Heading
 }
 
 func (state *renderedEditor) virtualParagraphDepth() int {
@@ -423,7 +421,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 				state.renderedContext.selectionHits = append(state.renderedContext.selectionHits, row)
 			}
 		}
-		if state.rich.active && state.rich.index == index && !state.virtualParagraphNeedsPlaceholder() {
+		if state.rich.active && state.rich.index == index && !state.rich.needsPlaceholder(&state.parsed) {
 			block := state.rich.block
 			inputBounds := row
 			textX, fontSize, weight := renderedTextGeometry(&state.parsed, index, row, state.dark, baseSize)
@@ -436,14 +434,14 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 			if len(spans) == 1 && spans[0].Link != "" {
 				textColor = appearance.link
 			}
-			if block.Kind == markdownedit.ListItem && !block.Task && !state.activeMixedSpan() {
+			if block.Kind == markdownedit.ListItem && !block.Task && !state.rich.activeMixedSpan(&state.parsed, &state.preview) {
 				markerColor := palette.ink
 				if layout.quoted {
 					markerColor = palette.muted
 				}
 				paintMarkdownListMarker(canvas, state.parsed.Blocks[index].Number, textX, row.Y, baseSize, lineHeight, markerColor, state.bodyFace())
 			}
-			if block.Kind == markdownedit.Quote && !state.activeMixedSpan() {
+			if block.Kind == markdownedit.Quote && !state.rich.activeMixedSpan(&state.parsed, &state.preview) {
 				canvas.Fill(ui.Rect{X: row.X + 2, Y: row.Y, Width: 3, Height: inputBounds.Height}, appearance.quoteBar)
 			}
 			inputBounds.X, inputBounds.Width = textX, inputBounds.Width-(textX-row.X)
@@ -458,7 +456,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 				inputBounds.Width += layout.centerX
 			}
 			value := state.rich.input.String()
-			state.rich.wrapCache.mixed = state.activeMixedSpan()
+			state.rich.wrapCache.mixed = state.rich.activeMixedSpan(&state.parsed, &state.preview)
 			state.rich.preview = &state.preview
 			state.rich.wrapCache.selectionPaintX, state.rich.wrapCache.selectionPaintY, state.rich.wrapCache.selectionPainted = row.X+layout.inset, row.Y, true
 			state.rich.wrapCache.inlineSpans = append(state.rich.wrapCache.inlineSpans[:0], spans...)
@@ -558,7 +556,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 			state.invalidator.Invalidate()
 		}
 	}
-	if state.rich.active && state.virtualParagraphNeedsPlaceholder() {
+	if state.rich.active && state.rich.needsPlaceholder(&state.parsed) {
 		height := float32(max(1, len(state.rich.wrapCache.rows))) * bodyLineHeight
 		top := state.virtualParagraphTop()
 		row := ui.Rect{X: x, Y: y + top, Width: width, Height: height}
@@ -598,7 +596,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 		block := state.preview.blocks[last]
 		bottomY = max(bottomY, y+block.top+block.height)
 	}
-	if state.rich.active && state.virtualParagraphNeedsPlaceholder() {
+	if state.rich.active && state.rich.needsPlaceholder(&state.parsed) {
 		height := float32(max(1, len(state.rich.wrapCache.rows))) * bodyLineHeight
 		bottomY = max(bottomY, y+state.virtualParagraphTop()+height)
 	}

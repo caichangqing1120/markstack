@@ -245,7 +245,7 @@ func TestOverlayEscapePriorityHighTierPopovers(t *testing.T) {
 	state := newOverlayTestModel(t)
 	state.quickCapture.open = true
 	state.quickCapture.returnFocus = sourceID
-	state.updates.prompt = true
+	state.updates.Prompt = true
 	state.chrome.appearanceOpen = true
 	state.chrome.statsOpen = true
 	state.chrome.fileMenuOpen = true
@@ -264,8 +264,8 @@ func TestOverlayEscapePriorityHighTierPopovers(t *testing.T) {
 		t.Fatalf("expected hoverPreview (layer 28) closed ahead of lower overlays, res=%+v open=%v", res, state.panels.hoverPreview.open)
 	}
 	res = state.onKey(gfx.KeyEvent{Key: gfx.KeyEscape})
-	if !res.Handled || state.updates.prompt {
-		t.Fatalf("expected updatePrompt dismissed, res=%+v prompt=%v", res, state.updates.prompt)
+	if !res.Handled || state.updates.Prompt {
+		t.Fatalf("expected updatePrompt dismissed, res=%+v prompt=%v", res, state.updates.Prompt)
 	}
 	res = state.onKey(gfx.KeyEvent{Key: gfx.KeyEscape})
 	if !res.Handled || state.tree.fileAction != fileActionNone {
@@ -309,7 +309,7 @@ func TestOverlayEscapeReleaseIgnoredAndModalBlocking(t *testing.T) {
 	state.panels.hoverPreview.open = false
 
 	// updatePrompt yields Tab/Enter/Space to Viva focus scope and swallows other keys.
-	state.updates.prompt = true
+	state.updates.Prompt = true
 	for _, key := range []gfx.Key{gfx.KeyTab, gfx.KeyEnter, gfx.KeySpace} {
 		if res := state.onKey(gfx.KeyEvent{Key: key}); res.Handled {
 			t.Fatalf("expected updatePrompt to yield %v to Viva focus scope, got %+v", key, res)
@@ -318,7 +318,7 @@ func TestOverlayEscapeReleaseIgnoredAndModalBlocking(t *testing.T) {
 	if res := state.onKey(gfx.KeyEvent{Key: gfx.KeyDown}); !res.Handled {
 		t.Fatalf("expected updatePrompt to swallow other keys, got %+v", res)
 	}
-	state.updates.prompt = false
+	state.updates.Prompt = false
 
 	// media.manager.open blocks fallthrough without dismissing lower settings/recent modals.
 	state.media.manager.open = true

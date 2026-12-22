@@ -298,7 +298,7 @@ func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 		return state.activateDocumentEnd()
 	}
 	if event.Target == richInputID && state.rich.active {
-		if index := state.renderedRowAt(event.Y); index >= 0 && (index != state.rich.index || state.virtualParagraphNeedsPlaceholder()) {
+		if index := state.preview.rowAt(event.Y, state.previewRect.Y+previewTopInset-state.previewScroll); index >= 0 && (index != state.rich.index || state.rich.needsPlaceholder(&state.parsed)) {
 			state.rich.input.MoveTo(state.rich.caretState.dragAnchor, false)
 			return state.selectRenderedAt(index, event.X, event.Y)
 		}

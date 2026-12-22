@@ -640,8 +640,8 @@ func TestV127SystemAppearanceCustomThemeSecurityAndPaletteParity(t *testing.T) {
 		t.Fatalf("expected exactly 1 safe deduplicated custom theme, got %+v", loaded)
 	}
 	state.session.Root = ws
-	first := state.workspaceCustomThemes()
-	second := state.workspaceCustomThemes()
+	first := state.chrome.workspaceThemes(state.session.Root, state.settingsStore)
+	second := state.chrome.workspaceThemes(state.session.Root, state.settingsStore)
 	if len(first) != 1 || len(second) != 1 || !state.chrome.customThemes.Loaded() {
 		t.Fatalf("expected cached workspaceCustomThemes hit, got first=%d second=%d loaded=%v", len(first), len(second), state.chrome.customThemes.Loaded())
 	}

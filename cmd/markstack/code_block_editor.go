@@ -11,6 +11,7 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/cmd/markstack/vivaapp"
+	"markstack/internal/i18n"
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
@@ -506,15 +507,14 @@ func (state *model) paintCodeControls(canvas *gfx.Canvas, theme ui.Theme, palett
 		}
 	}
 	state.paintTechnicalViewportControls(canvas, theme, palette, clip)
-	state.paintCodeLanguagePopover(canvas, theme, palette, anchor, clip)
+	state.codeBlock.paintLanguagePopover(state.effectiveLocale(), canvas, theme, palette, anchor, clip)
 }
 
-func (state *model) paintCodeLanguagePopover(canvas *gfx.Canvas, theme ui.Theme, palette colors, anchor, clip ui.Rect) {
-	code := &state.codeBlock
+func (code *codeBlockEditor) paintLanguagePopover(locale i18n.Locale, canvas *gfx.Canvas, theme ui.Theme, palette colors, anchor, clip ui.Rect) {
 	if code.languageInput == nil || clip.Height < codeLanguageSearchHeight || clip.Width < 16 {
 		return
 	}
-	options := state.codeBlock.fenceLanguageSuggestions()
+	options := code.fenceLanguageSuggestions()
 	const gap = 5
 	width := min(float32(248), clip.Width-2*gap)
 	below := max(clip.Y+gap, min(anchor.Y+anchor.Height+gap, clip.Y+clip.Height-gap))
@@ -540,7 +540,7 @@ func (state *model) paintCodeLanguagePopover(canvas *gfx.Canvas, theme ui.Theme,
 	paintPopoverSurface(canvas, palette, box)
 	field := ui.Rect{X: box.X + gap, Y: box.Y + gap, Width: box.Width - 2*gap, Height: codeLanguageSearchHeight - 2*gap}
 	theme.Metrics.FontSizeM = palette.textSize(12)
-	components.PaintInput(canvas, theme, field, components.InputSnapshot{ID: codeLanguageInputID, Label: state.local("代码语言", "Code language"), Value: code.languageInput.String(), Placeholder: state.local("搜索 48+ 种语言…", "Search 48+ languages…"), Focused: canvas.Focused() == codeLanguageInputID, PlatformEditing: true, NavigationKeys: true})
+	components.PaintInput(canvas, theme, field, components.InputSnapshot{ID: codeLanguageInputID, Label: i18n.Legacy(locale, "代码语言", "Code language"), Value: code.languageInput.String(), Placeholder: i18n.Legacy(locale, "搜索 48+ 种语言…", "Search 48+ languages…"), Focused: canvas.Focused() == codeLanguageInputID, PlatformEditing: true, NavigationKeys: true})
 	list := ui.Rect{X: field.X, Y: box.Y + codeLanguageSearchHeight, Width: field.Width, Height: max(0, box.Height-codeLanguageSearchHeight-gap)}
 	code.suggestionViewport = list
 	if list.Height == 0 || len(options) == 0 {
@@ -566,7 +566,7 @@ func (state *model) paintCodeLanguagePopover(canvas *gfx.Canvas, theme ui.Theme,
 		} else if canvas.Hovered() == id || canvas.Focused() == id {
 			canvas.Rounded(bounds, radiusSM, palette.hover)
 		}
-		name := workspace.CodeLanguageLabel(state.effectiveLocale(), option)
+		name := workspace.CodeLanguageLabel(locale, option)
 		ink := palette.ink
 		if selected {
 			ink = palette.accent

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"time"
 
@@ -80,11 +79,6 @@ type imageHostForm struct {
 	scan              panelScan[struct{}]
 }
 
-var (
-	errImageHostHeaders = errors.New("custom headers must be a JSON object with string values")
-	errImageHostIME     = errors.New("finish composing text first")
-)
-
 func (state *imageHostState) loadImageHost() {
 	if os.Getenv("VIVA_HEADLESS") == "1" && os.Getenv("MARKSTACK_IMAGEHOST_PATH") == "" {
 		return
@@ -130,7 +124,7 @@ func (state *model) initImageHostForm() {
 		form.fields[id] = &vivaapp.TextInput{Editor: text.NewEditor(value)}
 	}
 	if err := state.imageHost.loadErr; err != nil {
-		form.feedback = state.imageHostErrorText(err)
+		form.feedback = imagehost.ErrorText(state.local, err)
 	}
 	state.imageHost.form = form
 }
@@ -148,7 +142,7 @@ func (form *imageHostForm) configuration(saved imagehost.Config) (imagehost.Conf
 	}
 	for _, field := range form.fields {
 		if _, composing := field.Editor.Composition(); composing {
-			return imagehost.Config{}, errImageHostIME
+			return imagehost.Config{}, imagehost.ErrComposition
 		}
 	}
 	value := func(id gfx.ID) string { return strings.TrimSpace(form.fields[id].Editor.CommittedString()) }
@@ -162,7 +156,7 @@ func (form *imageHostForm) configuration(saved imagehost.Config) (imagehost.Conf
 		saved.HTTP = imagehost.HTTPConfig{Endpoint: value(imageHostHTTPEndpoint), Method: form.method, FileField: value(imageHostHTTPFileField), JSONPath: value(imageHostHTTPJSONPath)}
 		if input := value(imageHostHTTPHeaders); input != "" {
 			if err := json.Unmarshal([]byte(input), &saved.HTTP.Headers); err != nil || saved.HTTP.Headers == nil {
-				return imagehost.Config{}, errImageHostHeaders
+				return imagehost.Config{}, imagehost.ErrHeaders
 			}
 		}
 	case imagehost.ModeS3:
@@ -198,7 +192,7 @@ func (state *model) saveImageHost() {
 		}
 	}
 	if err != nil {
-		form.feedback = state.imageHostErrorText(err)
+		form.feedback = imagehost.ErrorText(state.local, err)
 	} else {
 		host.cfg = cfg
 		state.media.markdownBlocks = nil
@@ -220,7 +214,7 @@ func runImageHostTest(state *model, writes bool) {
 	form := state.imageHost.form
 	cfg, err := form.configuration(state.imageHost.cfg)
 	if err != nil {
-		form.feedback = state.imageHostErrorText(err)
+		form.feedback = imagehost.ErrorText(state.local, err)
 		return
 	}
 	test := state.imageHost.test
@@ -253,47 +247,13 @@ func (state *model) drainImageHost() {
 				form.feedback = state.local("存储桶访问检查通过；未测试写入权限", "Bucket access succeeded; upload permission was not tested")
 			}
 			if result.err != nil {
-				form.feedback = state.imageHostErrorText(result.err)
+				form.feedback = imagehost.ErrorText(state.local, result.err)
 			}
 		}
 	}
 	state.drainImagePaste()
 	drainImageImport(state)
 	drainPublishCopy(state)
-}
-
-func (state *model) imageHostErrorText(err error) string {
-	if message := credentialFailureText(state.local, err); message != "" {
-		return message
-	}
-	var status imagehost.StatusError
-	local := state.local
-	switch {
-	case errors.As(err, &status):
-		return local("上传服务器拒绝请求：HTTP ", "Upload server rejected request: HTTP ") + strconv.Itoa(int(status))
-	case errors.Is(err, imagehost.ErrTimeout):
-		return local("上传超时，请检查网络", "Upload timed out; check your connection")
-	case errors.Is(err, imagehost.ErrNetwork):
-		return local("无法连接上传服务，请检查地址和网络", "Couldn't connect to the upload server; check the endpoint and network")
-	case errors.Is(err, imagehost.ErrUnsafeURL), errors.Is(err, imagehost.ErrResponse):
-		return local("上传服务未返回安全链接，请检查响应和 JSON 路径", "No safe URL returned; check the server response and JSON path")
-	case errors.Is(err, imagehost.ErrConfig):
-		return local("图片上传配置无效，请检查地址、参数和凭证", "Invalid image upload settings; check the endpoint, options and credentials")
-	case errors.Is(err, errImageHostHeaders):
-		return local("请求头必须为值全为字符串的 JSON 对象", "Headers must be a JSON object with string values")
-	case errors.Is(err, errImageHostIME):
-		return local("请先完成输入法组合", "Finish composing text first")
-	case errors.Is(err, imagehost.ErrLocalAuthorization):
-		return local("请先选择并授权自定义图片文件夹", "Select and authorize the custom image directory first")
-	case errors.Is(err, imagehost.ErrUnsafeStore):
-		return local("图片上传配置路径或权限不安全", "Image upload settings path or permissions are unsafe")
-	case errors.Is(err, imagehost.ErrCorruptStore):
-		return local("图片上传配置无效或过大，未覆盖原文件", "Image upload settings are invalid or too large; original file kept")
-	case errors.Is(err, imagehost.ErrReadStore), errors.Is(err, imagehost.ErrWriteStore):
-		return local("无法读取或保存私有图片上传配置", "Couldn't read or save private image upload settings")
-	default:
-		return local("上传失败，请检查图片上传配置", "Upload failed; check image upload settings")
-	}
 }
 
 func (view settingsView) imageHostRows() int {
@@ -364,7 +324,7 @@ func (view settingsView) paintImageHost(bounds ui.Rect) {
 			current := imagehost.S3Config{Endpoint: form.fields[imageHostS3Endpoint].Editor.CommittedString(), Region: form.fields[imageHostS3Region].Editor.CommittedString()}
 			chosen, err := imagehost.ApplyS3Preset(current, preset)
 			if err != nil {
-				form.feedback = state.imageHostErrorText(err)
+				form.feedback = imagehost.ErrorText(state.local, err)
 				return
 			}
 			form.pathStyle = chosen.PathStyle
@@ -450,7 +410,7 @@ func (view settingsView) paintImageHost(bounds ui.Rect) {
 		if target, err := previewCfg.Target(documentPath, name, []byte("image-preview"), form.previewTime); err == nil {
 			preview = filepath.ToSlash(filepath.Join(target.AuthorizedRoot, target.Directory, target.Filename))
 		} else {
-			preview = state.imageHostErrorText(err)
+			preview = imagehost.ErrorText(state.local, err)
 		}
 		view.value(view.row(card, 6, local("新图片路径预览", "New image path preview"), 288), preview)
 	}

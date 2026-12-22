@@ -288,7 +288,7 @@ func newConfig(state *model) vivaapp.Config {
 			}
 		case manuscriptBinderTitleID:
 			if state.panels.manuscriptBinder.open && state.panels.manuscriptBinder.titleRect.Width > 0 {
-				state.panels.manuscriptBinder.titleInput.Editor = state.ensureManuscriptTitle()
+				state.panels.manuscriptBinder.titleInput.Editor = state.panels.manuscriptBinder.ensureTitle(state.session.Root, state.effectiveLocale())
 				return &state.panels.manuscriptBinder.titleInput
 			}
 		case tagsRenameInputID:

@@ -43,7 +43,7 @@ func TestBundledCodeFaceUsesJetBrainsMono(t *testing.T) {
 		t.Fatalf("registered code family = %q, want %q", family, session.BundledCodeFamily)
 	}
 	state := newModel()
-	if !strings.Contains(state.defaultFontLabel(session.FontCode), session.BundledCodeFamily) || state.codeFace() != markdownCodeFace {
+	if !strings.Contains(defaultFontLabel(state.effectiveLocale(), session.FontCode), session.BundledCodeFamily) || state.codeFace() != markdownCodeFace {
 		t.Fatal("default code font and settings disagree")
 	}
 	state.aux.fontFamilies = enumerateFontFamilies()

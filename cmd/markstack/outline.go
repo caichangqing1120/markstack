@@ -98,7 +98,7 @@ func (state *model) outlinePosition() int {
 		switch {
 		case state.rich.active:
 			caret.block, caret.caret = state.rich.index, state.rich.input.Caret()
-			if state.virtualParagraphNeedsPlaceholder() {
+			if state.rich.needsPlaceholder(&state.parsed) {
 				caret.position = state.rich.virtualBlock.start
 			}
 		case state.codeBlock.active:
@@ -108,7 +108,7 @@ func (state *model) outlinePosition() int {
 		case state.selection.active:
 			caret.block, caret.caret = state.selection.extentIndex, state.selection.lastOffset
 		}
-		if caret.block >= 0 && caret.block < len(state.parsed.Blocks) && !state.virtualParagraphNeedsPlaceholder() {
+		if caret.block >= 0 && caret.block < len(state.parsed.Blocks) && !state.rich.needsPlaceholder(&state.parsed) {
 			caret.position = state.parsed.Blocks[caret.block].Start
 		}
 	}

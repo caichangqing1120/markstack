@@ -1,10 +1,9 @@
 package main
 
 import (
-	"errors"
-
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/secrets"
 )
 
@@ -16,20 +15,6 @@ var (
 		controlTree.ID(page, "image-credential-vault"), controlTree.ID(page, "image-credential-session"), controlTree.ID(page, "image-credential-private"),
 	}
 )
-
-func credentialFailureText(local func(string, string) string, err error) string {
-	switch {
-	case errors.Is(err, secrets.ErrCleanup):
-		return local("配置已保存，但旧凭据清理失败", "Configuration saved; obsolete credential cleanup failed")
-	case errors.Is(err, secrets.ErrUnavailable), errors.Is(err, secrets.ErrDenied):
-		return local("系统凭据库不可用或未授权，可在“凭据保存”中选择仅本次会话", "Vault unavailable or access denied; choose Session under Credential storage")
-	case errors.Is(err, secrets.ErrMissing):
-		return local("本机缺少保存的凭据，请重新授权或恢复加密备份", "Saved credentials are missing on this device; reauthorize or restore an encrypted backup")
-	case errors.Is(err, secrets.ErrCorrupt), errors.Is(err, secrets.ErrTooLarge):
-		return local("凭据无效或超过大小限制，请重新填写", "Credentials are invalid or too large; enter them again")
-	}
-	return ""
-}
 
 func (view settingsView) credentialStorageHeight() float32 {
 	return view.headingH() + 3*view.rowH()
@@ -70,7 +55,7 @@ func (view settingsView) paintCredentialStorage(bounds ui.Rect, ids [3]gfx.ID, m
 		explanation = local("CLI 登录由 CLI 自行管理；这里仅设置 API/MCP 密钥的保存方式。", "CLI login is managed by the CLI; these options only store API/MCP keys.")
 	}
 	if loadErr != nil {
-		status = credentialFailureText(local, loadErr)
+		status = secrets.FailureText(local, loadErr)
 		if status == "" {
 			status = local("凭据未就绪，请检查上方提示", "Credentials unavailable; check the notice above")
 		}

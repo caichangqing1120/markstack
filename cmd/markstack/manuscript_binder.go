@@ -14,6 +14,7 @@ import (
 
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editorcore"
+	"markstack/internal/i18n"
 	"markstack/internal/publication"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
@@ -61,15 +62,15 @@ type manuscriptBinderState struct {
 	auditRect      ui.Rect
 }
 
-func (state *model) ensureManuscriptTitle() *text.Editor {
-	if state.panels.manuscriptBinder.title == nil {
-		defaultTitle := state.local("项目技术文集", "Project Manuscript")
-		if state.session.Root != "" {
-			defaultTitle = filepath.Base(state.session.Root)
+func (mb *manuscriptBinderState) ensureTitle(root string, locale i18n.Locale) *text.Editor {
+	if mb.title == nil {
+		defaultTitle := i18n.Legacy(locale, "项目技术文集", "Project Manuscript")
+		if root != "" {
+			defaultTitle = filepath.Base(root)
 		}
-		state.panels.manuscriptBinder.title = text.NewEditor(defaultTitle)
+		mb.title = text.NewEditor(defaultTitle)
 	}
-	return state.panels.manuscriptBinder.title
+	return mb.title
 }
 
 func (mb *manuscriptBinderState) selectedStats() (count, totalWords, totalCJK, readingMins int) {
@@ -131,7 +132,7 @@ func (mb *manuscriptBinderState) saveOrder(state *model) error {
 	if manifestFile != "_binder.md" {
 		manifestFile = "SUMMARY.md"
 	}
-	bookTitle := strings.TrimSpace(state.ensureManuscriptTitle().String())
+	bookTitle := strings.TrimSpace(state.panels.manuscriptBinder.ensureTitle(state.session.Root, state.effectiveLocale()).String())
 	if bookTitle == "" {
 		bookTitle = filepath.Base(state.session.Root)
 	}
@@ -206,7 +207,7 @@ func (mb *manuscriptBinderState) openPreview(state *model) error {
 		state.invalidator.Invalidate()
 		return errors.New(msg)
 	}
-	bookTitle := strings.TrimSpace(state.ensureManuscriptTitle().String())
+	bookTitle := strings.TrimSpace(state.panels.manuscriptBinder.ensureTitle(state.session.Root, state.effectiveLocale()).String())
 	if bookTitle == "" {
 		bookTitle = filepath.Base(state.session.Root)
 	}
@@ -241,7 +242,7 @@ func (mb *manuscriptBinderState) prepareExportSnapshot(state *model, asDOCX bool
 		state.message = err.Error()
 		return publication.ManuscriptExport{}, false, err
 	}
-	bookTitle := strings.TrimSpace(state.ensureManuscriptTitle().String())
+	bookTitle := strings.TrimSpace(state.panels.manuscriptBinder.ensureTitle(state.session.Root, state.effectiveLocale()).String())
 	if bookTitle == "" {
 		bookTitle = filepath.Base(state.session.Root)
 	}

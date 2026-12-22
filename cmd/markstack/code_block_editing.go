@@ -6,6 +6,7 @@ import (
 
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
@@ -95,13 +96,12 @@ func codeBoundaryNewline(source string, at int, fallback string) string {
 	}
 }
 
-func (state *model) isActiveTechnicalCodeBlock() bool {
-	code := &state.codeBlock
-	if !code.active || code.renderedIndex < 0 || code.renderedIndex >= len(state.parsed.Blocks) {
+func (code *codeBlockEditor) isTechnical(parsed *markdown.Document, displayMath map[int]bool) bool {
+	if !code.active || code.renderedIndex < 0 || code.renderedIndex >= len(parsed.Blocks) {
 		return false
 	}
-	math := code.block.Code.Math || (code.renderedIndex < len(state.preview.displayMath) && state.preview.displayMath[code.renderedIndex])
-	return technicalBlock(&state.parsed.Blocks[code.renderedIndex], math)
+	math := code.block.Code.Math || displayMath[code.renderedIndex]
+	return technicalBlock(&parsed.Blocks[code.renderedIndex], math)
 }
 
 func (state *model) deleteCodeBlockOnDelete() gfx.EventResult {
@@ -112,7 +112,7 @@ func (state *model) deleteCodeBlockOnDelete() gfx.EventResult {
 	if code.input.String() == "" {
 		return state.deleteCodeBlock(true)
 	}
-	if state.isActiveTechnicalCodeBlock() && code.input.Selection() == (text.Range{Start: 0, End: code.input.RuneCount()}) {
+	if state.codeBlock.isTechnical(&state.parsed, state.preview.displayMath) && code.input.Selection() == (text.Range{Start: 0, End: code.input.RuneCount()}) {
 		return state.deleteCodeBlock(false)
 	}
 	return gfx.EventResult{}

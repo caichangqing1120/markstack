@@ -45,7 +45,7 @@ func init() {
 		{name: "vaultGraph", handle: overlayDispatcher.handleVaultGraphKey, active: func(s *model) bool { return s.panels.vaultGraph.open }, blocksCanvas: true, blocksGlobalShortcuts: true, blocksFileContext: true, blocksGhost: true},                     // layerVaultGraph (31)
 		{name: "hoverPreview", handle: overlayDispatcher.handleHoverPreviewKey, active: func(s *model) bool { return s.panels.hoverPreview.open }, blocksCanvas: true},                                                                                        // layerHoverPreview (28)
 		{name: "gutterMenu", handle: overlayDispatcher.handleGutterMenuKey, active: func(s *model) bool { return s.gutter.menuOpen }, blocksCanvas: true},                                                                                                     // layerGutterMenu (22)
-		{name: "updatePrompt", handle: overlayDispatcher.handleUpdatePromptKey, active: func(s *model) bool { return s.updates.prompt }, blocksCanvas: true},                                                                                                  // layerUpdatePrompt (21)
+		{name: "updatePrompt", handle: overlayDispatcher.handleUpdatePromptKey, active: func(s *model) bool { return s.updates.Prompt }, blocksCanvas: true},                                                                                                  // layerUpdatePrompt (21)
 		{name: "commandPalette", handle: overlayDispatcher.handleCommandPaletteKey, active: func(s *model) bool { return s.palette.query != nil }, blocksCanvas: true, blocksFileContext: true},                                                               // layerCommandPalette (21)
 		{name: "presentation", handle: overlayDispatcher.handlePresentationKey, active: func(s *model) bool { return s.panels.presentation.open }, blocksCanvas: true, blocksGlobalShortcuts: true, blocksFileContext: true, blocksGhost: true},               // layerPresentation (18)
 		{name: "aiMention", handle: overlayDispatcher.handleAIMentionKey, active: func(s *model) bool { return s.ai.mention.open }, blocksCanvas: true},                                                                                                       // layerAIMentionPopup (18)
@@ -133,7 +133,7 @@ func (d overlayDispatcher) handleAIChatInputKey(event gfx.KeyEvent) (gfx.EventRe
 }
 
 func (d overlayDispatcher) handleUpdatePromptKey(event gfx.KeyEvent) (gfx.EventResult, bool) {
-	if !d.state.updates.prompt {
+	if !d.state.updates.Prompt {
 		return gfx.EventResult{}, false
 	}
 	if event.Release {

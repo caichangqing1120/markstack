@@ -98,7 +98,7 @@ func (state *model) mergeRenderedForward() (gfx.EventResult, bool) {
 		return gfx.EventResult{}, false
 	}
 	nextRow := state.rich.index
-	if !state.virtualParagraphNeedsPlaceholder() {
+	if !state.rich.needsPlaceholder(&state.parsed) {
 		nextRow++
 	}
 	if slot := state.rich.markdownCommandSlot(); slot != nil {

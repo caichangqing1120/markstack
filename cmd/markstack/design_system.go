@@ -206,7 +206,7 @@ func (state *model) look() (ui.Theme, colors) {
 	}
 	spec, _ := themepack.LookupFamily(state.preferences.ReadingTheme)
 	palette := workbenchPaletteForSpec(spec, dark)
-	if pack, ok := themepack.Find(state.workspaceCustomThemes(), state.preferences.ReadingTheme); ok {
+	if pack, ok := themepack.Find(state.chrome.workspaceThemes(state.session.Root, state.settingsStore), state.preferences.ReadingTheme); ok {
 		palette = applyCustomWorkbenchPaletteForPack(pack, dark, palette)
 	}
 

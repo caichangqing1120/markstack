@@ -176,7 +176,7 @@ func (state *model) insertDroppedMarkdownImages(paths []string, x, y float32) er
 		start, end = state.droppedRenderedImageOffset(source, y)
 	}
 	_ = x
-	if err := state.verifyMarkdownImagePaste(current, start, end); err != nil {
+	if err := state.session.VerifyMarkdownImagePaste(state.effectiveLocale(), current, start, end); err != nil {
 		return err
 	}
 
@@ -235,7 +235,7 @@ func (state *model) pasteMarkdownClipboardImage(document *session.Document, star
 	if state.imageHost.paste != nil || state.imageHost.batch != nil {
 		return errors.New(state.local("请先处理上一次粘贴的图片", "Resolve the previous image paste first"))
 	}
-	if err := state.verifyMarkdownImagePaste(document, start, end); err != nil {
+	if err := state.session.VerifyMarkdownImagePaste(state.effectiveLocale(), document, start, end); err != nil {
 		return err
 	}
 	image, err := vivaapp.ClipboardImagePNG()
@@ -253,23 +253,6 @@ func (state *model) pasteMarkdownClipboardImage(document *session.Document, star
 		return pasteConfiguredMarkdownImage(state, document, start, end, image, ".png", len(rendered) > 0 && rendered[0], state.imageHost.cfg.Local)
 	}
 	return pasteLocalMarkdownImage(document, start, end, image, rendered...)
-}
-
-func (state *model) verifyMarkdownImagePaste(document *session.Document, start, end int) error {
-	if document == nil || document != state.session.Current() || document.Kind != workspace.MarkdownKind {
-		return errors.New(state.local("当前文档不是 Markdown", "The current document is not Markdown"))
-	}
-	if document.Path == "" {
-		return errors.New(state.local("请先保存 Markdown 文件，再粘贴图片", "Save the Markdown file before pasting an image"))
-	}
-	source := document.Text()
-	if start < 0 || end < start || end > len(source) || !utf8.ValidString(source[:start]) || !utf8.ValidString(source[:end]) {
-		return errors.New(state.local("图片插入位置无效", "Invalid image insertion position"))
-	}
-	if _, composing := document.Editor.Composition(); composing {
-		return errors.New(state.local("请先完成输入法组合，再粘贴图片", "Finish IME composition before pasting an image"))
-	}
-	return document.VerifyDisk()
 }
 
 func pasteLocalMarkdownImage(document *session.Document, start, end int, image []byte, rendered ...bool) error {
@@ -333,7 +316,7 @@ func (state *model) drainImagePaste() {
 		result.err = imagehost.ValidateURL(result.data)
 	}
 	if result.err != nil {
-		pending.feedback = state.imageHostErrorText(result.err)
+		pending.feedback = imagehost.ErrorText(state.local, result.err)
 		if pending.autoLocalFallback && pending.originalPosition(state.session.Current()) && state.mode != readMode && state.pendingCompositionFocus().IsZero() {
 			state.applyImagePaste()
 		}
@@ -365,7 +348,7 @@ func (state *model) applyImagePaste() {
 		start = byteOffsetOfRune(document.Text(), document.Editor.Caret())
 		end = start
 	}
-	if err := state.verifyMarkdownImagePaste(document, start, end); err != nil {
+	if err := state.session.VerifyMarkdownImagePaste(state.effectiveLocale(), document, start, end); err != nil {
 		pending.feedback = err.Error()
 		return
 	}

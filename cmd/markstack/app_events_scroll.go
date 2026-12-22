@@ -192,7 +192,7 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 		if state.mode == renderedMode && state.rich.active && state.rich.input != nil {
 			state.scrollFocus.Begin(state.rich.input, state.rich.documentID)
 		}
-		minimum, maximum := state.previewLimits(state.previewRect)
+		minimum, maximum := state.preview.scrollLimits(state.mode == renderedMode && state.preferences.TypewriterMode, state.previewRect)
 		if state.viewport.WheelGlides(event.Precise, event.Pages, state.mode) {
 			docID := 0
 			if current := state.session.Current(); current != nil {

@@ -327,7 +327,7 @@ func TestRequestCloseDismissesHighLayerModalsAndElevatesConfirmation(t *testing.
 	state.panels.localHistory.open = true
 	state.tree.tabRename = tabRenameModalState{open: true, editor: text.NewEditor("x.md")}
 	state.tree.fileAction = fileActionTrashConfirm
-	state.updates.prompt = true
+	state.updates.Prompt = true
 
 	closed := false
 	state.requestClose(func() { closed = true })
@@ -340,7 +340,7 @@ func TestRequestCloseDismissesHighLayerModalsAndElevatesConfirmation(t *testing.
 	if state.panels.presentation.open || state.panels.vaultGraph.open || state.panels.manuscriptBinder.open ||
 		state.panels.vaultHealth.open || state.panels.changeset.open || state.quickCapture.open ||
 		state.sync.conflictModal.open || state.panels.localHistory.open || state.tree.tabRename.open ||
-		state.tree.fileAction != fileActionNone || state.updates.prompt {
+		state.tree.fileAction != fileActionNone || state.updates.Prompt {
 		t.Fatal("requestClose left a competing modal open over quit confirmation")
 	}
 

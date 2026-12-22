@@ -177,7 +177,7 @@ func paintCSVGrid(state *model, canvas *gfx.Canvas, theme ui.Theme, palette colo
 	look := components.MarkdownLookFor(theme)
 	look.Text = palette.ink
 	look.Line = palette.border
-	_, maximum := state.previewLimits(bounds)
+	_, maximum := state.preview.scrollLimits(state.mode == renderedMode && state.preferences.TypewriterMode, bounds)
 	state.previewScroll = max(0, min(maximum, state.previewScroll))
 	y := bounds.Y + previewTopInset - state.previewScroll
 	paint := components.MarkdownPaint{Look: look, X: x, Y: y, Clip: bounds}

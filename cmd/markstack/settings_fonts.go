@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/cmd/markstack/vivaapp"
+	"markstack/internal/i18n"
 	"markstack/internal/icons"
 	"markstack/internal/session"
 )
@@ -217,7 +218,7 @@ func (view settingsView) paintFontPicker(viewport ui.Rect) {
 			// The next row lets the user pin a family independently of the default.
 			name = state.local("默认代码字体", "Default code font")
 		} else if name == "" {
-			name = state.defaultFontLabel(picker.slot)
+			name = defaultFontLabel(state.effectiveLocale(), picker.slot)
 		}
 		description := ""
 		if !choice.Available {
@@ -250,7 +251,7 @@ func (view settingsView) paintFontSlots(bounds ui.Rect) {
 		font := session.FontSlot(slot)
 		family := view.state.fontFamily(font)
 		if family == "" {
-			family = view.state.defaultFontLabel(font)
+			family = defaultFontLabel(view.state.effectiveLocale(), font)
 		} else if !session.FontAvailable(view.state.aux.fontFamilies, family) {
 			family += view.state.local("（回退）", " (fallback)")
 		}
@@ -259,16 +260,16 @@ func (view settingsView) paintFontSlots(bounds ui.Rect) {
 	}
 }
 
-func (state *model) defaultFontLabel(slot session.FontSlot) string {
+func defaultFontLabel(locale i18n.Locale, slot session.FontSlot) string {
 	switch slot {
 	case session.FontBody:
-		return state.local("跟随正文预设", "Follow body preset")
+		return i18n.Legacy(locale, "跟随正文预设", "Follow body preset")
 	case session.FontCode:
 		if family := gfx.MonoFamilyName(markdownCodeFace); family != "" {
-			return state.local("默认", "Default") + " · " + family
+			return i18n.Legacy(locale, "默认", "Default") + " · " + family
 		}
-		return state.local("默认代码字体", "Default code font")
+		return i18n.Legacy(locale, "默认代码字体", "Default code font")
 	default:
-		return state.local("系统默认", "System Default")
+		return i18n.Legacy(locale, "系统默认", "System Default")
 	}
 }

@@ -381,7 +381,7 @@ func (state *model) moveRichHorizontalBoundary(key gfx.Key) (gfx.EventResult, bo
 		}
 		if sel.Start == rich.input.RuneCount() {
 			nextIndex := rich.index
-			if !state.virtualParagraphNeedsPlaceholder() {
+			if !state.rich.needsPlaceholder(&state.parsed) {
 				nextIndex++
 			}
 			if nextIndex < len(state.parsed.Blocks) {

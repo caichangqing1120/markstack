@@ -69,7 +69,7 @@ func applicationMessages(t *testing.T) ([]sourceMessage, []string) {
 		t.Fatal(err)
 	}
 	// Domain-owned settings, findings and errors share the window catalog.
-	for _, domain := range []string{"keybindings", "publication", "session", "markdownedit/command", "editproposal", "markdownmedia", "aiclient", "themepack", "workspace"} {
+	for _, domain := range []string{"keybindings", "publication", "session", "markdownedit/command", "editproposal", "markdownmedia", "aiclient", "themepack", "workspace", "updatecoord", "secrets", "imagehost"} {
 		provider, err := filepath.Glob(filepath.Join("..", domain, "*.go"))
 		if err != nil {
 			t.Fatal(err)

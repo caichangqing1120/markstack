@@ -7,6 +7,7 @@ import (
 
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
@@ -323,7 +324,7 @@ func (r eventRouter) dispatchSourceComposingTab(event gfx.KeyEvent) (gfx.EventRe
 	current := s.session.Current()
 	source := current.Text()
 	caret := byteOffsetOfRune(source, current.Editor.Caret())
-	_, prefix, _ := splitFormatPrefix(source[formatLineStart(source, caret):formatLineEnd(source, caret)])
+	_, prefix, _ := splitFormatPrefix(source[markdownedit.FormatLineStart(source, caret):formatLineEnd(source, caret)])
 	if prefix != "" && formatHeadingLevel(prefix) == 0 && prefix[0] != '>' {
 		if s.refuseComposingFormat() {
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: s.focusRequest}, true

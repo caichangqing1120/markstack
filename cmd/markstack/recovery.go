@@ -55,21 +55,21 @@ func (p sessionDraftProvider) pendingInline(document *session.Document) (session
 		return session.Patch{}, false
 	}
 	draft := rich.revealState.live
-	if !draft.dirty || document.ID != draft.docID || document.CommittedText() != draft.baseSource {
+	if !draft.Dirty || document.ID != draft.DocumentID || document.CommittedText() != draft.BaseSource {
 		return session.Patch{}, false
 	}
 	view := rich.input.CommittedString()
-	if !rich.liveDraftRegionIntact(draft, view) {
+	raw, intact := draft.Extract(rich.block.Visible, view)
+	if !intact {
 		return session.Patch{}, false
 	}
-	raw := view[draft.viewPrefix : len(view)-draft.viewSuffix]
-	return session.Patch{Start: draft.span.Span.Start, End: draft.span.Span.End, Text: raw}, raw != draft.rawOriginal
+	return session.Patch{Start: draft.Span.Span.Start, End: draft.Span.Span.End, Text: raw}, raw != draft.RawOriginal
 }
 
 func (p sessionDraftProvider) snapshot() session.RecoverySnapshot {
 	doc := p.s.Current()
 	if patch, ok := p.pendingInline(doc); ok {
-		return p.s.RecoverySnapshotWithPatch(doc.ID, p.rich.revealState.live.baseSource, patch)
+		return p.s.RecoverySnapshotWithPatch(doc.ID, p.rich.revealState.live.BaseSource, patch)
 	}
 	return p.s.RecoverySnapshot()
 }

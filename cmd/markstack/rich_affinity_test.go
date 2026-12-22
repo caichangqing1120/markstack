@@ -12,6 +12,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/headless"
+
 	"markstack/internal/markdownedit"
 )
 
@@ -82,7 +83,7 @@ func TestRenderedInteriorLineEdgesKeepVisualAffinity(t *testing.T) {
 			rows := affinityPaintedRows(t, state, canvas, test.visible)
 			active := func() markdownedit.Span {
 				if state.rich.markers != nil {
-					return state.rich.markers.projection.active
+					return state.rich.markers.projection.Active
 				}
 				return markdownedit.Span{}
 			}

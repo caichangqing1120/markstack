@@ -9,7 +9,9 @@ import (
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
+	"markstack/internal/editorcore"
 	"markstack/internal/icons"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownsyntax"
@@ -67,96 +69,30 @@ func (state *model) slashTargetRange() (int, int, bool) {
 	return start, end, true
 }
 
-func isSlashTriggerPunct(r rune) bool {
-	switch r {
-	case '。', '，', '：', '；', '！', '？', '、', '（', '【', '「', '『', '《':
-		return true
-	default:
-		return false
-	}
-}
-
-func offsetInsideBacktickCodeSpan(raw string, pos int) bool {
-	if pos < 0 {
-		return false
-	}
-	if pos > len(raw) {
-		pos = len(raw)
-	}
-	openTicks := 0
-	for i := 0; i < pos; {
-		if raw[i] == '\\' && openTicks == 0 {
-			i += 2
-			continue
-		}
-		if raw[i] != '`' {
-			i++
-			continue
-		}
-		run := 0
-		for i+run < len(raw) && raw[i+run] == '`' {
-			run++
-		}
-		end := i + run
-		if openTicks == 0 {
-			if end > pos {
-				return false
-			}
-			openTicks = run
-		} else if run == openTicks {
-			openTicks = 0
-		}
-		i = end
-	}
-	return openTicks > 0
-}
-
 func (rich *renderedEditor) slashInsideInlineCode(current *session.Document, beforePrefix string) bool {
 	if rich == nil || !rich.active || rich.input == nil {
 		return false
 	}
 	committed := rich.input.CommittedString()
 	if current == nil || rich.virtual || rich.source != current.Text() || rich.block.Start < 0 || rich.block.End > len(rich.source) || rich.block.End < rich.block.Start {
-		return offsetInsideBacktickCodeSpan(committed, len(beforePrefix))
+		return editorcore.InsideBacktickCode(committed, len(beforePrefix))
 	}
 	raw := rich.source[rich.block.Start:rich.block.End]
 	if !strings.ContainsRune(raw, '`') {
 		return false
 	}
 	if raw == rich.block.Visible {
-		return offsetInsideBacktickCodeSpan(raw, len(beforePrefix))
+		return editorcore.InsideBacktickCode(raw, len(beforePrefix))
 	}
 	if rich.block.Visible == committed {
 		locator := rich.readOnlyLocator(rich.documentID, rich.source)
 		bi := locator.BlockAt(rich.block.Start)
 		if bi >= 0 && bi < len(locator.Blocks) && locator.Blocks[bi].Visible == committed {
 			srcPos := locator.VisibleToSource(bi, len(beforePrefix)) - rich.block.Start
-			return offsetInsideBacktickCodeSpan(raw, srcPos)
+			return editorcore.InsideBacktickCode(raw, srcPos)
 		}
 	}
-	return offsetInsideBacktickCodeSpan(raw, len(raw))
-}
-
-func extractSlashTypedQuery(val string) (beforePrefix, query string, ok bool) {
-	idx := strings.LastIndexByte(val, '/')
-	if idx < 0 {
-		return "", "", false
-	}
-	after := val[idx+1:]
-	if strings.ContainsAny(after, " \t\r\n/") {
-		return "", "", false
-	}
-	if idx == 0 {
-		return "", after, true
-	}
-	prev, size := utf8.DecodeLastRuneInString(val[:idx])
-	if prev == ' ' {
-		return val[:idx-size], after, true
-	}
-	if isSlashTriggerPunct(prev) {
-		return val[:idx], after, true
-	}
-	return "", "", false
+	return editorcore.InsideBacktickCode(raw, len(raw))
 }
 
 func checkTypedSlash(state *model) {
@@ -164,7 +100,7 @@ func checkTypedSlash(state *model) {
 		return
 	}
 	value := state.rich.input.String()
-	beforePrefix, query, ok := extractSlashTypedQuery(value)
+	beforePrefix, query, ok := editorcore.SlashQuery(value)
 	if !ok || query != "" {
 		return
 	}
@@ -184,7 +120,7 @@ func (state *model) startSlashMenu(shortcut bool) gfx.EventResult {
 	}
 	value := state.rich.input.String()
 	sel := state.rich.input.Selection()
-	beforePrefix, _, typedSlash := extractSlashTypedQuery(value)
+	beforePrefix, _, typedSlash := editorcore.SlashQuery(value)
 	if typedSlash && state.rich.slashInsideInlineCode(state.session.Current(), beforePrefix) {
 		typedSlash = false
 	}
@@ -304,7 +240,7 @@ func (state *model) slashMatches() []int {
 	}
 	query := menu.query
 	if menu.typed {
-		_, parsedQ, found := extractSlashTypedQuery(state.rich.input.CommittedString())
+		_, parsedQ, found := editorcore.SlashQuery(state.rich.input.CommittedString())
 		if !found {
 			state.slash = slashMenu{}
 			return nil
@@ -425,7 +361,7 @@ func (state *model) insertSlashCommand(command int) gfx.EventResult {
 	index := state.rich.index
 	if menu.typed {
 		committed := state.rich.input.CommittedString()
-		if beforeText, _, found := extractSlashTypedQuery(committed); found && strings.TrimSpace(beforeText) != "" {
+		if beforeText, _, found := editorcore.SlashQuery(committed); found && strings.TrimSpace(beforeText) != "" {
 			rawPrefix, prefixOK := slashRawPrefix(current.Text(), &state.rich, start, committed, beforeText)
 			if !prefixOK {
 				state.slash = slashMenu{}
@@ -434,7 +370,7 @@ func (state *model) insertSlashCommand(command int) gfx.EventResult {
 			prefix = rawPrefix + newline + newline
 			index++
 		} else if state.rich.block.Kind == markdownedit.ListItem || state.rich.block.Kind == markdownedit.Quote {
-			lineStart := formatLineStart(current.Text(), start)
+			lineStart := markdownedit.FormatLineStart(current.Text(), start)
 			start = lineStart
 		}
 	} else if state.rich.input.String() != "" {
@@ -542,7 +478,7 @@ func insertSlashFrontmatter(state *model, current *session.Document, menu slashM
 	cleaned := ""
 	if menu.typed && state.rich.input != nil {
 		committed := state.rich.input.CommittedString()
-		if beforeText, _, found := extractSlashTypedQuery(committed); found && strings.TrimSpace(beforeText) != "" {
+		if beforeText, _, found := editorcore.SlashQuery(committed); found && strings.TrimSpace(beforeText) != "" {
 			rawPrefix, ok := slashRawPrefix(src, &state.rich, start, committed, beforeText)
 			if !ok {
 				state.slash = slashMenu{}

@@ -102,11 +102,11 @@ func TestTrack4SlashPreservesInlineMarkdownAndFootnoteNumbering(t *testing.T) {
 
 func TestTrack4InlineTriggersAndSmartPunctAndNewlineNormalization(t *testing.T) {
 	// 1. Half-bold "**bold*" must NOT match *italic*.
-	if _, _, _, ok := findM2InlineMatch("pre **bold*", len("pre **bold*")); ok {
+	if _, _, _, ok := markdownedit.MatchTypedInline("pre **bold*", len("pre **bold*")); ok {
 		t.Fatal("half-bold falsely matched inline trigger")
 	}
 	for _, sample := range []string{"*italic*", "~~strike~~", "==mark==", "$x+1$"} {
-		s, e, isMath, ok := findM2InlineMatch("pre "+sample, len("pre "+sample))
+		s, e, isMath, ok := markdownedit.MatchTypedInline("pre "+sample, len("pre "+sample))
 		if !ok || s != 4 || e != len("pre "+sample) {
 			t.Fatalf("findM2InlineMatch(%q) = (%d,%d,%v,%v)", sample, s, e, isMath, ok)
 		}

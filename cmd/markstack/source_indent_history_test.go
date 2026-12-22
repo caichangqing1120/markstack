@@ -15,6 +15,7 @@ import (
 	"github.com/vivaui/viva/text"
 
 	"markstack/cmd/markstack/editoradapter"
+	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
 
@@ -395,7 +396,7 @@ func TestSourceIndentPrefixReplacements(test *testing.T) {
 						caret = selected.Start
 						mapped.Start, mapped.End = mapped.End, mapped.Start
 					}
-					edits, after := sourceIndentReplacements(before, selected, caret, fixture.outdent, 4)
+					edits, after := session.IndentReplacements(before, selected, caret, fixture.outdent, 4)
 					if after != mapped {
 						test.Fatalf("oriented mapping = %v, want %v", after, mapped)
 					}

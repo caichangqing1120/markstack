@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
+
 	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/editing"
@@ -20,63 +21,10 @@ const m2FencePrefix = "(```|~~~|···|、、、|｀｀｀)"
 const m2FenceLanguage = "[a-zA-Z0-9_+.#-]*"
 
 var m2Marker = regexp.MustCompile("^(#{1,6}|[-*]|1\\.|>|--[-]?|`{1,2}|·{1,2}|、{1,2}|｀{1,2}|" + m2FencePrefix + m2FenceLanguage + "[ \t]*)$")
-var m2Inline = regexp.MustCompile("\\*\\*([^*\\r\\n]+)\\*\\*|`([^`\\r\\n]+)`|~~([^~\\r\\n]+)~~|==([^=\\r\\n]+)==|\\$([^$\\r\\n]+)\\$|\\*([^*\\r\\n]+)\\*")
+
 var m2HalfBold = regexp.MustCompile("(\\*\\*[^*\\r\\n]+\\*|~~[^~\\r\\n]+~|==[^=\\r\\n]+=)$")
 
 func normalizeFenceTrigger(value string) (string, bool) { return command.FenceTrigger(value) }
-
-func literalMarkdown(value string) string {
-	var result strings.Builder
-	for _, character := range value {
-		switch character {
-		case '(':
-			result.WriteString("&#40;")
-			continue
-		case ')':
-			result.WriteString("&#41;")
-			continue
-		case '[':
-			result.WriteString("&#91;")
-			continue
-		case ']':
-			result.WriteString("&#93;")
-			continue
-		}
-		if strings.ContainsRune("\\`*_{}#+-.!<>|~&$^=:", character) {
-			result.WriteByte('\\')
-		}
-		result.WriteRune(character)
-	}
-	return result.String()
-}
-
-func visibleLiteralMarkdown(value string) string {
-	var result strings.Builder
-	for index := 0; index < len(value); index++ {
-		if value[index] == '\\' && index+1 < len(value) {
-			index++
-		} else if index+5 <= len(value) {
-			var literal byte
-			switch value[index : index+5] {
-			case "&#40;":
-				literal = '('
-			case "&#41;":
-				literal = ')'
-			case "&#91;":
-				literal = '['
-			case "&#93;":
-				literal = ']'
-			}
-			if literal != 0 {
-				result.WriteByte(literal)
-				index += 4
-				continue
-			}
-		}
-		result.WriteByte(value[index])
-	}
-	return result.String()
-}
 
 func (state *model) m2ParagraphRange() (int, int, bool) {
 	rich, current := &state.rich, state.session.Current()
@@ -179,7 +127,7 @@ func commitMarkdownComposition(state *model, before text.Range) bool {
 		return false
 	}
 	start, end, plain := state.m2ParagraphRange()
-	if plain && (m2Marker.MatchString(value) || m2SpaceKind(value) != "") {
+	if plain && (m2Marker.MatchString(value) || markdownedit.SpaceTrigger(value) != "") {
 		return state.stageM2Literal(start, end, value, before.End, markdownedit.Paragraph)
 	}
 	// A single IME commit can contain complete delimiters. Outside an
@@ -195,17 +143,17 @@ func commitMarkdownComposition(state *model, before text.Range) bool {
 		return false
 	}
 	inserted := value[from:to]
-	if !m2Inline.MatchString(inserted) || strings.ContainsAny(inserted, "\r\n") || richBlockInsideCode(rich, from) {
+	if !markdownedit.MatchesTypedInline(inserted) || strings.ContainsAny(inserted, "\r\n") || richBlockInsideCode(rich, from) {
 		return false
 	}
 	if plain && rich.source[start:end] == old {
-		return state.applyM2Patch(start+from, start+from, literalMarkdown(inserted), rich.index, caret, before.End, nil)
+		return state.applyM2Patch(start+from, start+from, markdownedit.LiteralMarkdown(inserted), rich.index, caret, before.End, nil)
 	}
 	if !rich.block.Editable || !markdownedit.EditableRange(rich.block, from, from) {
 		return false
 	}
 	at := rich.block.CaretSourceOffsetIn(rich.source, from)
-	return patchPair(state, at, at, literalMarkdown(inserted), value, caret, before.End)
+	return patchPair(state, at, at, markdownedit.LiteralMarkdown(inserted), value, caret, before.End)
 }
 
 func (state *model) updateM2Typing(beforeCaret int) bool {
@@ -245,7 +193,7 @@ func (state *model) updateM2Typing(beforeCaret int) bool {
 	if !paragraph {
 		return tryFormattedM2Inline(state, beforeCaret, value, caretByte)
 	}
-	if kind := m2SpaceKind(marker); kind != "" {
+	if kind := markdownedit.SpaceTrigger(marker); kind != "" {
 		if !state.stageM2Literal(start, end, marker+suffix, beforeCaret, markdownedit.Paragraph) {
 			return false
 		}
@@ -257,7 +205,7 @@ func (state *model) updateM2Typing(beforeCaret int) bool {
 	if caretByte == len(value) && (m2Marker.MatchString(value) || m2HalfBold.MatchString(value)) {
 		return state.stageM2Literal(start, end, value, beforeCaret, markdownedit.Paragraph)
 	}
-	_, _, mathMatch, matched := findM2InlineMatch(value, caretByte)
+	_, _, mathMatch, matched := markdownedit.MatchTypedInline(value, caretByte)
 	if !matched && !triple {
 		return false
 	}
@@ -277,7 +225,7 @@ func (state *model) updateM2Typing(beforeCaret int) bool {
 	if !strings.HasSuffix(visible, suffix) {
 		return false
 	}
-	if visible == value && !(mathMatch && blockHasInlineFormula(&parsed, formulas, rich.index)) && !blockHasInlineSyntax(next, start) {
+	if visible == value && !(mathMatch && blockHasInlineFormula(&parsed, formulas, rich.index)) && !markdownedit.BlockHasInlineSyntax(next, start) {
 		return false
 	}
 	return state.applyM2Patch(start, end, value, rich.index, utf8.RuneCountInString(visible[:len(visible)-len(suffix)]), beforeCaret, nil)
@@ -285,7 +233,7 @@ func (state *model) updateM2Typing(beforeCaret int) bool {
 
 func (state *model) stageM2Literal(start, end int, value string, beforeCaret int, kind markdownedit.Kind) bool {
 	rich := &state.rich
-	encoded := literalMarkdown(value)
+	encoded := markdownedit.LiteralMarkdown(value)
 	target := &renderedVirtualState{kind: kind, start: start, end: start + len(encoded), literal: true}
 	if kind == markdownedit.ListItem {
 		target.insert = rich.virtualBlock.insert
@@ -313,19 +261,6 @@ func (state *model) syncM2Literal(beforeCaret int) bool {
 		}
 	}
 	return state.stageM2Literal(start, end, value, beforeCaret, rich.block.Kind)
-}
-
-func m2SpaceKind(value string) markdownedit.Kind {
-	switch value {
-	case "- ", "* ", "1. ", "- [ ] ":
-		return markdownedit.ListItem
-	case "> ":
-		return markdownedit.Quote
-	}
-	if prefix, ok := strings.CutSuffix(value, " "); ok && len(prefix) >= 1 && len(prefix) <= 6 && strings.Trim(prefix, "#") == "" {
-		return markdownedit.Heading
-	}
-	return ""
 }
 
 func (state *model) enterM2Marker() gfx.EventResult {
@@ -369,63 +304,6 @@ func (state *renderedEditor) m2TextResult() vivaapp.TextState {
 	return result
 }
 
-func findM2InlineMatch(value string, caretByte int) (start, end int, isMath, ok bool) {
-	if caretByte <= 0 || caretByte > len(value) {
-		return 0, 0, false, false
-	}
-	prefix := value[:caretByte]
-	matches := m2Inline.FindAllStringSubmatchIndex(prefix, -1)
-	if len(matches) == 0 {
-		return 0, 0, false, false
-	}
-	m := matches[len(matches)-1]
-	if m[1] != caretByte {
-		return 0, 0, false, false
-	}
-	ms, me := m[0], m[1]
-	// Groups: 1=**bold**, 2=`code`, 3=~~strike~~, 4===highlight==, 5=$math$, 6=*italic*
-	switch {
-	case m[10] >= 0: // $math$
-		if ms > 0 && prefix[ms-1] == '$' {
-			return 0, 0, false, false
-		}
-		inner := prefix[m[10]:m[11]]
-		if inner == "" || inner[0] == ' ' || inner[0] == '\t' || inner[len(inner)-1] == ' ' || inner[len(inner)-1] == '\t' {
-			return 0, 0, false, false
-		}
-		return ms, me, true, true
-	case m[12] >= 0: // *italic*
-		if ms > 0 && prefix[ms-1] == '*' {
-			return 0, 0, false, false
-		}
-		inner := prefix[m[12]:m[13]]
-		if inner == "" || inner[0] == ' ' || inner[0] == '\t' || inner[len(inner)-1] == ' ' || inner[len(inner)-1] == '\t' {
-			return 0, 0, false, false
-		}
-		return ms, me, false, true
-	case m[6] >= 0: // ~~strike~~
-		if ms > 0 && prefix[ms-1] == '~' {
-			return 0, 0, false, false
-		}
-		inner := prefix[m[6]:m[7]]
-		if inner == "" || inner[0] == ' ' || inner[0] == '\t' || inner[len(inner)-1] == ' ' || inner[len(inner)-1] == '\t' {
-			return 0, 0, false, false
-		}
-		return ms, me, false, true
-	case m[8] >= 0: // ==highlight==
-		if ms > 0 && prefix[ms-1] == '=' {
-			return 0, 0, false, false
-		}
-		inner := prefix[m[8]:m[9]]
-		if inner == "" || inner[0] == ' ' || inner[0] == '\t' || inner[len(inner)-1] == ' ' || inner[len(inner)-1] == '\t' {
-			return 0, 0, false, false
-		}
-		return ms, me, false, true
-	default: // **bold** or `code`
-		return ms, me, false, true
-	}
-}
-
 func blockHasInlineFormula(parsed *markdown.Document, formulas map[*markdown.Span][]inlineFormula, index int) bool {
 	if parsed == nil || len(formulas) == 0 || index < 0 || index >= len(parsed.Blocks) {
 		return false
@@ -433,20 +311,6 @@ func blockHasInlineFormula(parsed *markdown.Document, formulas map[*markdown.Spa
 	spans := parsed.Spans(&parsed.Blocks[index])
 	for i := range spans {
 		if len(formulas[&spans[i]]) > 0 {
-			return true
-		}
-	}
-	return false
-}
-
-func blockHasInlineSyntax(source string, blockStart int) bool {
-	loc := markdownedit.NewLocator([]byte(source))
-	bi := loc.BlockAt(blockStart)
-	if bi < 0 || bi >= len(loc.Blocks) {
-		return false
-	}
-	for _, inl := range loc.Blocks[bi].Inlines {
-		if inl.Kind != "block-marker" {
 			return true
 		}
 	}
@@ -464,7 +328,7 @@ func tryFormattedM2Inline(state *model, beforeCaret int, value string, caretByte
 	default:
 		return false
 	}
-	matchStart, matchEnd, mathMatch, matched := findM2InlineMatch(value, caretByte)
+	matchStart, matchEnd, mathMatch, matched := markdownedit.MatchTypedInline(value, caretByte)
 	if !matched {
 		return false
 	}
@@ -495,7 +359,7 @@ func tryFormattedM2Inline(state *model, beforeCaret int, value string, caretByte
 			return false
 		}
 	}
-	if visibleLiteralMarkdown(rich.source[srcStart:srcEnd]) != oldVisible[matchStart:beforeByte] {
+	if markdownedit.VisibleLiteralMarkdown(rich.source[srcStart:srcEnd]) != oldVisible[matchStart:beforeByte] {
 		return false
 	}
 	token := value[matchStart:matchEnd]

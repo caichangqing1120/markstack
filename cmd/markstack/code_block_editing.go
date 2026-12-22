@@ -24,7 +24,7 @@ func (state *model) insertCodeNewline() {
 	input := code.input
 	value := input.String()
 	position := byteOffsetOfRune(value, input.Caret())
-	start := formatLineStart(value, position)
+	start := markdownedit.FormatLineStart(value, position)
 	line := value[start:formatLineEnd(value, start)]
 	indent := line[:len(line)-len(strings.TrimLeft(line, " \t"))]
 	prefix := strings.TrimRight(value[start:position], " \t")
@@ -129,7 +129,7 @@ func (state *model) deleteCodeBlock(requireEmpty bool) gfx.EventResult {
 	context := state.formatContext()
 	newline := codeBoundaryNewline(context.source, context.end, current.Newline())
 	var before, after string
-	if context.start > 0 && strings.TrimSpace(context.source[formatLineStart(context.source, context.start-1):context.start]) != "" {
+	if context.start > 0 && strings.TrimSpace(context.source[markdownedit.FormatLineStart(context.source, context.start-1):context.start]) != "" {
 		before = newline
 	}
 	if rest := context.source[context.end:]; rest != "" && !strings.HasPrefix(rest, newline+newline) {

@@ -490,7 +490,7 @@ func (ctrl aiController) aiContextRange(menu renderedContextMenu) (start, end in
 
 func aiCodeBlockBounds(source string, block markdownedit.Block) (int, int) {
 	if block.Kind == markdownedit.FencedCode && !block.Code.Math && block.Code.Start > 0 {
-		return formatLineStart(source, block.Code.Start-1), formatLineEnd(source, block.Code.End)
+		return markdownedit.FormatLineStart(source, block.Code.Start-1), formatLineEnd(source, block.Code.End)
 	}
 	return block.Start, block.End
 }

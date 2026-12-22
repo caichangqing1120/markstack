@@ -1,15 +1,17 @@
 package main
 
 import (
+	"strings"
+	"time"
+
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
-	"strings"
-	"time"
 )
 
 func keybindingsEvent(event gfx.KeyEvent) keybindings.KeyEvent {
@@ -517,7 +519,7 @@ func (state *model) onContextTabShortcut(event gfx.KeyEvent, action keybindings.
 			current := state.session.Current()
 			source := current.Text()
 			caret := byteOffsetOfRune(source, current.Editor.Caret())
-			_, prefix, _ := splitFormatPrefix(source[formatLineStart(source, caret):formatLineEnd(source, caret)])
+			_, prefix, _ := splitFormatPrefix(source[markdownedit.FormatLineStart(source, caret):formatLineEnd(source, caret)])
 			if prefix != "" && formatHeadingLevel(prefix) == 0 && prefix[0] != '>' {
 				context := state.formatContext()
 				if context.block.List != nil {

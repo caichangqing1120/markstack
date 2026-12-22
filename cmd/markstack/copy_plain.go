@@ -6,6 +6,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
+
 	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/markdownedit"
@@ -72,7 +73,7 @@ func documentPlainText(state *model) string {
 		source, sel := current.Text(), current.Editor.Selection()
 		start, end := current.Editor.ByteOffset(sel.Start), current.Editor.ByteOffset(sel.End)
 		if start == end {
-			start, end = formatLineStart(source, start), formatLineEnd(source, end)
+			start, end = markdownedit.FormatLineStart(source, start), formatLineEnd(source, end)
 			if end <= start {
 				return ""
 			}

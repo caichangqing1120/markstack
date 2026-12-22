@@ -133,7 +133,7 @@ func TestMCSourceMarkerLocationRevealsInnermostAndFreezesIME(t *testing.T) {
 	clickID(t, driver, renderedModeID)
 	at := strings.Index(src, "*three")
 	if !state.focusMarkdownInlineSource(at, at) || state.rich.revealState.active == nil {
-		t.Fatalf("marker did not open in text flow active=%v location=%+v block=%+v projection=%+v", state.rich.active, state.sourceLocation, markdownedit.Parse([]byte(src))[0], buildInlineReveal(src, markdownedit.Parse([]byte(src))[0], markdownedit.ParseInlines([]byte(src)), at))
+		t.Fatalf("marker did not open in text flow active=%v location=%+v block=%+v projection=%+v", state.rich.active, state.sourceLocation, markdownedit.Parse([]byte(src))[0], markdownedit.BuildInlineReveal(src, markdownedit.Parse([]byte(src))[0], markdownedit.ParseInlines([]byte(src)), at))
 	}
 	if got := state.rich.input.String(); got != "one two *three* four end" {
 		t.Fatalf("revealed %q", got)
@@ -217,8 +217,8 @@ func TestMCRevealCollapseAnchorsCaretVisualLine(t *testing.T) {
 	}
 	target := at + len("**target** ") + 4
 	p := state.rich.revealState.active
-	v := p.viewAt(target)
-	state.rich.input.MoveTo(utf8.RuneCountInString(p.value[:v]), false)
+	v := p.ViewAt(target)
+	state.rich.input.MoveTo(utf8.RuneCountInString(p.Value[:v]), false)
 	before, ok := state.rich.CaretBounds()
 	if !ok {
 		t.Fatal("no caret")

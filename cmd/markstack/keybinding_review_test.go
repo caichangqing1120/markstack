@@ -14,6 +14,7 @@ import (
 	"github.com/vivaui/viva/text"
 
 	"markstack/internal/keybindings"
+	"markstack/internal/markdownedit"
 	"markstack/internal/session"
 	"markstack/internal/syncbackup"
 	"markstack/internal/workspace"
@@ -559,7 +560,7 @@ func TestStyleKeysChangeDocumentAndInterface(t *testing.T) {
 			if _, err := driver.ShortcutChord(ctrl|gfx.ModifierShift, 'v'); err != nil {
 				t.Fatal(err)
 			}
-			if !strings.Contains(state.session.Current().Text(), literalMarkdown("**x**")) {
+			if !strings.Contains(state.session.Current().Text(), markdownedit.LiteralMarkdown("**x**")) {
 				t.Fatalf("Ctrl+Shift+V did not paste plain text: %q", state.session.Current().Text())
 			}
 		})

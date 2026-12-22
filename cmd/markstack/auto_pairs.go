@@ -178,7 +178,7 @@ func stageMarkdownPair(state *model, marker, left, right string) bool {
 	// literal trigger surface until the first committed character is present.
 	target := &renderedVirtualState{kind: markdownedit.Paragraph, start: start, end: start + len(value)}
 	if !state.applyM2Patch(start, end, value, rich.index, caret, rich.input.Caret(), target) {
-		encoded := literalMarkdown(value)
+		encoded := markdownedit.LiteralMarkdown(value)
 		target.end, target.literal = start+len(encoded), true
 		if !state.applyM2Patch(start, end, encoded, rich.index, caret, rich.input.Caret(), target) {
 			return false

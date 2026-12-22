@@ -11,13 +11,14 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
+
 	"markstack/internal/markdownedit"
 )
 
 func TestPlainPasteLiteralCodecDoesNotCreateAnyInlineOrHTMLObject(t *testing.T) {
 	for _, value := range []string{"**bold**", "==highlight==", "$x$", "x^2^", ":smile:", "<table>", "a\tb", "[label](p.md)", `&#40; \ [x]`, `\(text\) &#91;`} {
-		encoded := literalMarkdown(value)
-		if got := visibleLiteralMarkdown(encoded); got != value {
+		encoded := markdownedit.LiteralMarkdown(value)
+		if got := markdownedit.VisibleLiteralMarkdown(encoded); got != value {
 			t.Errorf("literal codec round trip=%q want=%q", got, value)
 		}
 		projection := markdownedit.ParseProjection([]byte(encoded + "\n"))
@@ -52,7 +53,7 @@ func TestPlainPasteNativeBodyBypassesHTMLAndSmartSyntaxWithOneUndo(t *testing.T)
 			if reads != 0 || !state.rich.active || state.rich.input.String() != "Alpha "+value || state.mode != renderedMode {
 				t.Fatalf("plain paste used smart paste: source=%q editor=%q HTML reads=%d message=%q", state.session.Current().Text(), state.rich.input.String(), reads, state.message)
 			}
-			want := "Alpha " + literalMarkdown(value) + "\r\n\r\nTail\r\n"
+			want := "Alpha " + markdownedit.LiteralMarkdown(value) + "\r\n\r\nTail\r\n"
 			if state.session.Current().Text() != want {
 				t.Fatalf("literal source=%q want=%q", state.session.Current().Text(), want)
 			}

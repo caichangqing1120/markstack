@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/markdownedit"
@@ -450,7 +451,7 @@ func virtualBlockSource(rich *renderedEditor, value string) ([]byte, error) {
 		return nil, markdownedit.ErrStaleBlock
 	}
 	if rich.virtualBlock.literal {
-		return []byte(rich.source[:rich.virtualBlock.start] + literalMarkdown(value) + rich.virtualBlock.suffix + rich.source[rich.virtualBlock.end:]), nil
+		return []byte(rich.source[:rich.virtualBlock.start] + markdownedit.LiteralMarkdown(value) + rich.virtualBlock.suffix + rich.source[rich.virtualBlock.end:]), nil
 	}
 	next := []byte(rich.source[:rich.virtualBlock.start] + value + rich.virtualBlock.suffix + rich.source[rich.virtualBlock.end:])
 	if value == "" {
@@ -535,10 +536,10 @@ func tryRenderedSelectionSmartWrap(state *model, event vivaapp.TextEvent) (vivaa
 		return vivaapp.TextState{}, false
 	}
 	if rich.revealState.active != nil {
-		if rich.input.String() != rich.revealState.active.value {
+		if rich.input.String() != rich.revealState.active.Value {
 			return vivaapp.TextState{}, false
 		}
-		mapped := rich.revealState.active.selection(rich.input)
+		mapped := revealSelection(rich.revealState.active, rich.input)
 		if min(mapped.Anchor, mapped.Head) < rich.block.Start || max(mapped.Anchor, mapped.Head) > rich.block.End {
 			return vivaapp.TextState{}, false
 		}

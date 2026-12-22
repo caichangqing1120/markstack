@@ -106,7 +106,7 @@ func formatTargetAt(parsed *markdown.Document, blocks []markdownedit.Block, sour
 			continue
 		}
 		rendered, block := parsed.Blocks[index], blocks[blockIndex]
-		if at != formatLineStart(source, block.Start) && (at < rendered.Start || at > rendered.End) {
+		if at != markdownedit.FormatLineStart(source, block.Start) && (at < rendered.Start || at > rendered.End) {
 			continue
 		}
 		if kind != "" && block.Kind != kind {
@@ -344,13 +344,13 @@ func (state *model) formatInline(command formatCommand) {
 		return
 	}
 	if start == end && command == cmdClear {
-		lineStart, lineEnd := formatLineStart(source, context.caret), formatLineEnd(source, context.caret)
+		lineStart, lineEnd := markdownedit.FormatLineStart(source, context.caret), formatLineEnd(source, context.caret)
 		indent, prefix, _ := splitFormatPrefix(source[lineStart:lineEnd])
 		start, end = lineStart+len(indent+prefix), lineEnd
 	}
 	if command == cmdLink {
 		if start == end {
-			lineStart, lineEnd := formatLineStart(source, context.caret), formatLineEnd(source, context.caret)
+			lineStart, lineEnd := markdownedit.FormatLineStart(source, context.caret), formatLineEnd(source, context.caret)
 			indent, prefix, _ := splitFormatPrefix(source[lineStart:lineEnd])
 			start, end = lineStart+len(indent+prefix), lineEnd
 		}

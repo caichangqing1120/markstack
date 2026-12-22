@@ -6,6 +6,8 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
+	"markstack/internal/editorcore"
 	"markstack/internal/icons"
 	"markstack/internal/markdownedit"
 )
@@ -45,7 +47,7 @@ func (state *model) paintSlashMenu(canvas *gfx.Canvas, palette colors, bounds ui
 	menu := &state.slash
 	effectiveQuery := strings.TrimSpace(menu.query)
 	if menu.typed {
-		if _, parsedQ, found := extractSlashTypedQuery(state.rich.input.CommittedString()); found {
+		if _, parsedQ, found := editorcore.SlashQuery(state.rich.input.CommittedString()); found {
 			effectiveQuery = strings.TrimSpace(parsedQ)
 		}
 	}

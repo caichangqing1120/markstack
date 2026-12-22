@@ -226,8 +226,8 @@ type renderedMarkerCache struct {
 }
 
 type renderedRevealState struct {
-	active      *inlineReveal
-	live        *liveSpanDraft
+	active      *markdownedit.InlineReveal
+	live        *markdownedit.InlineDraft
 	muted       ui.Color
 	source      string
 	inlines     []markdownedit.InlineSpan

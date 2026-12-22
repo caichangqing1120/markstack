@@ -107,14 +107,14 @@ func (state *model) captureViewTarget(current *session.Document) session.ViewTar
 			t.Virtual = &session.VirtualSelection{Kind: string(rich.block.Kind), Start: rich.virtualBlock.start, End: rich.virtualBlock.end, Depth: rich.virtualBlock.depth, SuffixBytes: len(rich.virtualBlock.suffix), Insert: strings.Clone(rich.virtualBlock.insert), Literal: rich.virtualBlock.literal}
 			a, b := byteOffsetOfRune(rich.block.Visible, t.InputSelection.Start), byteOffsetOfRune(rich.block.Visible, t.InputSelection.End)
 			if rich.virtualBlock.literal {
-				a = len(literalMarkdown(rich.block.Visible[:a]))
-				b = len(literalMarkdown(rich.block.Visible[:b]))
+				a = len(markdownedit.LiteralMarkdown(rich.block.Visible[:a]))
+				b = len(markdownedit.LiteralMarkdown(rich.block.Visible[:b]))
 			}
 			t.Selection = editing.TextSelection(rich.virtualBlock.start+a, rich.virtualBlock.start+b)
 			return t
 		}
 		if rich.revealState.active != nil {
-			t.Selection = rich.revealState.active.selection(rich.input)
+			t.Selection = revealSelection(rich.revealState.active, rich.input)
 			return t
 		}
 		if rich.block.Start >= 0 && rich.block.End <= len(rich.source) && rich.source[rich.block.Start:rich.block.End] == rich.block.Visible {
@@ -168,7 +168,7 @@ func (state *model) restoreViewTarget(t session.ViewTarget) bool {
 	}
 	if t.Reveal && state.rich.active {
 		inlines := state.parseMarkdownInlines(current.Text())
-		if p := buildInlineReveal(current.Text(), state.rich.block, inlines, t.Selection.Head); p != nil {
+		if p := markdownedit.BuildInlineReveal(current.Text(), state.rich.block, inlines, t.Selection.Head); p != nil {
 			state.rich.installInlineRevealSelection(t.Selection, p, inlines)
 		}
 	}

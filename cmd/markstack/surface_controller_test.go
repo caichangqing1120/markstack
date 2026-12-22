@@ -34,7 +34,7 @@ func setSurfaceActive(state *model, kind surfaceKind) {
 			block:       markdownedit.Block{Kind: markdownedit.Paragraph, Start: 0, End: len(source), Visible: source, Editable: true},
 			input:       text.NewEditor(source),
 			markers:     &renderedMarkerView{},
-			revealState: renderedRevealState{active: &inlineReveal{}},
+			revealState: renderedRevealState{active: &markdownedit.InlineReveal{}},
 		}
 	case surfaceTable:
 		state.table = tableEditor{active: true, documentID: current.ID, source: source, input: text.NewEditor("x"), block: markdownedit.Block{Kind: markdownedit.Table}, cell: markdownedit.Cell{Visible: "x", Editable: true}}
@@ -185,7 +185,7 @@ func TestH86SurfaceControllerComposingAcrossEveryInputSurface(t *testing.T) {
 			state.sourceLocation = &sourceLocation{editor: editor}
 		}},
 		{"liveSpan", richInputID, func(state *model, editor *text.Editor) {
-			state.rich = renderedEditor{active: true, documentID: state.session.Current().ID, source: state.session.Current().Text(), input: editor, block: markdownedit.Block{Kind: markdownedit.Paragraph, Visible: "段落内容", Editable: true}, revealState: renderedRevealState{live: &liveSpanDraft{}}}
+			state.rich = renderedEditor{active: true, documentID: state.session.Current().ID, source: state.session.Current().Text(), input: editor, block: markdownedit.Block{Kind: markdownedit.Paragraph, Visible: "段落内容", Editable: true}, revealState: renderedRevealState{live: &markdownedit.InlineDraft{}}}
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

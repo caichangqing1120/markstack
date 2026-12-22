@@ -235,7 +235,7 @@ func (state *model) cachedToolbarFormatState() (int, activeFormatState) {
 			probeRune = (edSel.Start + edSel.End) / 2
 		}
 		caretByte = state.stats.ByteAt(probeRune)
-		start, end := formatLineStart(source, caretByte), formatLineEnd(source, caretByte)
+		start, end := markdownedit.FormatLineStart(source, caretByte), formatLineEnd(source, caretByte)
 		if start <= end && end <= len(source) {
 			_, prefix, _ := splitFormatPrefix(source[start:end])
 			heading = formatHeadingLevel(prefix)

@@ -8,6 +8,7 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+
 	"markstack/internal/markdownedit"
 	"markstack/internal/workspace"
 )
@@ -135,7 +136,7 @@ func safeRenderedInlinePatch(source string, block markdownedit.Block, selection 
 func (state *renderedEditor) contextInlineSelection(selection text.Range) (editing.Selection, bool) {
 	rich := state
 	if rich.revealState.active != nil && rich.input != nil && rich.input.Selection() == selection {
-		sel := rich.revealState.active.selection(rich.input)
+		sel := revealSelection(rich.revealState.active, rich.input)
 		return sel, sel.Validate(rich.source) == nil
 	}
 	return inlineSourceSelection(rich.source, rich.block, selection)

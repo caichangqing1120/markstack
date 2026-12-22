@@ -21,8 +21,8 @@ func (state *model) syncRendered(current *session.Document) {
 	if current.Text() != rich.source {
 		// A repaint can arrive after a conflicting edit. Preserve the raw
 		// draft until the user cancels it or the original source is restored.
-		if draft := rich.revealState.live; draft != nil && (draft.dirty || rich.richComposing()) {
-			if !draft.warnUnclosed {
+		if draft := rich.revealState.live; draft != nil && (draft.Dirty || rich.richComposing()) {
+			if !draft.WarnUnclosed {
 				(activeSurfaceController{state: state}).handleStaleLiveSpan(draft)
 			}
 			return

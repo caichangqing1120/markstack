@@ -9,6 +9,7 @@ import (
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/internal/editorcore"
 	"markstack/internal/markdownsyntax"
 	"markstack/internal/session"
 )
@@ -24,7 +25,7 @@ func (state *model) hasCardDraftFor(current *session.Document) bool {
 		return true
 	}
 	rich := &state.rich
-	if draft := rich.revealState.live; draft != nil && current != nil && draft.docID == current.ID && draft.dirty {
+	if draft := rich.revealState.live; draft != nil && current != nil && draft.DocumentID == current.ID && draft.Dirty {
 		return true
 	}
 	if code := &state.codeBlock; current != nil && code.active && code.input != nil && code.documentID == current.ID && code.source == current.Text() && code.input.CommittedString() != code.block.Code.Visible {
@@ -159,19 +160,19 @@ func (card *markdownCardLayout) paintMetadata(canvas *gfx.Canvas, view *previewV
 		}
 		if selection == nil {
 			lineStart := strings.LastIndexByte(card.metadataText[:offset], '\n') + 1
-			if prop, ok := parseFrontmatterRow(row); offset == lineStart && ok && prop.key != "" {
+			if prop, ok := editorcore.ParseFrontMatterRow(row); offset == lineStart && ok && prop.Key != "" {
 				keyStyle := gfx.TextStyle{Size: block.inlineSize * 0.84, Weight: gfx.WeightMedium, Color: paint.Look.Muted}
-				canvas.Label(ellipsizeWeight(canvas, prop.key, keyColW-8, keyStyle.Size, keyStyle.Weight), ui.Rect{X: paint.X, Y: bounds.Y, Width: keyColW - 8, Height: bounds.Height}, keyStyle)
+				canvas.Label(ellipsizeWeight(canvas, prop.Key, keyColW-8, keyStyle.Size, keyStyle.Weight), ui.Rect{X: paint.X, Y: bounds.Y, Width: keyColW - 8, Height: bounds.Height}, keyStyle)
 				valX := paint.X + keyColW
 				pillH := min(block.lineHeight-4, max(18, block.inlineSize*1.22))
 				pillY := bounds.Y + (block.lineHeight-pillH)/2
 
-				if prop.isBool {
+				if prop.IsBool {
 					boolID := frontmatterBoolIDs.At(index)
 					label := "false"
 					bg := paint.Look.InlineCodeFill
 					fg := paint.Look.Muted
-					if prop.boolVal {
+					if prop.BoolVal {
 						label = "✓ true"
 						bg = pillBg
 						fg = paint.Look.Link
@@ -182,23 +183,23 @@ func (card *markdownCardLayout) paintMetadata(canvas *gfx.Canvas, view *previewV
 					canvas.Rounded(bRect, pillH/2, bg)
 					canvas.LabelCenter(label, bRect, gfx.TextStyle{Size: pillStyle.Size, Weight: gfx.WeightSemibold, Color: fg})
 					if view != nil && view.hooks.onToggleFrontBool != nil {
-						canvas.HitWithOptions(boolID, bRect, view.localText("切换属性 ", "Toggle property ")+prop.key, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: prop.boolVal, SkipFocus: true})
+						canvas.HitWithOptions(boolID, bRect, view.localText("切换属性 ", "Toggle property ")+prop.Key, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: prop.BoolVal, SkipFocus: true})
 						if canvas.Clicked(boolID) {
-							li, k, next := strings.Count(card.metadataText[:offset], "\n"), prop.key, !prop.boolVal
+							li, k, next := strings.Count(card.metadataText[:offset], "\n"), prop.Key, !prop.BoolVal
 							canvas.AfterPaint(func() { view.hooks.onToggleFrontBool(li, k, next) })
 						}
 					}
 					canvas.PopLayer()
 					continue
 				}
-				if len(prop.pills) > 0 {
+				if len(prop.Pills) > 0 {
 					px := valX
-					for _, item := range prop.pills {
+					for _, item := range prop.Pills {
 						if px+28 > paint.X+maxW {
 							break
 						}
 						label := item
-						if !strings.HasPrefix(label, "#") && (strings.EqualFold(prop.key, "tags") || strings.EqualFold(prop.key, "tag")) {
+						if !strings.HasPrefix(label, "#") && (strings.EqualFold(prop.Key, "tags") || strings.EqualFold(prop.Key, "tag")) {
 							label = "#" + label
 						}
 						tw := canvas.TextWidthStyle(label, pillStyle)
@@ -214,7 +215,7 @@ func (card *markdownCardLayout) paintMetadata(canvas *gfx.Canvas, view *previewV
 					continue
 				}
 				valStyle := gfx.TextStyle{Size: block.inlineSize * 0.88, Color: paint.Look.Text}
-				canvas.Label(ellipsize(canvas, prop.scalar, max(0, paint.X+maxW-valX), valStyle.Size), ui.Rect{X: valX, Y: bounds.Y, Width: max(0, paint.X+maxW-valX), Height: bounds.Height}, valStyle)
+				canvas.Label(ellipsize(canvas, prop.Scalar, max(0, paint.X+maxW-valX), valStyle.Size), ui.Rect{X: valX, Y: bounds.Y, Width: max(0, paint.X+maxW-valX), Height: bounds.Height}, valStyle)
 				continue
 			}
 		}
@@ -225,79 +226,6 @@ func (card *markdownCardLayout) paintMetadata(canvas *gfx.Canvas, view *previewV
 		}
 		canvas.Label(row, bounds, lineStyle)
 	}
-}
-
-type frontmatterRowProp struct {
-	key     string
-	scalar  string
-	pills   []string
-	isBool  bool
-	boolVal bool
-}
-
-func parseFrontmatterRow(line string) (frontmatterRowProp, bool) {
-	trimmed := strings.TrimSpace(line)
-	if trimmed == "" || strings.HasPrefix(trimmed, "#") {
-		return frontmatterRowProp{}, true
-	}
-	if strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t") || strings.HasPrefix(trimmed, "-") {
-		return frontmatterRowProp{}, false
-	}
-	colon := strings.IndexByte(trimmed, ':')
-	if colon <= 0 {
-		return frontmatterRowProp{}, false
-	}
-	key := strings.TrimSpace(trimmed[:colon])
-	val := strings.TrimSpace(trimmed[colon+1:])
-	if key == "" {
-		return frontmatterRowProp{}, false
-	}
-	if strings.HasPrefix(val, "[") && strings.HasSuffix(val, "]") {
-		inner := strings.TrimSpace(val[1 : len(val)-1])
-		var pills []string
-		if inner != "" {
-			for part := range strings.SplitSeq(inner, ",") {
-				item := strings.Trim(strings.TrimSpace(part), `"'`)
-				if item != "" {
-					pills = append(pills, item)
-				}
-			}
-		}
-		return frontmatterRowProp{key: key, pills: pills}, true
-	}
-	if strings.EqualFold(key, "tags") || strings.EqualFold(key, "tag") || strings.EqualFold(key, "aliases") {
-		var pills []string
-		for part := range strings.FieldsFuncSeq(val, func(r rune) bool { return r == ',' || r == ' ' }) {
-			item := strings.Trim(strings.TrimSpace(part), `"'`)
-			if item != "" {
-				pills = append(pills, item)
-			}
-		}
-		if len(pills) > 0 {
-			return frontmatterRowProp{key: key, pills: pills}, true
-		}
-	}
-	if _, value, ok := frontmatterBoolLiteral(val); ok {
-		return frontmatterRowProp{key: key, scalar: val, isBool: true, boolVal: value}, true
-	}
-	return frontmatterRowProp{key: key, scalar: strings.Trim(val, `"'`)}, true
-}
-
-func frontmatterBoolLiteral(raw string) (end int, value, ok bool) {
-	end = strings.IndexAny(raw, " \t\r\n")
-	if end < 0 {
-		end = len(raw)
-	}
-	if tail := strings.TrimSpace(raw[end:]); tail != "" && !strings.HasPrefix(tail, "#") {
-		return 0, false, false
-	}
-	switch strings.ToLower(raw[:end]) {
-	case "true":
-		return end, true, true
-	case "false":
-		return end, false, true
-	}
-	return 0, false, false
 }
 
 func (state *model) toggleFrontMatterBool(lineIdx int, key string, nextVal bool) {
@@ -321,7 +249,7 @@ func (state *model) toggleFrontMatterBool(lineIdx int, key string, nextVal bool)
 		return
 	}
 	value := strings.TrimLeft(line[colon+1:], " \t")
-	literalEnd, currentVal, ok := frontmatterBoolLiteral(value)
+	literalEnd, currentVal, ok := editorcore.FrontMatterBoolLiteral(value)
 	if !ok || currentVal == nextVal {
 		return
 	}

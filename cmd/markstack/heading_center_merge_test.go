@@ -17,12 +17,12 @@ func TestCenterMergeRevealNeverExpandsAlignment(t *testing.T) {
 		if !utf8.ValidString(source[:at]) {
 			continue
 		}
-		p := buildInlineReveal(source, block, inlines, at, true)
-		if p == nil || strings.Contains(p.value, "markstack:") || strings.Contains(p.value, "<!--") {
+		p := markdownedit.BuildInlineReveal(source, block, inlines, at, true)
+		if p == nil || strings.Contains(p.Value, "markstack:") || strings.Contains(p.Value, "<!--") {
 			t.Fatalf("revealed hidden alignment at %d: %+v", at, p)
 		}
-		for _, piece := range p.pieces {
-			if piece.source.End > block.End {
+		for _, piece := range p.Pieces {
+			if piece.Source.End > block.End {
 				t.Fatalf("alignment included in editable piece: %+v", piece)
 			}
 		}

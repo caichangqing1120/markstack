@@ -251,7 +251,7 @@ func TestCopyFencedCodeMarkdownPreservesStandaloneSemantics(t *testing.T) {
 			if len(blocks) != 1 || blocks[0].Kind != markdownedit.FencedCode || !blocks[0].Code.Editable {
 				t.Fatalf("invalid code fixture: %+v", blocks)
 			}
-			got, ok := copyFencedCodeMarkdown([]byte(scenario.source), blocks[0].Code, scenario.selected)
+			got, ok := markdownedit.CopyFencedCode([]byte(scenario.source), blocks[0].Code, scenario.selected)
 			if !ok || got != scenario.want {
 				t.Fatalf("code fragment = %q, ok=%v; want %q", got, ok, scenario.want)
 			}

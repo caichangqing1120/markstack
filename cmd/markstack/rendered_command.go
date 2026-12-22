@@ -35,7 +35,7 @@ func (state *model) markdownCommandSelection(event vivaapp.TextEvent) (editing.S
 		return editing.Selection{}, false
 	}
 	if rich.revealState.active != nil {
-		sel := rich.revealState.active.selection(rich.input)
+		sel := revealSelection(rich.revealState.active, rich.input)
 		sel.Affinity = editing.AffinityFromUpstream(rich.caretState.upstream)
 		return sel, sel.Validate(current.Text()) == nil
 	}

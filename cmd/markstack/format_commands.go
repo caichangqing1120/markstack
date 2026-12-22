@@ -195,7 +195,7 @@ func (state *model) formatContext() formatContext {
 			case rich.active:
 				context.block, context.blockFound = rich.block, true
 				if rich.revealState.active != nil {
-					context.caret = rich.revealState.active.selection(input).Head
+					context.caret = revealSelection(rich.revealState.active, input).Head
 				} else {
 					context.caret = rich.block.CaretSourceOffsetIn(source, byteOffsetOfRune(visible, input.Caret()))
 				}
@@ -210,22 +210,22 @@ func (state *model) formatContext() formatContext {
 			blocks = markdownedit.Parse([]byte(source))
 		}
 		for _, block := range blocks {
-			if block.End > 0 && context.caret >= formatLineStart(source, block.Start) && context.caret <= formatLineEnd(source, block.End) {
+			if block.End > 0 && context.caret >= markdownedit.FormatLineStart(source, block.Start) && context.caret <= formatLineEnd(source, block.End) {
 				context.block, context.blockFound = block, true
 				break
 			}
 		}
 	}
-	context.start, context.end = formatLineStart(source, context.caret), formatLineEnd(source, context.caret)
+	context.start, context.end = markdownedit.FormatLineStart(source, context.caret), formatLineEnd(source, context.caret)
 	if context.blockFound {
-		context.start, context.end = formatLineStart(source, context.block.Start), formatLineEnd(source, context.block.End)
+		context.start, context.end = markdownedit.FormatLineStart(source, context.block.Start), formatLineEnd(source, context.block.End)
 		if context.block.Kind == markdownedit.FencedCode && !context.block.Code.Math {
-			context.start = formatLineStart(source, context.block.Code.Start-1)
+			context.start = markdownedit.FormatLineStart(source, context.block.Code.Start-1)
 			context.end = formatLineEnd(source, context.block.Code.End)
 		}
 	}
 	if virtual := context.view.virtual; virtual != nil {
-		context.start, context.end = formatLineStart(source, virtual.start), virtual.end-len(virtual.suffix)
+		context.start, context.end = markdownedit.FormatLineStart(source, virtual.start), virtual.end-len(virtual.suffix)
 	}
 	return context
 }
@@ -242,10 +242,6 @@ func formatCodeOffset(source string, code markdownedit.CodeBody, caret int) int 
 		caret--
 	}
 	return position
-}
-
-func formatLineStart(source string, offset int) int {
-	return strings.LastIndexByte(source[:max(0, min(offset, len(source)))], '\n') + 1
 }
 
 func formatLineEnd(source string, offset int) int {
@@ -290,7 +286,7 @@ func (state *model) currentFormatHeading() int {
 		return 0
 	}
 	caret := byteOffsetOfRune(source, current.Editor.Caret())
-	_, prefix, _ := splitFormatPrefix(source[formatLineStart(source, caret):formatLineEnd(source, caret)])
+	_, prefix, _ := splitFormatPrefix(source[markdownedit.FormatLineStart(source, caret):formatLineEnd(source, caret)])
 	return formatHeadingLevel(prefix)
 }
 
@@ -376,7 +372,7 @@ func (state *model) toggleHeadingCenter(context formatContext) {
 		value = ""
 	} else {
 		start, end = context.end, context.end
-		lineStart := formatLineStart(context.source, context.block.Start)
+		lineStart := markdownedit.FormatLineStart(context.source, context.block.Start)
 		lineEnd := formatLineEnd(context.source, lineStart)
 		if closing := atxClosing.FindStringIndex(context.source[lineStart:lineEnd]); closing != nil {
 			start, end = lineStart+closing[0], lineStart+closing[0]
@@ -403,7 +399,7 @@ func (state *model) formatBlockPrefix(context formatContext, command formatComma
 		return
 	}
 	if state.mode != renderedMode && (!context.blockFound || context.block.Kind != markdownedit.Heading) {
-		start = formatLineStart(source, context.caret)
+		start = markdownedit.FormatLineStart(source, context.caret)
 	}
 	end := formatLineEnd(source, start)
 	indent, prefix, body := splitFormatPrefix(source[start:end])
@@ -490,7 +486,7 @@ func formatInsertion(context formatContext) (start, end int, before, after strin
 	if strings.TrimSpace(context.source[context.start:context.end]) == "" {
 		if context.start > 0 {
 			previousEnd := context.start - 1
-			previousStart := formatLineStart(context.source, previousEnd)
+			previousStart := markdownedit.FormatLineStart(context.source, previousEnd)
 			if strings.TrimSpace(context.source[previousStart:previousEnd]) != "" {
 				before = newline
 			}
@@ -531,8 +527,8 @@ func (state *model) insertFormatBlock(context formatContext, command formatComma
 			if state.mode != renderedMode && context.selected.Start != context.selected.End {
 				from, to := min(context.selected.Start, context.selected.End), max(context.selected.Start, context.selected.End)
 				selectionStart, selectionEnd := byteOffsetOfRune(source, from), byteOffsetOfRune(source, to)
-				start, end = formatLineStart(source, selectionStart), formatLineEnd(source, selectionEnd)
-				if selectionEnd == formatLineStart(source, selectionEnd) && selectionEnd > start {
+				start, end = markdownedit.FormatLineStart(source, selectionStart), formatLineEnd(source, selectionEnd)
+				if selectionEnd == markdownedit.FormatLineStart(source, selectionEnd) && selectionEnd > start {
 					end = formatLineEnd(source, selectionEnd-len(newline))
 				}
 				body, after = source[start:end], formatBlockSuffix(source[end:], newline)

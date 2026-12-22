@@ -52,18 +52,18 @@ func activeInlineLink(state *model) (inlineLink, bool) {
 		return inlineLink{}, false
 	}
 	if draft := rich.revealState.live; draft != nil {
-		if draft.span.Kind != "link" || draft.span.Destination == "" {
+		if draft.Span.Kind != "link" || draft.Span.Destination == "" {
 			return inlineLink{}, false
 		}
-		from, to := draft.labelFrom, draft.labelTo
+		from, to := draft.LabelFrom, draft.LabelTo
 		if from < 0 || to <= from || to > len(rich.block.Visible) {
 			return inlineLink{}, false
 		}
-		address := draft.linkAddress
+		address := draft.LinkAddress
 		if address == "" {
-			address = resolvedInlineLinkAddress(draft.span)
+			address = resolvedInlineLinkAddress(draft.Span)
 		}
-		return inlineLink{span: draft.span, address: address, label: rich.block.Visible[from:to], from: from, to: to}, true
+		return inlineLink{span: draft.Span, address: address, label: rich.block.Visible[from:to], from: from, to: to}, true
 	}
 	if rich.input.String() != rich.block.Visible {
 		return inlineLink{}, false
@@ -270,7 +270,7 @@ func applyInlineLinkEdit(state *model, edit *linkEdit, destination string) {
 	}
 	raw := current.Text()[in.Content.Start:in.Content.End]
 	if label != target.label {
-		raw = literalMarkdown(label)
+		raw = markdownedit.LiteralMarkdown(label)
 	}
 	close := current.Text()[in.MarkerClose.Start:in.MarkerClose.End]
 	// Retain title, whitespace and angle brackets when changing a destination.

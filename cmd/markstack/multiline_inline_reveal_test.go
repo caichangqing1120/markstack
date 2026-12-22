@@ -7,6 +7,7 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+
 	"markstack/internal/markdownedit"
 )
 
@@ -76,7 +77,7 @@ func TestMultilineInlineRevealParagraphAndQuote(t *testing.T) {
 			if state.rich.markers == nil {
 				t.Fatal("expected marker view on styled multiline/quote block")
 			}
-			if got := state.rich.markers.projection.value; got != tc.wantCollapsed {
+			if got := state.rich.markers.projection.Value; got != tc.wantCollapsed {
 				t.Fatalf("collapsed projection = %q, want %q", got, tc.wantCollapsed)
 			}
 
@@ -92,10 +93,10 @@ func TestMultilineInlineRevealParagraphAndQuote(t *testing.T) {
 			if err := driver.Pump(); err != nil {
 				t.Fatal(err)
 			}
-			if state.rich.markers == nil || state.rich.markers.projection.value != tc.wantRevealed {
+			if state.rich.markers == nil || state.rich.markers.projection.Value != tc.wantRevealed {
 				var got string
 				if state.rich.markers != nil {
-					got = state.rich.markers.projection.value
+					got = state.rich.markers.projection.Value
 				}
 				t.Fatalf("revealed projection = %q, want %q", got, tc.wantRevealed)
 			}
@@ -133,14 +134,14 @@ func TestBuildInlineRevealMapsMultilineQuoteAndParagraphExactOffsets(t *testing.
 	inlines := markdownedit.ParseInlines([]byte(src))
 	q := blocks[len(blocks)-1]
 	caret := strings.Index(src, "bc") + 1
-	p := buildInlineReveal(src, q, inlines, caret, true)
+	p := markdownedit.BuildInlineReveal(src, q, inlines, caret, true)
 	if p == nil {
 		t.Fatal("expected inlineReveal for multiline quote")
 	}
-	if p.value != "one a\ntwo *bc*" {
-		t.Fatalf("projection value = %q, want %q", p.value, "one a\ntwo *bc*")
+	if p.Value != "one a\ntwo *bc*" {
+		t.Fatalf("projection value = %q, want %q", p.Value, "one a\ntwo *bc*")
 	}
-	if got := p.sourceAt(p.viewAt(caret), false); got != caret {
+	if got := p.SourceAt(p.ViewAt(caret), false); got != caret {
 		t.Fatalf("round-trip offset = %d, want %d", got, caret)
 	}
 	_ = app.TextEvent{}

@@ -109,10 +109,10 @@ func selectionHasActiveLink(state *model, focus gfx.ID) bool {
 			return false
 		}
 		if draft := state.rich.revealState.live; draft != nil {
-			return draft.span.Kind == "link"
+			return draft.Span.Kind == "link"
 		}
 		if state.rich.revealState.active != nil {
-			mapped := state.rich.revealState.active.selection(state.rich.input)
+			mapped := revealSelection(state.rich.revealState.active, state.rich.input)
 			if mapped.Validate(source) != nil {
 				return false
 			}

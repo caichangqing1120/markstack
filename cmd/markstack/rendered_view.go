@@ -1,14 +1,16 @@
 package main
 
 import (
+	"strings"
+	"unicode/utf8"
+
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/markdownedit"
 	"markstack/internal/session"
-	"strings"
-	"unicode/utf8"
 )
 
 type renderedVirtualState struct {
@@ -167,7 +169,7 @@ func newRenderedVirtualEditor(documentID int, source string, index, caret int, v
 	}
 	value := source[virtual.start : virtual.end-len(virtual.suffix)]
 	if virtual.literal {
-		value = visibleLiteralMarkdown(value)
+		value = markdownedit.VisibleLiteralMarkdown(value)
 	}
 	if !utf8.ValidString(source[:virtual.start]) || !utf8.ValidString(value) || caret < 0 || caret > utf8.RuneCountInString(value) {
 		return renderedEditor{}, false

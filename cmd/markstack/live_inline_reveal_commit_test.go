@@ -38,7 +38,7 @@ func TestLiveInlineForcedCommitFailureKeepsDraftAndBlocksSwitch(t *testing.T) {
 		if err := driver.Type("z"); err != nil {
 			t.Fatal(err)
 		}
-		if !state.rich.revealState.live.dirty {
+		if !state.rich.revealState.live.Dirty {
 			t.Fatal("draft not dirty")
 		}
 		return state, state.rich.input.String()

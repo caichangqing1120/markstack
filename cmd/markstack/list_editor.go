@@ -6,6 +6,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/markdownedit"
@@ -41,14 +42,14 @@ func (state *model) paintTaskMarkers(canvas *gfx.Canvas, palette colors, clip ui
 		if state.rich.active && state.rich.index == task.index {
 			if v := state.rich.markers; state.rich.markerTaskPrefix() && v != nil && len(v.layout.technical) > 0 {
 				// Keep the existing checkbox action over the textual [ ] slot.
-				a := v.layout.technicalCaret(canvas, v.projection.viewAt(state.rich.block.TaskStart), false)
-				b := v.layout.technicalCaret(canvas, v.projection.viewAt(state.rich.block.TaskStart+3), true)
+				a := v.layout.technicalCaret(canvas, v.projection.ViewAt(state.rich.block.TaskStart), false)
+				b := v.layout.technicalCaret(canvas, v.projection.ViewAt(state.rich.block.TaskStart+3), true)
 				canvas.PushLayer(layerCardAction)
 				canvas.HitWithOptions(taskChecks.At(task.index), ui.Rect{X: a.X, Y: a.Y, Width: max(12, b.X-a.X), Height: a.Height}, task.label, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: task.checked})
 				canvas.PopLayer()
 				continue
 			}
-			if state.rich.revealState.active != nil && state.rich.revealState.active.prefix {
+			if state.rich.revealState.active != nil && state.rich.revealState.active.Prefix {
 				continue
 			}
 		}

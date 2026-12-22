@@ -154,7 +154,7 @@ func TestH89LiveInlineMathEditing(t *testing.T) {
 	if state.session.Current().Text() != source {
 		t.Fatalf("draft mutated document: %q", state.session.Current().Text())
 	}
-	if !state.rich.revealState.live.dirty {
+	if !state.rich.revealState.live.Dirty {
 		t.Fatal("draft not marked dirty")
 	}
 	if err := driver.Key(gfx.KeyEnter, 0); err != nil {
@@ -357,7 +357,7 @@ func TestH91LiveInlineUnclosedResidentAndEscFlush(t *testing.T) {
 		if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 			t.Fatal(err)
 		}
-		if state.rich.revealState.live == nil || !state.rich.revealState.live.warnUnclosed {
+		if state.rich.revealState.live == nil || !state.rich.revealState.live.WarnUnclosed {
 			t.Fatal("unclosed link did not stay in place with warning")
 		}
 		if state.session.Current().Text() != "[文档](url)\n" || state.session.Current().Dirty() {
@@ -415,7 +415,7 @@ func TestH91LiveInlineUnclosedResidentAndEscFlush(t *testing.T) {
 		if err := driver.Key(gfx.KeyEnter, 0); err != nil {
 			t.Fatal(err)
 		}
-		if state.rich.revealState.live == nil || !state.rich.revealState.live.warnUnclosed {
+		if state.rich.revealState.live == nil || !state.rich.revealState.live.WarnUnclosed {
 			t.Fatal("unclosed math did not stay in place")
 		}
 		if err := driver.Key(gfx.KeyEscape, 0); err != nil {

@@ -138,7 +138,7 @@ func applyRenderedTextEvent(state *model, event vivaapp.TextEvent, automaticPast
 		}
 		if rich.revealState.active != nil {
 			p := rich.revealState.active
-			event.Replacement = vivaapp.TextRange{Start: utf8.RuneCountInString(p.value[:p.viewAt(replacement.Anchor)]), End: utf8.RuneCountInString(p.value[:p.viewAt(replacement.Head)])}
+			event.Replacement = vivaapp.TextRange{Start: utf8.RuneCountInString(p.Value[:p.ViewAt(replacement.Anchor)]), End: utf8.RuneCountInString(p.Value[:p.ViewAt(replacement.Head)])}
 		}
 	}
 	if rich.revealState.live != nil {
@@ -530,8 +530,8 @@ func applyRenderedTextEvent(state *model, event vivaapp.TextEvent, automaticPast
 			if from <= end && end <= len(value) && strings.HasPrefix(value, before[:from]) && strings.HasSuffix(value, before[to:]) {
 				sel := *rich.imeState.compositionSelection
 				inserted := value[from:end]
-				if rich.caretState.inlineExit > 0 && sel.Head == rich.caretState.inlineExit && m2Inline.MatchString(inserted) {
-					inserted = literalMarkdown(inserted)
+				if rich.caretState.inlineExit > 0 && sel.Head == rich.caretState.inlineExit && markdownedit.MatchesTypedInline(inserted) {
+					inserted = markdownedit.LiteralMarkdown(inserted)
 				}
 				r := state.rich.validateRenderedReplacement(command.InsertText([]byte(rich.source), sel, inserted, state.session.Current().Newline()), value)
 				if r.Err != nil {

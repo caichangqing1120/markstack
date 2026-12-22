@@ -585,7 +585,7 @@ func TestH21LocalHistorySoftWrapScrollAndCopyWholeParagraph(t *testing.T) {
 func TestH22SlashMenuChineseFullWidthPunctuationTriggerAndUndo(t *testing.T) {
 	puncts := []string{"。", "，", "：", "；", "！", "？", "、", "（", "【", "「"}
 	for _, p := range puncts {
-		before, query, ok := extractSlashTypedQuery("中文前缀" + p + "/h1")
+		before, query, ok := editorcore.SlashQuery("中文前缀" + p + "/h1")
 		if !ok || before != "中文前缀"+p || query != "h1" {
 			t.Fatalf("extractSlashTypedQuery(%q) = (%q, %q, %v)", "中文前缀"+p+"/h1", before, query, ok)
 		}
@@ -645,7 +645,7 @@ func TestH23SlashMenuRejectsURLPathCodeComposingAndKeyRelease(t *testing.T) {
 		"中文。//",
 		"a /usr/bin",
 	} {
-		if _, _, ok := extractSlashTypedQuery(sample); ok {
+		if _, _, ok := editorcore.SlashQuery(sample); ok {
 			t.Fatalf("extractSlashTypedQuery(%q) unexpectedly matched", sample)
 		}
 	}

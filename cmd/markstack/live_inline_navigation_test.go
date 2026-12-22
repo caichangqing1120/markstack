@@ -20,7 +20,7 @@ func TestLiveInlineSaveCommitsDraftWithoutEnter(t *testing.T) {
 	if err := driver.Type("甲"); err != nil {
 		t.Fatal(err)
 	}
-	if live := state.rich.revealState.live; live == nil || !live.dirty {
+	if live := state.rich.revealState.live; live == nil || !live.Dirty {
 		t.Fatal("typing did not leave a pending inline draft")
 	}
 	expected := bytes.Replace(source, []byte("$x+y$"), []byte("$x甲+y$"), 1)
@@ -102,12 +102,12 @@ func TestLiveInlineUndoRedoStaysInDraft(t *testing.T) {
 	}
 	m1Shortcut(t, driver, primaryModifier(), 'z')
 	assertLiveDraftKept(t, state, "$x+y$", "$x+y$\n")
-	if state.rich.revealState.live.dirty {
+	if state.rich.revealState.live.Dirty {
 		t.Fatal("undoing the only draft edit left the close guard dirty")
 	}
 	m1Shortcut(t, driver, primaryModifier()|gfx.ModifierShift, 'z')
 	assertLiveDraftKept(t, state, "$甲x+y$", "$x+y$\n")
-	if !state.rich.revealState.live.dirty {
+	if !state.rich.revealState.live.Dirty {
 		t.Fatal("redo lost the draft's dirty flag")
 	}
 }

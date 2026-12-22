@@ -3,9 +3,7 @@ package main
 import (
 	"fmt"
 	"strings"
-	"sync"
 	"time"
-	"unicode/utf8"
 	"weak"
 
 	"github.com/vivaui/viva/gfx"
@@ -55,146 +53,6 @@ type localHistoryLayout struct {
 	key    localHistoryLayoutKey
 	rows   []localHistoryWrappedRow
 	totalH float32
-}
-
-var (
-	localHistoryLayoutMu    sync.Mutex
-	localHistoryLayoutCache localHistoryLayout
-
-	localHistorySelectionMu  sync.Mutex
-	localHistorySelectionMap = map[*localHistoryModal]*localHistorySelectionState{}
-)
-
-type localHistoryPoint struct {
-	line   int
-	offset int // byte offset in display string
-}
-
-type localHistorySelectionState struct {
-	filePath   string
-	previewID  string
-	previewDoc string
-	showFull   bool
-	active     bool
-	dragging   bool
-	anchor     localHistoryPoint
-	head       localHistoryPoint
-}
-
-func (a localHistoryPoint) less(b localHistoryPoint) bool {
-	if a.line != b.line {
-		return a.line < b.line
-	}
-	return a.offset < b.offset
-}
-
-func localHistorySelectionFor(h *localHistoryModal) *localHistorySelectionState {
-	localHistorySelectionMu.Lock()
-	defer localHistorySelectionMu.Unlock()
-	sel := localHistorySelectionMap[h]
-	if sel == nil {
-		sel = &localHistorySelectionState{}
-		localHistorySelectionMap[h] = sel
-	}
-	if sel.filePath != h.filePath || sel.previewID != h.previewID || sel.previewDoc != h.previewDoc || sel.showFull != h.showFull {
-		*sel = localHistorySelectionState{
-			filePath:   h.filePath,
-			previewID:  h.previewID,
-			previewDoc: h.previewDoc,
-			showFull:   h.showFull,
-		}
-	}
-	return sel
-}
-
-func clearLocalHistorySelection(h *localHistoryModal) {
-	localHistorySelectionMu.Lock()
-	delete(localHistorySelectionMap, h)
-	localHistorySelectionMu.Unlock()
-}
-
-func (sel *localHistorySelectionState) ordered() (start, end localHistoryPoint, ok bool) {
-	if sel == nil || !sel.active || sel.anchor == sel.head {
-		return localHistoryPoint{}, localHistoryPoint{}, false
-	}
-	if sel.head.less(sel.anchor) {
-		return sel.head, sel.anchor, true
-	}
-	return sel.anchor, sel.head, true
-}
-
-// mapInlineSpansToDisplay maps byte offsets in raw text to byte offsets in display
-// text where tabs are expanded to 4 spaces and invalid UTF-8 bytes become U+FFFD.
-func mapInlineSpansToDisplay(raw string, spans []historydiff.InlineSpan) []historydiff.InlineSpan {
-	if len(spans) == 0 {
-		return nil
-	}
-	rawToDisp := make([]int, len(raw)+1)
-	dispPos := 0
-	for i := 0; i < len(raw); {
-		rawToDisp[i] = dispPos
-		r, sz := utf8.DecodeRuneInString(raw[i:])
-		switch {
-		case r == utf8.RuneError && sz == 1 && raw[i] >= utf8.RuneSelf:
-			dispPos += len("\uFFFD")
-			i++
-		case r == '\t':
-			dispPos += 4
-			i++
-		default:
-			for k := 1; k < sz && i+k < len(raw); k++ {
-				rawToDisp[i+k] = dispPos
-			}
-			dispPos += sz
-			i += sz
-		}
-	}
-	rawToDisp[len(raw)] = dispPos
-
-	out := make([]historydiff.InlineSpan, 0, len(spans))
-	for _, sp := range spans {
-		s := max(0, min(sp.Start, len(raw)))
-		e := max(s, min(sp.End, len(raw)))
-		ds, de := rawToDisp[s], rawToDisp[e]
-		if de > ds {
-			out = append(out, historydiff.InlineSpan{Start: ds, End: de, Changed: sp.Changed})
-		}
-	}
-	return out
-}
-
-// displayOffsetToRawByte maps a byte offset in display text back to the original
-// logical line byte offset so copied text preserves raw tabs and valid UTF-8 boundaries.
-func displayOffsetToRawByte(raw string, dispOffset int) int {
-	if dispOffset <= 0 || raw == "" {
-		return 0
-	}
-	dispPos := 0
-	for i := 0; i < len(raw); {
-		if dispPos >= dispOffset {
-			return i
-		}
-		r, sz := utf8.DecodeRuneInString(raw[i:])
-		step := sz
-		rawStep := sz
-		switch {
-		case r == utf8.RuneError && sz == 1 && raw[i] >= utf8.RuneSelf:
-			step = len("\uFFFD")
-			rawStep = 1
-		case r == '\t':
-			step = 4
-			rawStep = 1
-		}
-		if dispPos+step > dispOffset {
-			if dispOffset-dispPos >= step/2 {
-				return i + rawStep
-			}
-			return i
-		}
-		dispPos += step
-		i += rawStep
-	}
-	return len(raw)
 }
 
 func (h *localHistoryModal) copyParagraph(state *model, raw string) {
@@ -250,14 +108,14 @@ func (state *model) onLocalHistoryKey(event gfx.KeyEvent) (gfx.EventResult, bool
 	}
 	switch event.Key {
 	case gfx.KeyEscape:
-		clearLocalHistorySelection(h)
+		h.selection = historydiff.Selection{}
 		state.closeLocalHistory()
 		return gfx.EventResult{Handled: true, Repaint: true}, true
 	case gfx.KeyUp, gfx.KeyDown:
 		if len(h.entries) == 0 {
 			return gfx.EventResult{Handled: true}, true
 		}
-		clearLocalHistorySelection(h)
+		h.selection = historydiff.Selection{}
 		delta := 1
 		if event.Key == gfx.KeyUp {
 			delta = -1
@@ -282,7 +140,7 @@ func (state *model) onLocalHistoryKey(event gfx.KeyEvent) (gfx.EventResult, bool
 		if _, isCopy := event.Target.In(localHistoryCopyIDs); isCopy {
 			return gfx.EventResult{}, false
 		}
-		clearLocalHistorySelection(h)
+		h.selection = historydiff.Selection{}
 		state.restoreLocalSnapshot(h.selected)
 		return gfx.EventResult{Handled: true, Repaint: true}, true
 	}
@@ -389,7 +247,10 @@ func (state *model) paintLocalHistory(canvas *gfx.Canvas, palette colors, viewpo
 			{id: localHistoryModeDiffID, value: "diff", caption: state.local("对比当前", "Diff")},
 			{id: localHistoryModeFullID, value: "full", caption: state.local("完整内容", "Full")},
 		}, true, palette, func(value string) {
-			h.showFull = value == "full"
+			if full := value == "full"; h.showFull != full {
+				h.selection = historydiff.Selection{}
+				h.showFull = full
+			}
 			h.diffScroll = 0
 		})
 		if !h.showFull {
@@ -416,7 +277,7 @@ func (state *model) paintLocalHistory(canvas *gfx.Canvas, palette colors, viewpo
 		canvas.RoundedBorder(h.diffRect, radiusMD, 1, palette.border, palette.bar)
 
 		baseTextStyle := gfx.TextStyle{Size: 11.5, Color: palette.ink, Mono: true}
-		selState := localHistorySelectionFor(h)
+		selState := &h.selection
 		diffDragRect := ui.Rect{
 			X:      h.diffRect.X + 1,
 			Y:      h.diffRect.Y + 1,
@@ -424,17 +285,17 @@ func (state *model) paintLocalHistory(canvas *gfx.Canvas, palette colors, viewpo
 			Height: max(0, h.diffRect.Height-2),
 		}
 		paintSubRowSelection := func(lineIdx int, textX, subY float32, display string, seg gfx.TextRow, style gfx.TextStyle) {
-			selStart, selEnd, hasSel := selState.ordered()
-			if !hasSel || lineIdx < selStart.line || lineIdx > selEnd.line {
+			selStart, selEnd, hasSel := selState.Ordered()
+			if !hasSel || lineIdx < selStart.Line || lineIdx > selEnd.Line {
 				return
 			}
 			lineFrom := 0
-			if lineIdx == selStart.line {
-				lineFrom = selStart.offset
+			if lineIdx == selStart.Line {
+				lineFrom = selStart.Offset
 			}
 			lineTo := len(display)
-			if lineIdx == selEnd.line {
-				lineTo = selEnd.offset
+			if lineIdx == selEnd.Line {
+				lineTo = selEnd.Offset
 			}
 			lo := max(seg.Start, lineFrom)
 			hi := min(seg.End, lineTo)
@@ -457,28 +318,22 @@ func (state *model) paintLocalHistory(canvas *gfx.Canvas, palette colors, viewpo
 					return
 				}
 				if loc, valid := localHistoryPointAt(canvas, h, layoutRows, baseTextStyle, textX, pt); valid {
-					selState.active = true
-					selState.dragging = true
-					selState.anchor = loc
-					selState.head = loc
+					selState.Begin(loc)
 					canvas.Consume()
 				}
 			case gfx.PointerMove:
-				if selState.dragging {
+				if selState.Dragging() {
 					if loc, valid := localHistoryPointAt(canvas, h, layoutRows, baseTextStyle, textX, pt); valid {
-						selState.head = loc
+						selState.Move(loc)
 						canvas.Consume()
 					}
 				}
 			case gfx.PointerUp:
-				if selState.dragging {
+				if selState.Dragging() {
 					if loc, valid := localHistoryPointAt(canvas, h, layoutRows, baseTextStyle, textX, pt); valid {
-						selState.head = loc
+						selState.Move(loc)
 					}
-					selState.dragging = false
-					if selState.anchor == selState.head {
-						selState.active = false
-					}
+					selState.End()
 					canvas.Consume()
 				}
 			}
@@ -573,7 +428,7 @@ func (state *model) paintLocalHistory(canvas *gfx.Canvas, palette colors, viewpo
 				lineStyle := gfx.TextStyle{Size: 11.5, Color: textColor, Mono: true}
 				var dispInline []historydiff.InlineSpan
 				if len(dl.Inline) > 0 && inlineHighlight.Alpha > 0 {
-					dispInline = mapInlineSpansToDisplay(dl.Text, dl.Inline)
+					dispInline = historydiff.DisplaySpans(dl.Text, dl.Inline)
 				}
 				for subIdx, seg := range lr.rows {
 					subY := y + localHistoryRowPadY/2 + float32(subIdx)*localHistoryVisualLineH

@@ -309,8 +309,8 @@ func specialContextReplacement(state *model, context renderedContextMenu, insert
 			return "", false
 		}
 		if grid, ok := state.csvGridFor(state.session.Current()); ok {
-			field := grid.fieldText(table.cell, value, state.session.Current().Newline())
-			return grid.source[:table.cell.Start] + field + grid.source[table.cell.End:], true
+			field := grid.FieldText(table.cell, value, state.session.Current().Newline())
+			return grid.Source[:table.cell.Start] + field + grid.Source[table.cell.End:], true
 		}
 		r := command.ReplaceTableTextRange([]byte(context.source), table.block, markdownedit.TablePoint{Row: table.row, Column: table.column, Offset: start}, markdownedit.TablePoint{Row: table.row, Column: table.column, Offset: end}, inserted, state.session.Current().Newline())
 		next, err = command.Apply([]byte(context.source), r.Patches), r.Err

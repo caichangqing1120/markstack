@@ -256,11 +256,11 @@ func navigateTableCell(state *model, backward bool) gfx.EventResult {
 		return gfx.EventResult{Handled: true}
 	}
 	if grid, ok := state.csvGridFor(current); ok {
-		index := state.table.row*grid.columns + state.table.column + 1
+		index := state.table.row*grid.Columns + state.table.column + 1
 		if backward {
 			index -= 2
 		}
-		if index == len(grid.rows)*grid.columns {
+		if index == len(grid.Rows)*grid.Columns {
 			return applyTableAction(state, markdownedit.RowBelow, true)
 		}
 		return activateTableCell(state, index)

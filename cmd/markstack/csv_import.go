@@ -1,13 +1,10 @@
 package main
 
 import (
-	"encoding/csv"
 	"errors"
-	"io"
 	"path/filepath"
 	"strings"
 
-	"github.com/vivaui/viva/markdown"
 	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/markdownedit"
@@ -22,7 +19,7 @@ var (
 
 type csvGridBinding struct {
 	path string
-	grid *csvGrid
+	grid *markdownedit.CSVGrid
 }
 
 func isTabularDataFile(path string) bool {
@@ -34,93 +31,6 @@ func isTabularDataFile(path string) bool {
 	}
 }
 
-// The grid stores byte ranges into the session document. Its parsed values are
-// display-only; saving, recovery and Undo always operate on that document.
-type csvGrid struct {
-	source  string
-	comma   byte
-	columns int
-	rows    [][]markdownedit.Cell
-	align   []markdown.Align
-	summary string // Last summary generated in this view; a user record named "total" remains data.
-}
-
-func parseCSVGrid(source string, comma byte) (*csvGrid, error) {
-	grid := &csvGrid{source: source, comma: comma}
-	if len(source) > 8<<20 {
-		return nil, errors.New("CSV/TSV 超出网格显示范围 / File too large for grid view")
-	}
-	plainNewlines := strings.ReplaceAll(source, "\r\n", "")
-	if strings.ContainsRune(plainNewlines, '\r') || len(plainNewlines) != len(source) && strings.ContainsRune(plainNewlines, '\n') {
-		return nil, errors.New("换行符不一致，请在原文中编辑 / Use raw text to preserve mixed or standalone CR line endings")
-	}
-	lines := []int{0}
-	for i := 0; i < len(source); i++ {
-		if source[i] == '\n' {
-			lines = append(lines, i+1)
-		}
-	}
-	reader := csv.NewReader(strings.NewReader(source))
-	reader.Comma = rune(comma)
-	reader.FieldsPerRecord = -1
-	pos := 0
-	addRow := func(cells []markdownedit.Cell) error {
-		grid.columns = max(grid.columns, len(cells))
-		if grid.columns > 100000/(len(grid.rows)+1) {
-			return errors.New("CSV/TSV 单元格过多，请使用原文 / Too many cells for grid view")
-		}
-		grid.rows = append(grid.rows, cells)
-		return nil
-	}
-	for {
-		values, err := reader.Read()
-		if err != nil && err != io.EOF {
-			return nil, err
-		}
-		start := len(source)
-		if err != io.EOF {
-			line, col := reader.FieldPos(0)
-			start = lines[line-1] + col - 1
-		}
-		// encoding/csv skips physical empty records. Keep them and their byte ranges.
-		for pos < start {
-			end := strings.IndexByte(source[pos:start], '\n')
-			if end < 0 {
-				return nil, errors.New("CSV/TSV 无法映射原文 / Cannot map record to source")
-			}
-			if err := addRow([]markdownedit.Cell{{Start: pos, End: pos, Editable: true, Row: len(grid.rows)}}); err != nil {
-				return nil, err
-			}
-			pos += end + 1
-		}
-		if err == io.EOF {
-			break
-		}
-		pos = int(reader.InputOffset())
-		end := pos
-		if strings.HasSuffix(source[:end], "\n") {
-			end--
-			if end > start && source[end-1] == '\r' {
-				end--
-			}
-		}
-		cells := make([]markdownedit.Cell, len(values))
-		for i := len(values) - 1; i >= 0; i-- {
-			line, col := reader.FieldPos(i)
-			fieldStart := lines[line-1] + col - 1
-			cells[i] = markdownedit.Cell{Start: fieldStart, End: end, Visible: values[i], Row: len(grid.rows), Column: i, Editable: true}
-			end = fieldStart - 1
-		}
-		if err := addRow(cells); err != nil {
-			return nil, err
-		}
-	}
-	if len(grid.rows) == 0 {
-		return nil, errors.New("CSV/TSV 没有记录 / No records for grid view")
-	}
-	return grid, nil
-}
-
 func (state *model) csvBinding(doc *session.Document) (csvGridBinding, bool) {
 	if doc == nil || doc.ReadOnly() || doc.Kind != workspace.PlainKind || !state.labEnabled(labCSVGrid) {
 		return csvGridBinding{}, false
@@ -129,13 +39,13 @@ func (state *model) csvBinding(doc *session.Document) (csvGridBinding, bool) {
 	return binding, ok && binding.path == doc.Path
 }
 
-func (state *model) csvGridFor(doc *session.Document) (*csvGrid, bool) {
+func (state *model) csvGridFor(doc *session.Document) (*markdownedit.CSVGrid, bool) {
 	binding, ok := state.csvBinding(doc)
 	if !ok {
 		return nil, false
 	}
-	if binding.grid.source != doc.Text() {
-		grid, err := parseCSVGrid(doc.Text(), binding.grid.comma)
+	if binding.grid.Source != doc.Text() {
+		grid, err := binding.grid.Reparse(doc.Text())
 		if err != nil {
 			delete(state.cards.csvGridTabs, doc.ID)
 			state.mode = editMode
@@ -143,8 +53,6 @@ func (state *model) csvGridFor(doc *session.Document) (*csvGrid, bool) {
 			state.message = state.local("已切回 CSV 原文：", "Showing raw CSV: ") + err.Error()
 			return nil, false
 		}
-		grid.align = binding.grid.align
-		grid.summary = binding.grid.summary
 		binding.grid = grid
 		state.cards.csvGridTabs[doc.ID] = binding
 	}
@@ -169,7 +77,7 @@ func (state *model) openCSVFileAsMarkdownTable(path string) bool {
 	if strings.EqualFold(filepath.Ext(path), ".tsv") {
 		comma = '\t'
 	}
-	grid, err := parseCSVGrid(doc.Text(), comma)
+	grid, err := markdownedit.ParseCSVGrid(doc.Text(), comma)
 	if err != nil {
 		state.resetDocumentView()
 		state.message = state.local("保留 CSV 原文：", "Showing raw CSV: ") + err.Error()

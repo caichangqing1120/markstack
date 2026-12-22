@@ -163,7 +163,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		return previewImageBitmap(state, current, destination)
 	}
 	state.preview.hooks.resolveTransclusion = func(target, section string) (string, string, bool) {
-		return state.resolveTransclusionCard(nil, docPath, target, section)
+		return state.session.TransclusionCard(docPath, target, section)
 	}
 	state.preview.hooks.isDetailsOpen = func(blockStart int, defaultOpen bool) bool {
 		return state.cards.isDetailsBlockOpen(docID, blockStart, defaultOpen)

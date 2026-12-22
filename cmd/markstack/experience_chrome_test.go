@@ -65,7 +65,7 @@ func TestExperienceChromeFrequentPaletteOnly(t *testing.T) {
 		r.executeFromMenu(cmdIDViewSidebar)
 	}
 	cmd := decoratedPaletteEntry(r, cmdIDViewSidebar)
-	list := s.paletteEntriesForMode(paletteModeDefault)
+	list := s.paletteCtrl().entriesForMode(paletteModeDefault)
 	if list[0].en != cmd.en {
 		t.Fatalf("frequent menu action %q missing from the front of the palette: %q", cmd.en, list[0].en)
 	}

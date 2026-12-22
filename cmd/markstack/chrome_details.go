@@ -43,7 +43,7 @@ func (chrome *chromePopoverState) prioritizeFrequent(entries []paletteEntry) []p
 	return frequent
 }
 
-// Use the same ordered, case-insensitive rune match as paletteScore, with
+// Use the same ordered, case-insensitive rune match as chromestate.PaletteScore, with
 // byte positions for Viva. Draw one intact label for kerning, CJK and RTL.
 func paintPaletteMatch(c *gfx.Canvas, query string, accent ui.Color, value string, r ui.Rect, style gfx.TextStyle) {
 	if query != "" {

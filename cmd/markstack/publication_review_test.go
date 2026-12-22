@@ -402,7 +402,7 @@ func TestEmbeddedCardFollowsNoteReadLimit(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "note.md"), []byte(sample.body), 0600); err != nil {
 			t.Fatal(err)
 		}
-		_, body, ok := s.resolveTransclusionCard(nil, article, "note", "")
+		_, body, ok := s.session.TransclusionCard(article, "note", "")
 		if ok != sample.want || ok && body != "正常正文" {
 			t.Errorf("unexpected note preview size=%d ok=%v", len(body), ok)
 		}

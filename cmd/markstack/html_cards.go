@@ -3,8 +3,6 @@ package main
 import (
 	"fmt"
 	"hash/fnv"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -18,7 +16,6 @@ import (
 	"markstack/internal/markdownview"
 	"markstack/internal/richedit"
 	"markstack/internal/session"
-	"markstack/internal/workspace"
 )
 
 const (
@@ -460,58 +457,6 @@ func (card *markdownCardLayout) paintExtended(canvas *gfx.Canvas, view *previewV
 		return true
 	}
 	return false
-}
-
-func (state *model) resolveTransclusionCard(current *workspace.Snapshot, docPath, target, section string) (title, body string, ok bool) {
-	if state.session.Root == "" || strings.TrimSpace(target) == "" {
-		return "", "", false
-	}
-	root, fromRel := workspace.DocumentReferenceRoot(state.session.Root, docPath)
-	resolvedRel, found := workspace.ResolveWikiLinkTarget(root, fromRel, target)
-	if !found {
-		return "", "", false
-	}
-	fullPath := filepath.Join(root, filepath.FromSlash(resolvedRel))
-	var open bool
-	for _, tab := range state.session.Tabs {
-		if tab != nil && tab.Path != "" && workspace.CleanResolvedPath(tab.Path) == workspace.CleanResolvedPath(fullPath) {
-			body, open = tab.Editor.CommittedString(), true
-			break
-		}
-	}
-	if !open {
-		handle, err := os.OpenRoot(root)
-		if err != nil {
-			return "", "", false
-		}
-		defer handle.Close()
-		body, err = workspace.ReadEmbeddedNote(handle, resolvedRel)
-		if err != nil {
-			return "", "", false
-		}
-	}
-	title = strings.TrimSuffix(filepath.Base(resolvedRel), filepath.Ext(resolvedRel))
-	if section != "" {
-		secBody, found := workspace.ExtractMarkdownSection(body, section)
-		if !found {
-			return "", "", false
-		}
-		body = stripLeadingATXHeadingLine(secBody)
-		title += " › " + section
-	}
-	return title, trimPreviewLines(strings.TrimSpace(body), 28), true
-}
-
-func stripLeadingATXHeadingLine(sec string) string {
-	norm := strings.ReplaceAll(sec, "\r\n", "\n")
-	trimmed := strings.TrimLeft(norm, " \t\n")
-	if !strings.HasPrefix(trimmed, "#") {
-		return sec
-	}
-	if nl := strings.IndexByte(trimmed, '\n'); nl >= 0 {
-		return strings.TrimSpace(trimmed[nl+1:])
-	}
-	return ""
 }
 
 func (state *cardViewState) isDetailsBlockOpen(docID, blockStart int, defaultOpen bool) bool {

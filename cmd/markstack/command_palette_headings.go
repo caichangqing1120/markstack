@@ -7,7 +7,6 @@ import (
 	"github.com/vivaui/viva/gfx"
 
 	"markstack/internal/icons"
-	"markstack/internal/markdownview"
 	"markstack/internal/workspace"
 )
 
@@ -47,20 +46,32 @@ func paletteHeadingIcon(level int) gfx.Icon {
 	}
 }
 
-func (state *model) paletteHeadingEntries() []paletteEntry {
+func (p paletteController) headingEntries() []paletteEntry {
+	state := p.state
 	cur := state.session.Current()
 	if cur == nil {
 		return nil
 	}
-	source := cur.Text()
-	if len(state.outlines) == 0 && cur.Kind == workspace.MarkdownKind {
-		state.outlines = markdownview.OutlineOf(source)
+	source := cur.CommittedText()
+	switch cur.Kind {
+	case workspace.MarkdownKind:
+		state.outlinePanel.index(cur.ID, source)
+		state.outlines = state.outlinePanel.Entries
+	case workspace.RichHTMLKind:
+		state.outlines = state.html.richHTMLHeadingEntries()
+	default:
+		return nil
 	}
 	entries := make([]paletteEntry, 0, len(state.outlines))
+	last, lineNo := 0, 1
 	for index, entry := range state.outlines {
 		idx := index
 		offset := max(0, min(entry.Start, len(source)))
-		lineNo := strings.Count(source[:offset], "\n") + 1
+		if offset < last {
+			last, lineNo = 0, 1
+		}
+		lineNo += strings.Count(source[last:offset], "\n")
+		last = offset
 		entries = append(entries, paletteEntry{
 			zh:       entry.Title,
 			en:       entry.Title,
@@ -77,21 +88,21 @@ func (state *model) paletteHeadingEntries() []paletteEntry {
 	return entries
 }
 
-func (state *model) paletteEntriesForMode(mode paletteMode) []paletteEntry {
+func (p paletteController) entriesForMode(mode paletteMode) []paletteEntry {
 	var entries []paletteEntry
 	switch mode {
 	case paletteModeFiles:
-		return state.paletteCtrl().files()
+		return p.files()
 	case paletteModeHeadings:
-		return state.paletteHeadingEntries()
+		return p.headingEntries()
 	case paletteModeDefault:
-		entries = state.paletteCtrl().files()
-		entries = append(entries, state.paletteHeadingEntries()...)
+		entries = p.files()
+		entries = append(entries, p.headingEntries()...)
 	}
-	reg := state.cmdReg()
+	reg := p.registry()
 	if reg.enabled(cmdIDPublication) {
 		entries = append(entries, decoratedPaletteEntry(reg, cmdIDPublication))
 	}
-	entries = append(entries, state.paletteCtrl().commands()...)
-	return state.chrome.prioritizeFrequent(entries)
+	entries = append(entries, p.commands()...)
+	return p.state.chrome.prioritizeFrequent(entries)
 }

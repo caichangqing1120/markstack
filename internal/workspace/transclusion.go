@@ -7,6 +7,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"unicode/utf8"
 
 	"markstack/internal/markdownsyntax"
 )
@@ -83,36 +84,56 @@ func ExpandTransclusionsMapped(root, sourceRel string, raw []byte, maxDepth int)
 // ReadEmbeddedNote applies the same file size, encoding and path checks to
 // inline cards and to the expanded reading and export projections.
 func ReadEmbeddedNote(root *os.Root, name string) (string, error) {
-	const limit = 512 << 10
+	raw, err := readNoteBytes(root, name, 512<<10)
+	if err != nil {
+		return "", err
+	}
+	decoded, err := DecodeText(raw)
+	return decoded.Text, err
+}
+
+// ReadNotePreview accepts only bounded UTF-8 notes under the current root.
+// Hover previews keep their own 1 MiB limit, distinct from embedded notes.
+func ReadNotePreview(root *os.Root, name string) (string, error) {
+	raw, err := readNoteBytes(root, name, 1<<20)
+	if err != nil {
+		return "", err
+	}
+	if !utf8.Valid(raw) {
+		return "", os.ErrInvalid
+	}
+	return string(bytes.TrimPrefix(raw, []byte("\xef\xbb\xbf"))), nil
+}
+
+func readNoteBytes(root *os.Root, name string, limit int64) ([]byte, error) {
 	name = filepath.FromSlash(name)
 	if !filepath.IsLocal(name) || !IsMarkdown(name) {
-		return "", ErrOutsideWorkspace
+		return nil, ErrOutsideWorkspace
 	}
 	info, err := root.Lstat(name)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if !info.Mode().IsRegular() || info.Size() > limit {
-		return "", os.ErrInvalid
+		return nil, os.ErrInvalid
 	}
 	f, err := root.Open(name)
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	defer f.Close()
 	opened, err := f.Stat()
 	if err != nil || !SameFileRevision(info, opened) {
-		return "", ErrConflict
+		return nil, ErrConflict
 	}
 	raw, err := io.ReadAll(io.LimitReader(f, limit+1))
 	if err != nil {
-		return "", err
+		return nil, err
 	}
 	if int64(len(raw)) != info.Size() {
-		return "", ErrConflict
+		return nil, ErrConflict
 	}
-	decoded, err := DecodeText(raw)
-	return decoded.Text, err
+	return raw, nil
 }
 
 func expandTransclusionsRec(absRoot string, rootHandle *os.Root, fromRel string, raw []byte, depth int, visited map[string]bool, positions *ExpansionMap) []byte {

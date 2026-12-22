@@ -1,10 +1,8 @@
 package main
 
 import (
-	"path/filepath"
 	"slices"
 	"strings"
-	"unicode"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
@@ -12,10 +10,10 @@ import (
 
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/aicontext"
+	"markstack/internal/chromestate"
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/session"
-	"markstack/internal/workspace"
 )
 
 var (
@@ -330,107 +328,28 @@ func (p paletteController) switchView(mode viewMode) {
 
 func (p paletteController) files() []paletteEntry {
 	state := p.state
-	entries := make([]paletteEntry, 0, len(state.session.Tabs)+len(state.session.Nodes))
-	seen := make(map[string]bool)
-	pathLabel := func(path string) string {
-		path = filepath.Clean(path)
-		if state.session.Root != "" {
-			if relative, err := filepath.Rel(state.session.Root, path); err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
-				return filepath.ToSlash(relative)
-			}
+	files := state.session.PaletteFiles(state.persistence.recents.Files, state.local("打开的文档", "Open document"))
+	entries := make([]paletteEntry, 0, len(files))
+	for _, file := range files {
+		entry := paletteEntry{zh: file.Title, en: file.Title, detail: file.Detail, category: paletteCatFile, icon: icons.FileText, current: file.Current}
+		if file.Recent {
+			entry.icon = icons.History
+			entry.badge = state.local("最近", "Recent")
 		}
-		return filepath.ToSlash(path)
-	}
-	for tabIdx, tab := range state.session.Tabs {
-		detail := state.local("打开的文档", "Open document")
-		if tab.Path != "" {
-			seen[filepath.Clean(tab.Path)] = true
-			if saved := tab.SavedLocation(); saved != "" {
-				seen[filepath.Clean(saved)] = true
-			}
-			detail = pathLabel(tab.Path)
-		}
-		tabCopy := tab
-		entries = append(entries, paletteEntry{
-			zh:       tab.Title,
-			en:       tab.Title,
-			detail:   detail,
-			category: paletteCatFile,
-			icon:     icons.FileText,
-			current:  tabIdx == state.session.Active,
-			run: func() {
-				if index := slices.Index(state.session.Tabs, tabCopy); index >= 0 && index != state.session.Active && state.prepareDocumentNavigation() {
-					state.session.Active = index
+		entry.run = func() {
+			if file.Document != nil {
+				if i := slices.Index(state.session.Tabs, file.Document); i >= 0 && i != state.session.Active && state.prepareDocumentNavigation() {
+					state.session.Active = i
 					state.resetDocumentView()
 					state.deferEditingFocus()
 				}
-			},
-		})
-	}
-	for _, node := range state.session.Nodes {
-		nodePath := filepath.Clean(node.Path)
-		if node.Dir || seen[nodePath] {
-			continue
+			} else if state.openFile(file.Path) {
+				state.deferEditingFocus()
+			}
 		}
-		if workspace.KindOf(nodePath) == workspace.UnsupportedKind {
-			continue
-		}
-		seen[nodePath] = true
-		entries = append(entries, paletteEntry{
-			zh:       node.Name,
-			en:       node.Name,
-			detail:   pathLabel(node.Path),
-			category: paletteCatFile,
-			icon:     icons.FileText,
-			run: func() {
-				if state.openFile(nodePath) {
-					state.deferEditingFocus()
-				}
-			},
-		})
-	}
-	for _, recent := range state.persistence.recents.Files {
-		// Opening a palette must not stat network volumes or wake removable drives.
-		path := filepath.Clean(recent)
-		if !filepath.IsAbs(path) || seen[path] || workspace.KindOf(path) == workspace.UnsupportedKind {
-			continue
-		}
-		seen[path] = true
-		title := filepath.Base(path)
-		entries = append(entries, paletteEntry{
-			zh: title, en: title, detail: pathLabel(path), badge: state.local("最近", "Recent"), category: paletteCatFile, icon: icons.History,
-			run: func() {
-				if state.openFile(path) {
-					state.deferEditingFocus()
-				}
-			},
-		})
+		entries = append(entries, entry)
 	}
 	return entries
-}
-
-func paletteScore(query []rune, value string) int {
-	matched, score, previous, index := 0, 0, -2, 0
-	boundary := true
-	for _, char := range value {
-		if unicode.ToLower(char) == query[matched] {
-			score += 10
-			if boundary {
-				score += 8
-			}
-			if index == previous+1 {
-				score += 6
-			}
-			previous = index
-			matched++
-			if matched == len(query) {
-				return max(1, score-min(index, 24))
-			}
-		}
-		boundary = !unicode.IsLetter(char) && !unicode.IsDigit(char)
-		index++
-	}
-	return 0
 }
 
 func (panel *commandPalette) filter() {
@@ -457,9 +376,9 @@ func (panel *commandPalette) filterQuery(rawQuery string) {
 		} else {
 			enScore := 0
 			if entry.en != entry.zh {
-				enScore = paletteScore(characters, entry.en)
+				enScore = chromestate.PaletteScore(characters, entry.en)
 			}
-			if score := max(paletteScore(characters, entry.zh), enScore, paletteScore(characters, entry.badge), paletteScore(characters, entry.detail)/2); score > 0 {
+			if score := max(chromestate.PaletteScore(characters, entry.zh), enScore, chromestate.PaletteScore(characters, entry.badge), chromestate.PaletteScore(characters, entry.detail)/2); score > 0 {
 				matches = append(matches, match{index, score})
 			}
 		}
@@ -487,7 +406,7 @@ func (p paletteController) filter() {
 	}
 	if panel.mode != mode {
 		panel.mode = mode
-		panel.entries = state.paletteEntriesForMode(mode)
+		panel.entries = p.entriesForMode(mode)
 		panel.results = nil
 		panel.lastQuery = ""
 	}
@@ -511,7 +430,7 @@ func (p paletteController) open(files bool, focus gfx.ID) gfx.EventResult {
 		panel.entries = p.files()
 	} else {
 		panel.mode = paletteModeDefault
-		panel.entries = state.paletteEntriesForMode(paletteModeDefault)
+		panel.entries = state.paletteCtrl().entriesForMode(paletteModeDefault)
 	}
 	state.palette = panel
 	state.focusRequest = gfx.ID{}

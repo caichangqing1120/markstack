@@ -73,7 +73,7 @@ func TestExperiencePublicationPaletteContext(t *testing.T) {
 	s.preferences.Language = "en"
 	for _, mode := range []paletteMode{paletteModeDefault, paletteModeCommands, paletteModeFiles, paletteModeHeadings} {
 		count := 0
-		for _, item := range s.paletteEntriesForMode(mode) {
+		for _, item := range s.paletteCtrl().entriesForMode(mode) {
 			if item.en == title {
 				count++
 			}
@@ -90,7 +90,7 @@ func TestExperiencePublicationPaletteContext(t *testing.T) {
 		t.Fatal("missing publication menu for an article")
 	}
 	s.session.Current().Kind = workspace.PlainKind
-	for _, item := range s.paletteEntriesForMode(paletteModeCommands) {
+	for _, item := range s.paletteCtrl().entriesForMode(paletteModeCommands) {
 		if item.en == title {
 			t.Fatal("plain document offers publication")
 		}

@@ -14,6 +14,7 @@ import (
 	"markstack/internal/aiclient"
 	"markstack/internal/editproposal"
 	"markstack/internal/mcpserver"
+	"markstack/internal/workspace"
 )
 
 func TestMCPReadAndProposeWorkspaceEditAcrossInactiveNotes(t *testing.T) {
@@ -83,7 +84,7 @@ func TestWorkspaceTreeWatcherAutoRefreshesAndAIChatCitesVaultNotes(t *testing.T)
 	if err := driver.Resize(1280, 820); err != nil {
 		t.Fatal(err)
 	}
-	root := evalPathClean(t.TempDir())
+	root := workspace.CleanResolvedPath(t.TempDir())
 	if err := os.WriteFile(filepath.Join(root, "encryption-guide.md"), []byte("# 端到端加密规范\n\n使用 AES-256-GCM 与 PBKDF2 保护离线密文。\n"), 0644); err != nil {
 		t.Fatal(err)
 	}

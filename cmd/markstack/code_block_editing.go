@@ -117,10 +117,6 @@ func (state *model) deleteCodeBlockOnDelete() gfx.EventResult {
 	return gfx.EventResult{}
 }
 
-func (state *model) revertEmptyCodeBlock() gfx.EventResult {
-	return state.deleteCodeBlock(true)
-}
-
 func (state *model) deleteCodeBlock(requireEmpty bool) gfx.EventResult {
 	if !state.flushCardDraft() {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}

@@ -9,11 +9,13 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+
 	"markstack/internal/historydiff"
+	"markstack/internal/workspace"
 )
 
 func TestLocalHistoryDiffModalScrollKeysDeleteAndRestore(t *testing.T) {
-	dir := evalPathClean(t.TempDir())
+	dir := workspace.CleanResolvedPath(t.TempDir())
 	filePath := filepath.Join(dir, "history-note.md")
 	if err := os.WriteFile(filePath, []byte("# Title\n\nFirst draft line\n"), 0644); err != nil {
 		t.Fatal(err)
@@ -95,7 +97,7 @@ func TestH48LocalHistoryWordDiffAndSoftWrapDragCopy(t *testing.T) {
 		t.Fatalf("displayOffsetToRawByte(10) = %d, want 7", gotRaw)
 	}
 
-	dir := evalPathClean(t.TempDir())
+	dir := workspace.CleanResolvedPath(t.TempDir())
 	filePath := filepath.Join(dir, "wrap-history.md")
 	longOld := "这是很长的第一行段落文本用于测试本地历史对比面板中的软折行跨行拖选复制能力 oldWord 以及尾部文字确保完整换行显示在多行子行中结束"
 	longNew := "这是很长的第一行段落文本用于测试本地历史对比面板中的软折行跨行拖选复制能力 newWord 以及尾部文字确保完整换行显示在多行子行中结束"

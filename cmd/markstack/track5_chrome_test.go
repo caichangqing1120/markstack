@@ -42,7 +42,7 @@ func TestRecoveryWarningNotOccludedByStatusBar(t *testing.T) {
 }
 
 func TestTabDisplayLabelsDisambiguationAndTooltips(t *testing.T) {
-	root := evalPathClean(t.TempDir())
+	root := workspace.CleanResolvedPath(t.TempDir())
 	dirA := filepath.Join(root, "alpha")
 	dirB := filepath.Join(root, "beta")
 	for _, d := range []string{dirA, dirB} {
@@ -108,7 +108,7 @@ func TestSidebarFilterTooltipSideClearButtonEscapeAndShortcut(t *testing.T) {
 		}
 	}
 
-	ws := evalPathClean(t.TempDir())
+	ws := workspace.CleanResolvedPath(t.TempDir())
 	if err := os.WriteFile(filepath.Join(ws, "alpha.md"), []byte("# A"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -161,7 +161,7 @@ func TestContextMenuGhostFixDeadZonesEmptyTreeF2AndInlineError(t *testing.T) {
 	if !workspace.RenameAvailable() {
 		t.Skip("native rename unavailable")
 	}
-	ws := evalPathClean(t.TempDir())
+	ws := workspace.CleanResolvedPath(t.TempDir())
 	note := filepath.Join(ws, "hello.md")
 	other := filepath.Join(ws, "taken.md")
 	for _, p := range []string{note, other} {
@@ -209,7 +209,7 @@ func TestContextMenuGhostFixDeadZonesEmptyTreeF2AndInlineError(t *testing.T) {
 	if !state.tree.itemMenu.open || state.tree.itemMenu.kind != fileContextTab {
 		t.Fatalf("right-click tabClose failed: %+v", state.tree.itemMenu)
 	}
-	dismissFileContextMenu(state)
+	state.tree.dismissMenu()
 
 	// Dead zones: right-click treeRenameID routes to tree node context menu.
 	if err := driver.Pump(); err != nil {
@@ -220,7 +220,7 @@ func TestContextMenuGhostFixDeadZonesEmptyTreeF2AndInlineError(t *testing.T) {
 	if !state.tree.itemMenu.open || state.tree.itemMenu.kind != fileContextTreeNode {
 		t.Fatalf("right-click treeRenameID failed: %+v", state.tree.itemMenu)
 	}
-	dismissFileContextMenu(state)
+	state.tree.dismissMenu()
 
 	// Blank sidebar tree area right-click opens fileContextTreeEmpty.
 	if err := driver.Pump(); err != nil {
@@ -236,7 +236,7 @@ func TestContextMenuGhostFixDeadZonesEmptyTreeF2AndInlineError(t *testing.T) {
 			t.Fatalf("empty tree menu missing %v", id)
 		}
 	}
-	dismissFileContextMenu(state)
+	state.tree.dismissMenu()
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +291,7 @@ func TestContextMenuGhostFixDeadZonesEmptyTreeF2AndInlineError(t *testing.T) {
 }
 
 func TestNonMarkdownModeMemoryOutlineAndMenus(t *testing.T) {
-	dir := evalPathClean(t.TempDir())
+	dir := workspace.CleanResolvedPath(t.TempDir())
 	mdPath := filepath.Join(dir, "doc.md")
 	txtPath := filepath.Join(dir, "notes.txt")
 	if err := os.WriteFile(mdPath, []byte("# Title\n\nBody\n"), 0o600); err != nil {
@@ -409,7 +409,7 @@ func TestTabBarNoOverflowCliffPanningWheelAndMiddleClick(t *testing.T) {
 }
 
 func TestStatusBarBOMTruncationHintAndVisibleNodesCache(t *testing.T) {
-	ws := evalPathClean(t.TempDir())
+	ws := workspace.CleanResolvedPath(t.TempDir())
 	bomPath := filepath.Join(ws, "bom.md")
 	if err := os.WriteFile(bomPath, []byte("\xef\xbb\xbf# BOM\r\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -472,7 +472,7 @@ func TestMultiWindowQuitGuardCLIStartupCSVDelimiterAndPlainNewlines(t *testing.T
 	}
 
 	// 2) openActiveTabInNewWindow aborts if dirty save fails (e.g. composing).
-	dir := evalPathClean(t.TempDir())
+	dir := workspace.CleanResolvedPath(t.TempDir())
 	p := filepath.Join(dir, "doc.md")
 	if err := os.WriteFile(p, []byte("disk"), 0o600); err != nil {
 		t.Fatal(err)
@@ -655,7 +655,7 @@ func TestCrossOSHelpersPortablePathPrefixAndBlockingOverlay(t *testing.T) {
 }
 
 func TestClosedDetachedWindowDoesNotLockQuitOrPinDaemon(t *testing.T) {
-	rootA := evalPathClean(t.TempDir())
+	rootA := workspace.CleanResolvedPath(t.TempDir())
 	t.Cleanup(func() { workspace.CloseVaultDaemon(rootA) })
 	daemonA, err := workspace.GetVaultDaemon(rootA)
 	if err != nil || daemonA == nil {
@@ -721,7 +721,7 @@ func TestClosedDetachedWindowDoesNotLockQuitOrPinDaemon(t *testing.T) {
 }
 
 func TestCSVDelimiterCacheDetectsEqualLengthReplacement(t *testing.T) {
-	dir := evalPathClean(t.TempDir())
+	dir := workspace.CleanResolvedPath(t.TempDir())
 	p := filepath.Join(dir, "plain.csv")
 	if err := os.WriteFile(p, []byte("abc"), 0o600); err != nil {
 		t.Fatal(err)

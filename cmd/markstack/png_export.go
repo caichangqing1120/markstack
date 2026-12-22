@@ -24,10 +24,6 @@ type shareCardExportSnapshot struct {
 	snapshot *exporthtml.ThemeSnapshot
 }
 
-func (state *model) exportActivePNG() {
-	state.exportPNGWithPicker(vivaapp.SaveFile)
-}
-
 func (state *model) exportPNGWithPicker(pick func(vivaapp.SaveFileOptions) (string, error)) {
 	runDocumentExport(state, pick, documentExportSpec{
 		useVaultAssets: true,
@@ -55,20 +51,6 @@ func (state *model) exportPNGWithPicker(pick func(vivaapp.SaveFileOptions) (stri
 	})
 }
 
-func (state *model) activeShareCardTheme() string {
-	if effectiveDarkMode(state) {
-		return exportpng.ShareThemeDark
-	}
-	if themepack.CanonicalKey(state.preferences.ReadingTheme) == "amber" {
-		return exportpng.ShareThemeParchment
-	}
-	return exportpng.ShareThemePaper
-}
-
-func (state *model) exportActiveShareCard() {
-	state.exportShareCardWithPicker(vivaapp.SaveFile)
-}
-
 func (state *model) exportShareCardWithPicker(pick func(vivaapp.SaveFileOptions) (string, error)) {
 	runDocumentExport(state, pick, documentExportSpec{
 		useVaultAssets: true,
@@ -84,7 +66,7 @@ func (state *model) exportShareCardWithPicker(pick func(vivaapp.SaveFileOptions)
 		snapshot: func(state *model, current *session.Document) any {
 			baseTitle := strings.TrimSuffix(current.Title, filepath.Ext(current.Title))
 			return shareCardExportSnapshot{
-				theme:    state.activeShareCardTheme(),
+				theme:    shareCardTheme(effectiveDarkMode(state), state.preferences.ReadingTheme),
 				title:    baseTitle,
 				snapshot: cloneThemeSnapshot(exportThemeSnapshot(state)),
 			}
@@ -111,4 +93,14 @@ func pngTruncationNotice(local func(string, string) string, res exportpng.Render
 		return ""
 	}
 	return fmt.Sprintf(local("（内容过长，已截断至最大高度 %d px）", " (content truncated to max height %d px)"), int(exportpng.MaxLogicalHeight))
+}
+
+func shareCardTheme(dark bool, readingTheme string) string {
+	if dark {
+		return exportpng.ShareThemeDark
+	}
+	if themepack.CanonicalKey(readingTheme) == "amber" {
+		return exportpng.ShareThemeParchment
+	}
+	return exportpng.ShareThemePaper
 }

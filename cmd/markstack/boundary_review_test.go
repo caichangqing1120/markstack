@@ -15,6 +15,7 @@ import (
 
 	"markstack/internal/exportdocx"
 	"markstack/internal/exporthtml"
+	"markstack/internal/markdownmedia"
 	"markstack/internal/syncbackup"
 	"markstack/internal/workspace"
 )
@@ -86,7 +87,7 @@ func TestBoundaryPublishAlias(t *testing.T) {
 			if !bytes.Equal(raw, data) {
 				return "", errors.New("wrong bytes")
 			}
-			mime := imageMimeForExt(filepath.Ext(name))
+			mime := markdownmedia.ImageMimeForExt(filepath.Ext(name))
 			if mime != "image/gif" {
 				t.Errorf("%q MIME %q", name, mime)
 			}
@@ -183,7 +184,7 @@ func TestBoundaryEscapedURICompat(t *testing.T) {
 }
 func TestBoundaryMHBudget(t *testing.T) {
 	s := syncSafetyModel(t)
-	ext := evalPathClean(t.TempDir())
+	ext := workspace.CleanResolvedPath(t.TempDir())
 	s.imageHost.cfg.Local.AuthorizedRoots = []string{ext}
 	file := filepath.Join(ext, "picture.png")
 	data := imagePNG(t, 2, 2)

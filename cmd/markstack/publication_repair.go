@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/vivaui/viva/text"
+
 	"markstack/internal/exportpdf"
 	"markstack/internal/publication"
 	"markstack/internal/session"
@@ -90,36 +91,36 @@ func (p *publicationPanel) repairChoices(s *model) []repairChange {
 		return nil
 	}
 	r := p.request
-	canEdit := !r.rich && !p.selection && s.mode != readMode && r.offset == 0 && r.source == r.original
+	canEdit := !r.Rich && !p.selection && s.mode != readMode && r.Offset == 0 && r.Source == r.Original
 	var changes []repairChange
 	type group struct {
 		kind  string
 		block int
 	}
 	grouped := make(map[group]int)
-	for _, issue := range p.result.issues {
+	for _, issue := range p.result.Issues {
 		if issue.Generated {
 			continue
 		}
 		var mode string
 		key := group{issue.Kind, issue.Block}
 		var tag string
-		if issue.Block > 0 && issue.Block <= len(p.result.proof.BlockTags) {
-			tag = p.result.proof.BlockTags[issue.Block-1]
+		if issue.Block > 0 && issue.Block <= len(p.result.Proof.BlockTags) {
+			tag = p.result.Proof.BlockTags[issue.Block-1]
 		}
 		switch issue.Kind {
 		case "diagram-text":
-			mode = p.result.diagrams[issue.Block].Mode
+			mode = p.result.Diagrams[issue.Block].Mode
 			if mode == "" || issue.Start < 0 || p.applied != nil && p.applied.unresolved[issue.Block] {
 				continue
 			}
 		case "wide-table":
-			if tag != "table" || !p.result.proof.Tables[issue.Block].Previewed || p.applied != nil && p.applied.unresolved[issue.Block] {
+			if tag != "table" || !p.result.Proof.Tables[issue.Block].Previewed || p.applied != nil && p.applied.unresolved[issue.Block] {
 				continue
 			}
 			mode = "wide-table"
 		case "punctuation":
-			if !canEdit || !repairablePunctuation(r.source, issue) {
+			if !canEdit || !repairablePunctuation(r.Source, issue) {
 				continue
 			}
 			mode = "dedupe"
@@ -139,7 +140,7 @@ func (p *publicationPanel) repairChoices(s *model) []repairChange {
 			}
 			mode = paginationMode(tag)
 		case "glyph":
-			block := p.result.proof.KeyLabelBlocks[rune(issue.Number)]
+			block := p.result.Proof.KeyLabelBlocks[rune(issue.Number)]
 			if block == 0 {
 				continue
 			}
@@ -184,8 +185,8 @@ func (p *publicationPanel) beginRepair(s *model, useAI bool) {
 	// A failed renderer may still have source checks. Allow guidance only.
 	changes := p.repairChoices(s)
 	if len(changes) == 0 {
-		if len(p.result.issues) > 0 {
-			for _, issue := range p.result.issues {
+		if len(p.result.Issues) > 0 {
+			for _, issue := range p.result.Issues {
 				changes = append(changes, repairChange{issue: issue})
 			}
 			p.repair = &publicationRepair{changes: changes, guidance: true}
@@ -277,7 +278,7 @@ func (out *publicationResult) nameChanges(changes []repairChange) {
 	}
 	var heading int
 	var title proofTitle
-	for _, page := range out.proof.Pages {
+	for _, page := range out.Proof.Pages {
 		if len(targets) == 0 {
 			break
 		}
@@ -301,11 +302,11 @@ func (out *publicationResult) nameChanges(changes []repairChange) {
 
 // Heading text is only needed for the local review, never in the provider payload.
 func (out *publicationResult) headingTitle(issue publication.Issue) string {
-	if issue.Kind != "orphan-heading" || issue.Page < 1 || issue.Page > len(out.proof.Pages) {
+	if issue.Kind != "orphan-heading" || issue.Page < 1 || issue.Page > len(out.Proof.Pages) {
 		return ""
 	}
 	var title proofTitle
-	for _, op := range out.proof.Pages[issue.Page-1] {
+	for _, op := range out.Proof.Pages[issue.Page-1] {
 		if op.Heading && op.Block == issue.Block {
 			title.add(op)
 		}
@@ -320,7 +321,7 @@ func (review *publicationRepair) updateAddedFindings(before *publicationResult) 
 	known := make(map[int]bool)
 	keep := review.changes[:0]
 	for i, change := range review.changes {
-		if change.added && !change.selected && !after.stranded[change.issue.Block] {
+		if change.added && !change.selected && !after.Stranded[change.issue.Block] {
 			if i < review.active {
 				review.active--
 			}
@@ -333,19 +334,19 @@ func (review *publicationRepair) updateAddedFindings(before *publicationResult) 
 	}
 	review.changes = keep
 	review.active = min(review.active, len(keep)-1)
-	for _, issue := range after.issues {
+	for _, issue := range after.Issues {
 		if len(review.changes) >= publication.MaxIssues {
 			break
 		}
 		id := issue.Block
-		if issue.Generated || id < 1 || id > len(after.proof.BlockTags) || before.stranded[id] || known[id] {
+		if issue.Generated || id < 1 || id > len(after.Proof.BlockTags) || before.Stranded[id] || known[id] {
 			continue
 		}
 		change := repairChange{issue: issue, count: 1, added: true}
 		if !change.pagination() {
 			continue
 		}
-		change.mode = paginationMode(after.proof.BlockTags[id-1])
+		change.mode = paginationMode(after.Proof.BlockTags[id-1])
 		change.title = after.headingTitle(issue)
 		review.changes = append(review.changes, change)
 		known[id] = true
@@ -387,10 +388,10 @@ func (review *publicationRepair) reflow(s *model, r publicationRequest) {
 
 func renderRepairTrial(ctx context.Context, r publicationRequest, changes []repairChange) (repairTrial, error) {
 	layout := exportpdf.Repairs{Blocks: map[int]exportpdf.BlockRepair{}, KeyLabels: map[rune]bool{}}
-	maps.Copy(layout.Blocks, r.repairs.Blocks)
-	maps.Copy(layout.KeyLabels, r.repairs.KeyLabels)
-	layout.BalanceParagraphs = r.repairs.BalanceParagraphs
-	layout.CodepointLabels = r.repairs.CodepointLabels
+	maps.Copy(layout.Blocks, r.Repairs.Blocks)
+	maps.Copy(layout.KeyLabels, r.Repairs.KeyLabels)
+	layout.BalanceParagraphs = r.Repairs.BalanceParagraphs
+	layout.CodepointLabels = r.Repairs.CodepointLabels
 	var patches []session.Patch
 	var output strings.Builder
 	last := 0
@@ -402,10 +403,10 @@ func renderRepairTrial(ctx context.Context, r publicationRequest, changes []repa
 		block := layout.Blocks[issue.Block]
 		switch change.mode {
 		case "dedupe":
-			if r.rich || r.offset != 0 || r.original != r.source || issue.Start < last || !repairablePunctuation(r.source, issue) {
+			if r.Rich || r.Offset != 0 || r.Original != r.Source || issue.Start < last || !repairablePunctuation(r.Source, issue) {
 				return repairTrial{}, workspace.ErrConflict
 			}
-			output.WriteString(r.source[last:issue.Start])
+			output.WriteString(r.Source[last:issue.Start])
 			output.WriteString(issue.Replacement)
 			patches = append(patches, session.Patch{Start: issue.Start, End: issue.End, Text: issue.Replacement})
 			last = issue.End
@@ -434,9 +435,9 @@ func renderRepairTrial(ctx context.Context, r publicationRequest, changes []repa
 		layout.Blocks[issue.Block] = block
 	}
 	if len(patches) > 0 {
-		output.WriteString(r.source[last:])
-		r.source = output.String()
-		r.original = r.source
+		output.WriteString(r.Source[last:])
+		r.Source = output.String()
+		r.Original = r.Source
 	}
 	return recheckPagination(ctx, r, layout, changes, patches)
 }
@@ -444,15 +445,15 @@ func renderRepairTrial(ctx context.Context, r publicationRequest, changes []repa
 // Re-render the private source after removing each rejected layout rule.
 func recheckPagination(ctx context.Context, r publicationRequest, layout exportpdf.Repairs, changes []repairChange, patches []session.Patch) (repairTrial, error) {
 	trial := repairTrial{
-		source: r.source, patches: patches, layout: layout,
+		source: r.Source, patches: patches, layout: layout,
 		unresolved: make(map[int]bool), unverified: make(map[int]bool),
 	}
-	original := r.repairs.Blocks
+	original := r.Repairs.Blocks
 	for {
 		if err := ctx.Err(); err != nil {
 			return repairTrial{}, err
 		}
-		r.repairs = trial.layout
+		r.Repairs = trial.layout
 		result, err := r.render(ctx)
 		if err != nil {
 			return repairTrial{}, err
@@ -478,14 +479,14 @@ func (trial *repairTrial) checkPagination(changes []repairChange, original map[i
 		if trial.outsideProof(change) {
 			trial.unverified[id] = true
 		} else if change.issue.Kind == "wide-table" {
-			if trial.result.proof.Tables[id].FitsLandscape() {
+			if trial.result.Proof.Tables[id].FitsLandscape() {
 				continue
 			}
 		} else if change.issue.Kind == "diagram-text" {
-			if trial.result.diagrams[id].Pt >= minimumDiagramPt {
+			if trial.result.Diagrams[id].Pt >= publication.MinimumDiagramPt {
 				continue
 			}
-		} else if !trial.result.stranded[id] {
+		} else if !trial.result.Stranded[id] {
 			continue
 		}
 		trial.unresolved[id] = true
@@ -524,12 +525,12 @@ func (change repairChange) needsVerification() bool {
 func (trial *repairTrial) outsideProof(change repairChange) bool {
 	id := change.issue.Block
 	if change.issue.Kind == "wide-table" {
-		return trial.unverified[id] || !trial.result.proof.Tables[id].Previewed
+		return trial.unverified[id] || !trial.result.Proof.Tables[id].Previewed
 	}
 	if change.issue.Kind == "diagram-text" {
-		return trial.unverified[id] || trial.result.diagrams[id].Pt <= 0
+		return trial.unverified[id] || trial.result.Diagrams[id].Pt <= 0
 	}
-	return change.pagination() && (trial.unverified[id] || trial.result.proof.Truncated && id > trial.result.verifiedThrough)
+	return change.pagination() && (trial.unverified[id] || trial.result.Proof.Truncated && id > trial.result.VerifiedThrough)
 }
 
 func (trial *repairTrial) pending(change repairChange) bool {
@@ -560,7 +561,7 @@ func (p *publicationPanel) acceptRepairs(s *model) {
 	trial := review.trial
 	d := p.request.identity.document
 	undo := &appliedRepair{
-		previous: p.applied, layout: p.request.repairs, unresolved: make(map[int]bool),
+		previous: p.applied, layout: p.request.Repairs, unresolved: make(map[int]bool),
 		textChanged: len(trial.patches) > 0, page: p.page, scroll: p.scroll,
 	}
 	if p.applied != nil {
@@ -569,7 +570,7 @@ func (p *publicationPanel) acceptRepairs(s *model) {
 	maps.Copy(undo.unresolved, review.manual)
 	maps.Copy(undo.unresolved, trial.unresolved)
 	if undo.textChanged {
-		if p.selection || p.request.rich || s.mode == readMode || d.ReadOnly() || p.request.offset != 0 || p.request.source != p.request.original {
+		if p.selection || p.request.Rich || s.mode == readMode || d.ReadOnly() || p.request.Offset != 0 || p.request.Source != p.request.Original {
 			review.err = workspace.ErrReadOnlyPreview
 			return
 		}
@@ -590,7 +591,7 @@ func (p *publicationPanel) acceptRepairs(s *model) {
 			review.err = err
 			return
 		}
-		p.request.source, p.request.original = trial.source, trial.source
+		p.request.Source, p.request.Original = trial.source, trial.source
 		undo.revision = d.Editor.TrackEdits()
 		s.resetDocumentView()
 	}
@@ -602,11 +603,11 @@ func (p *publicationPanel) acceptRepairs(s *model) {
 			}
 		}
 	}
-	p.request.repairs = trial.layout
+	p.request.Repairs = trial.layout
 	p.result = trial.result
 	p.applied = undo
 	p.stopRepair()
-	p.page = min(p.page, max(0, len(p.result.proof.Pages)-1))
+	p.page = min(p.page, max(0, len(p.result.Proof.Pages)-1))
 	if p.options.Mode == 1 {
 		p.page -= p.page % 2
 	}
@@ -630,8 +631,8 @@ func (p *publicationPanel) undoRepairs(s *model) {
 			p.message = workspace.ErrConflict.Error()
 			return
 		}
-		p.request.original = doc.Editor.CommittedString()
-		p.request.source = p.request.original
+		p.request.Original = doc.Editor.CommittedString()
+		p.request.Source = p.request.Original
 		// Advance only the preceding source edit we actually undid back to.
 		// Layout-only rounds never own or retarget the editor's undo stack.
 		for prev := undo.previous; prev != nil; prev = prev.previous {
@@ -646,7 +647,7 @@ func (p *publicationPanel) undoRepairs(s *model) {
 	}
 	p.page, p.scroll = undo.page, undo.scroll
 	p.previousPage = -1
-	p.request.repairs = undo.layout
+	p.request.Repairs = undo.layout
 	p.applied = undo.previous
 	p.refresh(s)
 }

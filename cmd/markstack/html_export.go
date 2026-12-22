@@ -4,9 +4,9 @@ import (
 	"context"
 
 	"markstack/cmd/markstack/vivaapp"
-
 	"markstack/internal/exporthtml"
 	"markstack/internal/exporttemplate"
+	"markstack/internal/publication"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -14,10 +14,6 @@ import (
 type htmlExportSnapshot struct {
 	opts     exporthtml.Options
 	template session.ExportTemplate
-}
-
-func (state *model) exportActiveHTML() {
-	state.exportHTMLWithPicker(vivaapp.SaveFile)
 }
 
 func (state *model) exportHTMLWithPicker(pick func(vivaapp.SaveFileOptions) (string, error)) {
@@ -35,7 +31,7 @@ func (state *model) exportHTMLWithPicker(pick func(vivaapp.SaveFileOptions) (str
 		toastZH:        "已导出 HTML",
 		toastEN:        "Exported HTML",
 		snapshot: func(state *model, _ *session.Document) any {
-			opts := htmlOutputOptions(state)
+			opts := publication.HTMLOptions(&state.preferences, exportThemeSnapshot(state))
 			opts.Theme = cloneThemeSnapshot(opts.Theme)
 			return htmlExportSnapshot{
 				opts:     opts,

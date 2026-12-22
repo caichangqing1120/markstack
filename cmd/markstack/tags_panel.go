@@ -11,6 +11,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/icons"
@@ -303,7 +304,7 @@ func (state *model) openTaggedFile(relative string) {
 		return
 	}
 	state.resetDocumentView()
-	state.recordRecentFile(doc.Path)
+	state.recordRecentFiles([]string{doc.Path})
 	state.deferEditingFocus()
 	state.invalidator.Invalidate()
 }

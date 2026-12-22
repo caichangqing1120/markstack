@@ -134,13 +134,13 @@ func (view settingsView) paintGeneral(bounds ui.Rect) {
 	iconButton(view.canvas, themeDirectoryID, icons.Folder, "", local("打开用户主题目录", "Open user theme directory"), ui.Rect{X: bounds.X + bounds.Width - 26, Y: bounds.Y - 3, Width: 24, Height: 22}, false, false, view.palette, func() {
 		openUserThemeDirectory(state.settingsStore, &state.settings, state.local)
 	})
-	view.segments(view.rowAt(appCard, appCard.Y, rowH, false, local("外观模式", "Appearance"), "", settingsLongControl), currentAppearanceMode(state), []settingOption{
+	view.segments(view.rowAt(appCard, appCard.Y, rowH, false, local("外观模式", "Appearance"), "", settingsLongControl), state.preferences.AppearanceChoice(state.dark), []settingOption{
 		{appearanceLightID, "light", local("浅色", "Light"), local("使用浅色外观", "Use light appearance")},
 		{appearanceDarkID, "dark", local("深色", "Dark"), local("使用深色外观", "Use dark appearance")},
 		{appearanceSystemID, "system", local("跟随系统", "System"), local("跟随系统外观", "Follow system appearance")},
 	}, true, func(value string) {
 		view.change(func(next *session.Preferences) {
-			applyAppearanceMode(state, next, value)
+			applyAppearanceMode(next, value, state.dark)
 		})
 	})
 	gridTop := ui.Rect{
@@ -510,7 +510,7 @@ func (state *model) openConfigDirectory() {
 	var store session.PreferencesStore
 	var err error
 	if state.settingsStore == nil {
-		store, err = defaultPreferencesStore()
+		store, err = session.DefaultPreferencesStore()
 	} else {
 		store = *state.settingsStore
 	}

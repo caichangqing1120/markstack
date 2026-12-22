@@ -12,6 +12,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/workspace"
 )
 
@@ -254,7 +255,7 @@ func TestImageInspectorAndExportCancelCyclesKeepHandlesStable(t *testing.T) {
 		if err := driver.QueueSaveFile("", app.ErrCanceled); err != nil {
 			t.Fatal(err)
 		}
-		state.exportActiveHTML()
+		state.exportHTMLWithPicker(vivaapp.SaveFile)
 		if state.message != before {
 			t.Fatalf("cancelled export changed the status: %q", state.message)
 		}

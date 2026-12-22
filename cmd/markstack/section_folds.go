@@ -10,6 +10,7 @@ import (
 
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
+
 	"markstack/internal/markdownedit"
 	"markstack/internal/session"
 	"markstack/internal/viewportmotion"
@@ -366,11 +367,11 @@ func applySourceFolds(s *model, snapshot *components.CodeEditorSnapshot) {
 	}
 	// Both the fold anchors and the line map use committed bytes. Native
 	// preedit changes only the displayed string until the IME commits.
-	s.stats.updateSummary(s.session.Current().CommittedText())
+	s.stats.Update(s.session.Current().CommittedText())
 	last := -1
 	for _, span := range s.preview.folds {
-		header := s.stats.lineAt(span.body - 1)
-		bottom := s.stats.lineAt(span.end - 1)
+		header := s.stats.LineAt(span.body - 1)
+		bottom := s.stats.LineAt(span.end - 1)
 		if header <= last || bottom <= header {
 			continue
 		}

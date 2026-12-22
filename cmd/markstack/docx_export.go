@@ -17,10 +17,6 @@ type docxExportSnapshot struct {
 	template session.ExportTemplate
 }
 
-func (state *model) exportActiveDOCX() {
-	state.exportDOCXWithPicker(vivaapp.SaveFile)
-}
-
 func (state *model) exportDOCXWithPicker(pick func(vivaapp.SaveFileOptions) (string, error)) {
 	runDocumentExport(state, pick, documentExportSpec{
 		allowRichHTML:  true,

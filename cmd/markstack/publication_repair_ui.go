@@ -144,7 +144,7 @@ func (p *publicationPanel) paintRepair(s *model, c *gfx.Canvas, pal colors, box,
 			}
 		}
 		x := header.Right() - float32(buttons)*88
-		if review.ready() && len(review.trial.result.proof.Pages) > 0 {
+		if review.ready() && len(review.trial.result.Proof.Pages) > 0 {
 			label := local("放大查看", "Zoom in")
 			icon := icons.Maximize2
 			if review.detail {
@@ -279,7 +279,7 @@ func (review *publicationRepair) paintList(s *model, p *publicationPanel, c *gfx
 	} else if review.trial.passes > 1 {
 		caption += " · " + fmt.Sprintf(local("本地复检 %d 轮", "%d local checks"), review.trial.passes)
 	}
-	if proof := &review.trial.result.proof; proof.Truncated {
+	if proof := &review.trial.result.Proof; proof.Truncated {
 		caption += " · " + fmt.Sprintf(local("预览 %d/%d 页（部分）", "Partial preview · %d/%d pages"), len(proof.Pages), proof.TotalPages)
 	}
 	title := ui.Rect{X: box.X, Y: box.Y, Width: box.Width, Height: 25}
@@ -295,19 +295,19 @@ func (review *publicationRepair) paintList(s *model, p *publicationPanel, c *gfx
 	}
 	repairLabel(c, title, caption, pal.textSize(12), pal.inkSecondary, gfx.WeightMedium)
 	count, _ := review.selectedCounts()
-	issueCount := p.result.findingCount()
+	issueCount := p.result.FindingCount()
 	after := "…"
 	if review.ready() {
-		after = fmt.Sprint(review.trial.result.findingCount())
+		after = fmt.Sprint(review.trial.result.FindingCount())
 	} else if count == 0 {
 		after = fmt.Sprint(issueCount)
 	}
 	summary := fmt.Sprintf(local("检查提示   %d → %s 项", "Findings   %d → %s"), issueCount, after)
-	if p.result.proof.Truncated || review.trial.result.proof.Truncated {
+	if p.result.Proof.Truncated || review.trial.result.Proof.Truncated {
 		summary = fmt.Sprintf(local("预览范围   %d → %s 项", "In preview   %d → %s"), issueCount, after)
 	}
 	ink := pal.ink
-	if review.ready() && review.trial.result.findingCount() == 0 && len(review.trial.unverified) == 0 {
+	if review.ready() && review.trial.result.FindingCount() == 0 && len(review.trial.unverified) == 0 {
 		ink = pal.success
 	}
 	repairLabel(c, ui.Rect{X: box.X, Y: box.Y + 25, Width: box.Width, Height: 35}, summary, pal.textSize(18), ink, gfx.WeightSemibold)
@@ -374,8 +374,8 @@ func (review *publicationRepair) paintList(s *model, p *publicationPanel, c *gfx
 				detail = local("需手动调整", "Needs review")
 				detailInk = pal.warning
 			case issue.Kind == "diagram-text":
-				detail = publication.DiagramPoints(issue.DiagramPt) + " → " + publication.DiagramPoints(review.trial.result.diagrams[issue.Block].Pt)
-				m := review.trial.result.diagrams[issue.Block]
+				detail = publication.DiagramPoints(issue.DiagramPt) + " → " + publication.DiagramPoints(review.trial.result.Diagrams[issue.Block].Pt)
+				m := review.trial.result.Diagrams[issue.Block]
 				if m.Last > m.First {
 					detail += fmt.Sprintf(local(" · %d 页", " · %d pages"), m.Last-m.First+1)
 				}

@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/session"
@@ -37,7 +38,7 @@ func (state *model) openDocumentEncoding() {
 		return
 	}
 	dismissOtherPopoversForFileContext(state)
-	dismissFileContextMenu(state)
+	state.tree.dismissMenu()
 	state.chrome.statsOpen = true
 }
 
@@ -53,10 +54,6 @@ func (state *model) reopenDocumentEncoding(kind workspace.TextEncoding) {
 	state.chrome.view.EncodingFailureID = 0
 	state.resetDocumentView()
 	state.message = state.local("已按所选编码重新打开，原文件未修改", "Reopened with the selected encoding; the original file is unchanged")
-}
-
-func (state *model) saveUTF8Copy() {
-	state.saveUTF8CopyWithPicker(vivaapp.SaveFile)
 }
 
 func (state *model) convertDocumentLineEndings(newline string) error {
@@ -153,4 +150,8 @@ func (state *model) paintDocumentEncodingControls(canvas *gfx.Canvas, palette co
 		rect := ui.Rect{X: bounds.X + float32(index+1)*(width+4), Y: bounds.Y + 80, Width: width, Height: 25}
 		paintStyledButton(canvas, controlTree.ID(page, "convert-eol-"+name), caption, state.local("显式转换换行符", "Explicitly convert line endings")+": "+caption, gfx.Icon{}, rect, btnSecondary, document.Newline() == newline, document.ReadOnly() || state.documentComposing(document) || state.session.Pending() != nil, palette, func() { _ = state.convertDocumentLineEndings(newline) })
 	}
+}
+
+func (state *model) saveUTF8Copy() {
+	state.saveUTF8CopyWithPicker(vivaapp.SaveFile)
 }

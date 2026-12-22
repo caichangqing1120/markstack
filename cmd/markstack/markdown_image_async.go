@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/vivaui/viva/gfx"
+
 	"markstack/internal/imagecodec"
 	"markstack/internal/markdownmedia"
 	"markstack/internal/markdownsyntax"
@@ -141,7 +142,7 @@ func (view *previewView) beginImageProbes(state *model, current *session.Documen
 	seen := make(map[string]struct{}, len(destinations))
 	unique := destinations[:0]
 	for _, destination := range destinations {
-		if isRemoteImage(destination) {
+		if markdownmedia.IsRemoteImage(destination) {
 			continue
 		}
 		if _, ok := seen[destination]; ok {
@@ -156,7 +157,7 @@ func (view *previewView) beginImageProbes(state *model, current *session.Documen
 	if len(unique) == 0 {
 		return
 	}
-	access := assetAccess{root: state.session.Root, path: current.Path, saved: current.SavedLocation(), roots: append([]string(nil), state.imageHost.cfg.Local.AuthorizedRoots...)}
+	access := markdownmedia.Access{Root: state.session.Root, Path: current.Path, Saved: current.SavedLocation(), Roots: append([]string(nil), state.imageHost.cfg.Local.AuthorizedRoots...)}
 	results := make([]imageProbe, len(unique))
 	// One verified asset root serves every document-relative probe of this
 	// frame, so a cold frame pays one root walk instead of one per image.
@@ -166,7 +167,7 @@ func (view *previewView) beginImageProbes(state *model, current *session.Documen
 			keys[i] = markdownmedia.LocalImageKey(destination)
 		}
 	}
-	for i, probe := range workspace.ProbeAssetsWithPath(access.root, access.path, access.saved, keys) {
+	for i, probe := range workspace.ProbeAssetsWithPath(access.Root, access.Path, access.Saved, keys) {
 		if probe.Err != nil || probe.Resolved == "" || probe.Info == nil || probe.Info.Size() > imagecodec.MaxBytes {
 			continue
 		}
@@ -186,7 +187,7 @@ func (view *previewView) beginImageProbes(state *model, current *session.Documen
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			_, resolved, err := access.resolveImage(destination, true)
+			_, resolved, err := access.ResolveImage(destination, true)
 			if err != nil {
 				return
 			}
@@ -219,8 +220,8 @@ func (view *previewView) imageProbeFor(destination string) (imageProbe, bool) {
 }
 
 func (view *previewView) asyncBitmap(state *model, current *session.Document, destination string) (gfx.Bitmap, bool) {
-	access := assetAccess{root: state.session.Root, path: current.Path, saved: current.SavedLocation(), roots: append([]string(nil), state.imageHost.cfg.Local.AuthorizedRoots...)}
-	key := previewImageTargetKey{owner: &state.media, root: access.root, docPath: current.Path, dest: destination}
+	access := markdownmedia.Access{Root: state.session.Root, Path: current.Path, Saved: current.SavedLocation(), Roots: append([]string(nil), state.imageHost.cfg.Local.AuthorizedRoots...)}
+	key := previewImageTargetKey{owner: &state.media, root: access.Root, docPath: current.Path, dest: destination}
 	// A settled revision is confirmed by metadata alone. The zero-byte root
 	// probe runs only when the entry is missing or the file revision moved.
 	previewImageTargetCache.mu.Lock()
@@ -254,7 +255,7 @@ func (view *previewView) asyncBitmap(state *model, current *session.Document, de
 		}
 		resolved, info, job = probe.resolved, probe.info, probe.job
 	} else {
-		_, probeResolved, err := access.resolveImage(destination, true)
+		_, probeResolved, err := access.ResolveImage(destination, true)
 		if err != nil {
 			return gfx.Bitmap{}, false
 		}
@@ -298,7 +299,7 @@ func (view *previewView) asyncBitmap(state *model, current *session.Document, de
 		if !os.SameFile(info, before) || before.Size() != k.Size || before.ModTime().UnixNano() != k.ModTimeNano {
 			return nil, mediadecode.ErrChanged
 		}
-		data, _, e := access.resolveImage(destination, false)
+		data, _, e := access.ResolveImage(destination, false)
 		if e != nil {
 			return nil, e
 		}
@@ -343,7 +344,7 @@ func (view *previewView) asyncBitmap(state *model, current *session.Document, de
 				storePreviewImageTarget(key, entry)
 			} else {
 				// Revalidate authority and revision on the UI thread before publishing.
-				_, _, e := access.resolveImage(destination, true)
+				_, _, e := access.ResolveImage(destination, true)
 				latest, se := os.Stat(res.Key.CleanPath)
 				if e != nil || se != nil || latest.Size() != res.Key.Size || latest.ModTime().UnixNano() != res.Key.ModTimeNano {
 					entry.failure = mediadecode.ErrChanged.Error()
@@ -402,7 +403,7 @@ func (view *previewView) prepareAsyncImages(images map[int]markdownPreviewImage,
 		return
 	}
 	prepare := func(img *markdownPreviewImage) {
-		if isRemoteImage(img.ref.Destination) {
+		if markdownmedia.IsRemoteImage(img.ref.Destination) {
 			return
 		}
 		img.async = true

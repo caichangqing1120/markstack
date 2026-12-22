@@ -7,10 +7,10 @@ import (
 	"os"
 
 	"markstack/cmd/markstack/vivaapp"
-
 	"markstack/internal/exporthtml"
 	"markstack/internal/exportpdf"
 	"markstack/internal/exporttemplate"
+	"markstack/internal/publication"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -20,10 +20,6 @@ type pdfExportSnapshot struct {
 	theme       *exporthtml.ThemeSnapshot
 	template    session.ExportTemplate
 	fontEnvPath string
-}
-
-func (state *model) exportActivePDF() {
-	state.exportPDFWithPicker(vivaapp.SaveFile)
 }
 
 func (state *model) exportPDFWithPicker(pick func(vivaapp.SaveFileOptions) (string, error)) {
@@ -52,11 +48,11 @@ func (state *model) exportPDFWithPicker(pick func(vivaapp.SaveFileOptions) (stri
 		},
 		render: func(_ context.Context, req directExportRequest, source []byte, loadImage func(string) ([]byte, error)) ([]byte, string, error) {
 			snap := req.payload.(pdfExportSnapshot)
-			font, err := loadPDFFontFromPath(snap.fontEnvPath)
+			font, err := publication.LoadPDFFontFromPath(snap.fontEnvPath)
 			if err != nil {
 				return nil, "", err
 			}
-			options, serifName := buildPDFExportOptionsWithEnv(
+			options, serifName := publication.BuildPDFExportOptionsWithEnv(
 				snap.prefs,
 				req.docTitle,
 				!snap.prefs.HidePDFTOC,
@@ -116,77 +112,4 @@ func pdfErrorTextWithLocal(local func(string, string) string, emojiFallback bool
 		msg += local("（可在 设置 -> PDF 导出 开启 Emoji 兼容替换）", " (enable Emoji fallback in Settings -> PDF Export)")
 	}
 	return msg
-}
-
-func loadPDFFont() ([]byte, error) {
-	return loadPDFFontFromPath(os.Getenv("MARKSTACK_PDF_FONT"))
-}
-
-func loadPDFFontFromPath(path string) ([]byte, error) {
-	if path == "" {
-		return exportpdf.BundledFont()
-	}
-	info, err := os.Stat(path)
-	if err != nil {
-		return nil, fmt.Errorf("PDF 字体不可用: %w", err)
-	}
-	if !info.Mode().IsRegular() || info.Size() == 0 || info.Size() > 32<<20 {
-		return nil, errors.New("PDF 字体不是有效的 TrueType 文件")
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	if err := exportpdf.ValidatePrimaryFont(data); err != nil {
-		return nil, err
-	}
-	return data, nil
-}
-
-func buildPDFExportOptions(prefs session.Preferences, title string, includeTOC, header, footer bool, preset string) (exportpdf.Options, string) {
-	return buildPDFExportOptionsWithEnv(prefs, title, includeTOC, header, footer, preset, os.Getenv("MARKSTACK_PDF_FONT"))
-}
-
-func buildPDFExportOptionsWithEnv(prefs session.Preferences, title string, includeTOC, header, footer bool, preset, fontEnvPath string) (exportpdf.Options, string) {
-	serifFont, serifName := loadPDFSerifFontWithEnv(preset, prefs.PDFDisableSystemSerif, fontEnvPath)
-	var boldFont []byte
-	if fontEnvPath == "" {
-		if sysBold, ok := exportpdf.SystemBoldFont(); ok {
-			boldFont = sysBold
-		}
-	}
-	return exportpdf.Options{
-		Title:             title,
-		Header:            header,
-		FooterPageNumbers: footer,
-		IncludeTOC:        includeTOC,
-		KeepWithFigures:   true,
-		FallbackEmoji:     prefs.PDFEmojiFallback,
-		Preset:            preset,
-		CJKVisualSpacing:  prefs.CJKVisualSpacing,
-		PunctCompression:  prefs.EffectivePunctCompression(),
-		SerifFont:         serifFont,
-		BoldFont:          boldFont,
-	}, serifName
-}
-
-func loadPDFSerifFont(preset string, disabled bool) ([]byte, string) {
-	return loadPDFSerifFontWithEnv(preset, disabled, os.Getenv("MARKSTACK_PDF_FONT"))
-}
-
-func loadPDFSerifFontWithEnv(preset string, disabled bool, fontEnvPath string) ([]byte, string) {
-	if disabled || (preset != "academic" && preset != "official") {
-		return nil, ""
-	}
-	if fontEnvPath != "" {
-		return nil, ""
-	}
-	serif, psName, ok := exportpdf.SystemSerifFontInfo()
-	if !ok {
-		return nil, ""
-	}
-	if psName == "" {
-		psName = "SystemSerif"
-	}
-	return serif, psName
 }

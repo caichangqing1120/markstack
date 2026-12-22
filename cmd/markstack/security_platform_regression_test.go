@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"markstack/internal/desktopintegration"
 	"markstack/internal/editproposal"
 	"markstack/internal/mcpbridge"
 	"markstack/internal/portablemode"
@@ -82,18 +83,18 @@ func TestCLIFileURIArguments(t *testing.T) {
 		uriPath = "/" + uriPath
 	}
 	uri := (&url.URL{Scheme: "file", Path: uriPath}).String()
-	got := resolveAbsoluteCLIArgs([]string{uri})
+	got := desktopintegration.ResolveAbsoluteCLIArgs([]string{uri})
 	if len(got) != 1 || got[0] != path {
 		t.Fatalf("resolved=%q want=%q", got, path)
 	}
-	paths, _ := windowCLIArgs([]string{uri})
+	paths, _ := desktopintegration.WindowCLIArgs([]string{uri})
 	if len(paths) != 1 || paths[0] != path {
 		t.Fatalf("direct startup=%q", paths)
 	}
 }
 
 func TestWindowsCLILauncherEscapesPercentAndDisablesExpansion(t *testing.T) {
-	got := windowsCLILauncher(`C:\Users\%NAME%!\MarkStack.exe`)
+	got := desktopintegration.WindowsCLILauncher(`C:\Users\%NAME%!\MarkStack.exe`)
 	if !strings.Contains(got, `C:\Users\%%NAME%%!\MarkStack.exe`) || !strings.Contains(got, "DisableDelayedExpansion") {
 		t.Fatal(got)
 	}
@@ -194,7 +195,7 @@ func TestCLIInstallDoesNotFollowFixedTemporarySymlink(t *testing.T) {
 	if err := os.Symlink(victim, filepath.Join(dir, "markstack.tmp")); err != nil {
 		t.Skip(err)
 	}
-	if _, err := installCLICommandTo(filepath.Join(dir, "app"), dir); err != nil {
+	if _, err := desktopintegration.InstallCLICommandTo(filepath.Join(dir, "app"), dir); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(victim)

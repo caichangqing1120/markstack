@@ -1,4 +1,4 @@
-package main
+package publication
 
 import (
 	"context"
@@ -8,7 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"markstack/internal/publication"
+	"markstack/internal/markdownmedia"
+
 	"markstack/internal/workspace"
 )
 
@@ -21,15 +22,15 @@ func TestPublicationCorruptEscapedImageCannotEnterFrozenBytes(t *testing.T) {
 	h100Write(t, filepath.Join(root, "assets", "bad file.png"), []byte(strings.Repeat("x", 2048)))
 	h100Write(t, filepath.Join(root, "assets", "good.png"), good)
 	h100SetImageBudget(t, len(good))
-	request := h100Request(root, path, nil, source, publication.DOCX, "")
-	out, err := request.render(context.Background())
+	request := h100Request(root, path, nil, source, DOCX, "")
+	out, err := request.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.irCache == nil || out.irCache.retainedBytes != len(good) {
+	if out.IRCache == nil || out.IRCache.retainedBytes != len(good) {
 		t.Fatal("undecodable URL alias displaced the valid image from the DOCX cache")
 	}
-	if _, exists := out.irCache.loadBytes["assets/bad file.png"]; exists {
+	if _, exists := out.IRCache.loadBytes["assets/bad file.png"]; exists {
 		t.Fatal("cached undecodable bytes through the decoded alias")
 	}
 	h100AssertImage(t, "valid image beside corrupt alias", out, good)
@@ -42,15 +43,15 @@ func TestPublicationRemoteAliasDoesNotPinOverBudgetPayload(t *testing.T) {
 	h100Write(t, path, []byte(source))
 	img := h100SizedPNG(t, color.RGBA{G: 120, A: 255}, 18, 14, 512)
 	h100SetImageBudget(t, len(img)-1)
-	request := h100Request(root, path, nil, source, publication.PDF, "")
+	request := h100Request(root, path, nil, source, PDF, "")
 	remote := &h100RemoteState{}
 	remote.set(img)
-	request.cached, request.remoteMeta = remote.cached, remote.remoteMeta
-	out, err := request.render(context.Background())
+	request.Cached, request.RemoteMeta = remote.cached, remote.remoteMeta
+	out, err := request.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.irCache != nil {
+	if out.IRCache != nil {
 		t.Fatal("over-budget remote image entered the frozen cache")
 	}
 	if remote.calls != 2 {
@@ -64,9 +65,9 @@ func TestTransientAliasCannotSubstituteChangedImage(t *testing.T) {
 	original := h100PNG(t, color.RGBA{R: 200, A: 255}, 2, 4)
 	state := &h100RemoteState{}
 	state.set(original)
-	budget := &publicationImageBudget{limit: 1, charged: make(map[*byte]int)}
-	prepared, err := (assetAccess{}).prepareWithLoader(source, nil, state.cached, budget)
-	if err != nil || len(prepared.AliasToDest) != 1 || !budget.exceeded {
+	budget := markdownmedia.NewImageBudget(1)
+	prepared, err := (markdownmedia.Access{}).PrepareWithLoader(source, nil, state.cached, budget)
+	if err != nil || len(prepared.AliasToDest) != 1 || !budget.Exceeded() {
 		t.Fatalf("missing transient alias: %v %v", prepared.AliasToDest, err)
 	}
 	state.set(h100PNG(t, color.RGBA{G: 200, A: 255}, 2, 4))

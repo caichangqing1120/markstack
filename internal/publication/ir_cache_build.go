@@ -1,4 +1,4 @@
-package main
+package publication
 
 import (
 	"crypto/sha256"
@@ -8,20 +8,17 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/vivaui/viva/gfx"
-
 	"markstack/internal/docir"
 	"markstack/internal/imagecodec"
 	"markstack/internal/markdownmedia"
-	"markstack/internal/publication"
 )
 
-func newPublicationIRKey(r publicationRequest, expanded []byte) publicationIRKey {
+func newPublicationIRKey(r Build, expanded []byte) publicationIRKey {
 	return publicationIRKey{
-		irKind: publication.TargetIRKind(r.options.Target), expandedSHA: sha256.Sum256(expanded),
-		sourceSHA: sha256.Sum256([]byte(r.source)), originalSHA: sha256.Sum256([]byte(r.original)), offset: r.offset, rich: r.rich,
-		locale: r.locale, preset: r.options.Preset, root: r.access.root, path: r.access.path,
-		saved: r.access.saved, hasRemoteCache: r.cached != nil,
+		irKind: TargetIRKind(r.Options.Target), expandedSHA: sha256.Sum256(expanded),
+		sourceSHA: sha256.Sum256([]byte(r.Source)), originalSHA: sha256.Sum256([]byte(r.Original)), offset: r.Offset, rich: r.Rich,
+		locale: r.Locale, preset: r.Options.Preset, root: r.Access.Root, path: r.Access.Path,
+		saved: r.Access.Saved, hasRemoteCache: r.Cached != nil,
 	}
 }
 
@@ -29,12 +26,12 @@ func newPublicationIRKey(r publicationRequest, expanded []byte) publicationIRKey
 // image reference reachable from expanded and observed. It must cover the same
 // dependency set for cache verification and export.
 
-func (r publicationRequest) verifyIRCache(cache *publicationIRCache, key publicationIRKey) bool {
-	if cache == nil || !cache.cacheable || cache.key != key || !slices.Equal(cache.authorizedRoots, r.access.roots) {
+func (r Build) verifyIRCache(cache *IRCache, key publicationIRKey) bool {
+	if cache == nil || !cache.cacheable || cache.key != key || !slices.Equal(cache.authorizedRoots, r.Access.Roots) {
 		return false
 	}
 	for _, dep := range cache.localDeps {
-		_, resolved, info, err := r.access.resolveImageWithInfo(dep.dest, true)
+		_, resolved, info, err := r.Access.ResolveImageWithInfo(dep.dest, true)
 		if dep.present {
 			if err != nil || resolved == "" || info == nil || filepath.Clean(resolved) != dep.resolvedAbs {
 				return false
@@ -53,10 +50,10 @@ func (r publicationRequest) verifyIRCache(cache *publicationIRCache, key publica
 		if !dep.cachedEnabled {
 			continue
 		}
-		if r.remoteMeta == nil {
+		if r.RemoteMeta == nil {
 			return false
 		}
-		digest, size, ok := r.remoteMeta(dep.url)
+		digest, size, ok := r.RemoteMeta(dep.url)
 		if ok != dep.ok || size != dep.size || digest != dep.digest {
 			return false
 		}
@@ -87,7 +84,7 @@ type publicationBuildLoaders struct {
 	loadedBytes map[string][]byte
 }
 
-func (r publicationRequest) newBuildLoaders(budget *publicationImageBudget, images map[string]loadedBuildImage, remote map[string]loadedRemoteImage, actualRemote map[string]struct {
+func (r Build) newBuildLoaders(budget *markdownmedia.ImageBudget, images map[string]loadedBuildImage, remote map[string]loadedRemoteImage, actualRemote map[string]struct {
 	size   int64
 	digest string
 }, loadedBytes map[string][]byte, observed *[]string) publicationBuildLoaders {
@@ -97,7 +94,7 @@ func (r publicationRequest) newBuildLoaders(budget *publicationImageBudget, imag
 				return nil, "", nil, err, nil
 			}
 		}
-		data, resolved, info, readErr = readDocumentImageAtWithInfo(r.access.root, r.access.path, r.access.saved, key, r.access.roots)
+		data, resolved, info, readErr = markdownmedia.ReadImageAtWithInfo(r.Access.Root, r.Access.Path, r.Access.Saved, key, r.Access.Roots)
 		if readErr != nil {
 			return nil, "", nil, readErr, nil
 		}
@@ -113,7 +110,7 @@ func (r publicationRequest) newBuildLoaders(budget *publicationImageBudget, imag
 		data, resolved, info, readErr, decodeErr := readLocalBytes(key)
 		img := loadedBuildImage{resolved: resolved, info: info, readErr: readErr, decodeErr: decodeErr}
 		if readErr == nil && decodeErr == nil {
-			if budget.charge(data) {
+			if budget.Charge(data) {
 				img.data = data
 				loadedBytes[key] = data
 			} else {
@@ -152,12 +149,12 @@ func (r publicationRequest) newBuildLoaders(budget *publicationImageBudget, imag
 		if img, ok := remote[dest]; ok && !img.unretained {
 			return img.data, img.err
 		}
-		if r.cached == nil {
+		if r.Cached == nil {
 			err := errors.New("remote image cache disabled")
 			remote[dest] = loadedRemoteImage{err: err}
 			return nil, err
 		}
-		data, err := r.cached(dest)
+		data, err := r.Cached(dest)
 		entry := loadedRemoteImage{data: data, err: err}
 		if err == nil {
 			digest := fmt.Sprintf("%x", sha256.Sum256(data))
@@ -165,7 +162,7 @@ func (r publicationRequest) newBuildLoaders(budget *publicationImageBudget, imag
 				size   int64
 				digest string
 			}{size: int64(len(data)), digest: digest}
-			if budget.charge(data) {
+			if budget.Charge(data) {
 				loadedBytes[dest] = data
 			} else {
 				entry.data = nil
@@ -193,8 +190,8 @@ func (r publicationRequest) newBuildLoaders(budget *publicationImageBudget, imag
 
 // aliasResolvesToSameFile confirms a URL-decoded alias points at the exact
 // physical file the literal key read resolved to, using a zero-byte probe.
-func (r publicationRequest) aliasResolvesToSameFile(alias, resolved string) bool {
-	_, aliasResolved, err := r.access.resolveImage(alias, true)
+func (r Build) aliasResolvesToSameFile(alias, resolved string) bool {
+	_, aliasResolved, err := r.Access.ResolveImage(alias, true)
 	return err == nil && aliasResolved != "" && filepath.Clean(aliasResolved) == filepath.Clean(resolved)
 }
 
@@ -220,17 +217,17 @@ func remoteDepEqual(a, b remoteImageDep) bool {
 		a.size == b.size && a.digest == b.digest
 }
 
-func (r publicationRequest) freezeIRCache(key publicationIRKey, expanded []byte, prep preparedMarkdownMedia, master *docir.Document, baseIssues []publication.Issue, previewImages map[string]gfx.Bitmap, preLocal map[string]localImageDep, preRemote map[string]remoteImageDep, observed []string, actualRemote map[string]struct {
+func (r Build) freezeIRCache(key publicationIRKey, expanded []byte, prep markdownmedia.PreparedMedia, master *docir.Document, baseIssues []Issue, previewImages map[string]imagecodec.Preview, preLocal map[string]localImageDep, preRemote map[string]remoteImageDep, observed []string, actualRemote map[string]struct {
 	size   int64
 	digest string
-}, preUncacheable bool, loadedBytes map[string][]byte, images map[string]loadedBuildImage, linkDeps []publication.LocalLinkDep, budget *publicationImageBudget) *publicationIRCache {
-	if preUncacheable || master == nil || budget != nil && budget.exceeded {
+}, preUncacheable bool, loadedBytes map[string][]byte, images map[string]loadedBuildImage, linkDeps []LocalLinkDep, budget *markdownmedia.ImageBudget) *IRCache {
+	if preUncacheable || master == nil || budget != nil && budget.Exceeded() {
 		return nil
 	}
 	if testAfterImageLoadHook != nil {
 		testAfterImageLoadHook()
 	}
-	allLocal, allRemote := publication.CollectImageRefs(expanded, r.rich, observed)
+	allLocal, allRemote := CollectImageRefs(expanded, r.Rich, observed)
 	localDeps := make([]localImageDep, 0, len(allLocal))
 	seenLocal := make(map[string]bool, len(allLocal))
 	for _, dest := range allLocal {
@@ -271,7 +268,7 @@ func (r publicationRequest) freezeIRCache(key publicationIRKey, expanded []byte,
 			return nil
 		}
 		if post.cachedEnabled {
-			if r.remoteMeta == nil {
+			if r.RemoteMeta == nil {
 				return nil
 			}
 			if actual, read := actualRemote[url]; read && (actual.size != post.size || actual.digest != post.digest) {
@@ -284,18 +281,18 @@ func (r publicationRequest) freezeIRCache(key publicationIRKey, expanded []byte,
 	// hits render straight from the shared IR assets, so dropping loadBytes for
 	// PDF avoids retaining bytes of images the export quota already rejected.
 	var loadCopy map[string][]byte
-	if key.irKind == publication.TargetIRKind(publication.DOCX) {
+	if key.irKind == TargetIRKind(DOCX) {
 		loadCopy = make(map[string][]byte, len(loadedBytes))
 		for name, data := range loadedBytes {
 			loadCopy[name] = data
 		}
 	}
-	retained := publicationRetainedBytes(loadCopy, master.Images)
-	if budget != nil && retained > budget.limit {
+	retained := markdownmedia.RetainedBytes(loadCopy, master.Images)
+	if budget != nil && retained > budget.Limit() {
 		return nil
 	}
-	return &publicationIRCache{
-		key: key, cacheable: true, authorizedRoots: slices.Clone(r.access.roots),
+	return &IRCache{
+		key: key, cacheable: true, authorizedRoots: slices.Clone(r.Access.Roots),
 		localDeps: localDeps, remoteDeps: remoteDeps, linkDeps: slices.Clone(linkDeps),
 		baseCheckIssues: slices.Clone(baseIssues),
 		preparedSrc:     slices.Clone(prep.Source), loadBytes: loadCopy, retainedBytes: retained,

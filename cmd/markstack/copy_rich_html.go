@@ -4,17 +4,15 @@ import (
 	"context"
 	"fmt"
 	"maps"
-	"net/http"
-	"path/filepath"
 	"strings"
-	"time"
 
 	"github.com/vivaui/viva/gfx"
-	"markstack/cmd/markstack/vivaapp"
 
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/exporthtml"
 	"markstack/internal/imagehost"
 	"markstack/internal/markdownedit"
+	"markstack/internal/publication"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -40,7 +38,7 @@ func (state *model) copyMarkdownAsRichHTML(markdown string) bool {
 		return false
 	}
 	state.imageHost.publish.stop()
-	expanded := state.expandDocumentBytesForExport(current, []byte(markdown))
+	expanded := state.session.ExpandDocumentBytesForExport(current, []byte(markdown))
 	expanded, loadImage, err := prepareExportMedia(state, current, expanded)
 	if err != nil {
 		showFeedback(state, feedbackError, err.Error(), err.Error())
@@ -86,7 +84,7 @@ func copyActiveForPublish(state *model, preset exporthtml.PublishPreset) bool {
 	}
 	state.imageHost.publish.stop()
 	source := selectedMarkdownForCopy(state, current)
-	expanded := state.expandDocumentBytesForExport(current, []byte(source))
+	expanded := state.session.ExpandDocumentBytesForExport(current, []byte(source))
 	expanded, loadImage, err := prepareDocumentMedia(state, current, expanded, false)
 	if err != nil {
 		showFeedback(state, feedbackError, err.Error(), err.Error())
@@ -115,37 +113,13 @@ func copyActiveForPublish(state *model, preset exporthtml.PublishPreset) bool {
 	}
 	state.imageHost.publish.start(state.invalidator.Invalidate, func(ctx context.Context) (publishCopyResult, error) {
 		opts.UploadImage = func(relative string, data []byte) (string, error) {
-			return uploadPublicationImage(ctx, cfg, upload, relative, data)
+			return publication.UploadImage(ctx, cfg, upload, relative, data)
 		}
 		res, err := exporthtml.RenderPublishHTML(expanded, opts)
 		return publishCopyResult{preset: preset, render: res}, err
 	})
 	state.message = state.local("正在准备发布复制，图片在后台上传…", "Preparing publish copy; uploading images in the background…")
 	return true
-}
-
-func uploadPublicationImage(ctx context.Context, cfg imagehost.Config, upload func(context.Context, imagehost.Config, string, []byte, string) (string, error), relative string, data []byte) (string, error) {
-	if err := ctx.Err(); err != nil {
-		return "", err
-	}
-	name := filepath.Base(filepath.FromSlash(relative))
-	if name == "" || name == "." || name == "/" {
-		name = "image.png"
-	}
-	uploadCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	mime := imageMimeForExt(filepath.Ext(name))
-	if detected := http.DetectContentType(data); strings.HasPrefix(detected, "image/") {
-		mime = detected
-	}
-	remoteURL, err := upload(uploadCtx, cfg, name, data, mime)
-	if err != nil {
-		return "", err
-	}
-	if err := imagehost.ValidateURL(remoteURL); err != nil {
-		return "", err
-	}
-	return remoteURL, nil
 }
 
 func drainPublishCopy(state *model) {

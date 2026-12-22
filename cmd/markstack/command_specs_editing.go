@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/vivaui/viva/gfx"
+
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/session"
@@ -181,10 +182,10 @@ func commandSpecsViewWriting() []commandSpec {
 			id:      cmdIDThemeLight,
 			zh:      "浅色外观",
 			en:      "Light Appearance",
-			checked: func(r commandRegistry) bool { return currentAppearanceMode(r.state) == "light" },
+			checked: func(r commandRegistry) bool { return r.state.preferences.AppearanceChoice(r.state.dark) == "light" },
 			run: func(r commandRegistry) {
 				r.changeFormatPreference(func(next *session.Preferences) {
-					applyAppearanceMode(r.state, next, "light")
+					applyAppearanceMode(next, "light", r.state.dark)
 				})
 			},
 		},
@@ -192,10 +193,10 @@ func commandSpecsViewWriting() []commandSpec {
 			id:      cmdIDThemeDark,
 			zh:      "深色外观",
 			en:      "Dark Appearance",
-			checked: func(r commandRegistry) bool { return currentAppearanceMode(r.state) == "dark" },
+			checked: func(r commandRegistry) bool { return r.state.preferences.AppearanceChoice(r.state.dark) == "dark" },
 			run: func(r commandRegistry) {
 				r.changeFormatPreference(func(next *session.Preferences) {
-					applyAppearanceMode(r.state, next, "dark")
+					applyAppearanceMode(next, "dark", r.state.dark)
 				})
 			},
 		},
@@ -203,10 +204,10 @@ func commandSpecsViewWriting() []commandSpec {
 			id:      cmdIDThemeSystem,
 			zh:      "跟随系统外观",
 			en:      "System Appearance",
-			checked: func(r commandRegistry) bool { return currentAppearanceMode(r.state) == "system" },
+			checked: func(r commandRegistry) bool { return r.state.preferences.AppearanceChoice(r.state.dark) == "system" },
 			run: func(r commandRegistry) {
 				r.changeFormatPreference(func(next *session.Preferences) {
-					applyAppearanceMode(r.state, next, "system")
+					applyAppearanceMode(next, "system", r.state.dark)
 				})
 			},
 		},

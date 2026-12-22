@@ -79,7 +79,7 @@ func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 				return gfx.EventResult{Handled: true, Focus: focus}
 			}
 			dismissOtherPopoversForFileContext(state)
-			dismissFileContextMenu(state)
+			state.tree.dismissMenu()
 			state.chrome.fileMenuScroll = components.MenuScroll{}
 			state.chrome.docTitleMenuOpen = true
 			if state.chrome.docTitleMenuAnchor.Width <= 0 {
@@ -127,9 +127,6 @@ func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 		return result
 	}
 	if result := state.onRenderedContextPointer(event); result.Handled {
-		return result
-	}
-	if result := onFileMenuPointer(state, event); result.Handled || result.Repaint {
 		return result
 	}
 	if event.Kind == gfx.PointerDown && event.Target != richInputID {

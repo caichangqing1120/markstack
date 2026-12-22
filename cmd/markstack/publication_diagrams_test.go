@@ -27,7 +27,7 @@ func TestPublicationDiagramReadabilityAndRepair(t *testing.T) {
 	doc := s.session.Current()
 	src := "# 图示\r\n\r\n" + strings.ReplaceAll(publicationFlowchart("LR", 13)+publicationFlowchart("TB", 2)+"$$\nx^{2^3}\n$$\n", "\n", "\r\n")
 	doc.Replace(src)
-	r, err := newPublicationRequest(s, defaultPublicationSettings(s.preferences), false)
+	r, err := newPublicationRequest(s, publication.DefaultSettings(s.preferences), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,13 +36,13 @@ func TestPublicationDiagramReadabilityAndRepair(t *testing.T) {
 		t.Fatal(err)
 	}
 	var issues []publication.Issue
-	for _, issue := range before.issues {
+	for _, issue := range before.Issues {
 		if issue.Kind == "diagram-text" {
 			issues = append(issues, issue)
 		}
 	}
 	if len(issues) != 1 || issues[0].Page < 1 || issues[0].Line != 3 || issues[0].Block != 2 {
-		t.Fatalf("expected only a wide diagram at line 3, got %+v", before.issues)
+		t.Fatalf("expected only a wide diagram at line 3, got %+v", before.Issues)
 	}
 	panel := publicationPanel{request: r, result: before}
 	choices := panel.repairChoices(s)
@@ -56,13 +56,13 @@ func TestPublicationDiagramReadabilityAndRepair(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if trial.pending(choices[0]) || trial.source != src || doc.Text() != src || len(trial.patches) > 0 || len(trial.result.issues) != 0 {
-		t.Fatalf("bad reflow: %+v", trial.result.issues)
+	if trial.pending(choices[0]) || trial.source != src || doc.Text() != src || len(trial.patches) > 0 || len(trial.result.Issues) != 0 {
+		t.Fatalf("bad reflow: %+v", trial.result.Issues)
 	}
 	measure := func(result publicationResult) (float64, []string) {
 		minPt := 100.0
 		var labels []string
-		for _, page := range result.proof.Pages {
+		for _, page := range result.Proof.Pages {
 			for _, item := range page {
 				if item.Block != 2 || item.Scene == nil {
 					continue
@@ -99,7 +99,7 @@ func TestPublicationDiagramRejectsUnreadableTrial(t *testing.T) {
 	s.preferences.HidePDFTOC = true
 	src := publicationFlowchart("RL", 43) + "~~~mermaid\nsequenceDiagram\n" + strings.Repeat("A->>B: message\n", 50) + "~~~\n"
 	s.session.Current().Replace(src)
-	r, err := newPublicationRequest(s, defaultPublicationSettings(s.preferences), false)
+	r, err := newPublicationRequest(s, publication.DefaultSettings(s.preferences), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,8 +109,8 @@ func TestPublicationDiagramRejectsUnreadableTrial(t *testing.T) {
 	}
 	panel := publicationPanel{request: r, result: before}
 	choices := panel.repairChoices(s)
-	if len(choices) != 2 || choices[0].issue.Kind != "diagram-text" || choices[1].mode != "sequence-pages" || len(before.issues) != 2 {
-		t.Fatalf("expected a flowchart and a sequence warning. %+v", before.issues)
+	if len(choices) != 2 || choices[0].issue.Kind != "diagram-text" || choices[1].mode != "sequence-pages" || len(before.Issues) != 2 {
+		t.Fatalf("expected a flowchart and a sequence warning. %+v", before.Issues)
 	}
 	trial, err := renderRepairTrial(t.Context(), r, choices)
 	if err != nil {
@@ -132,28 +132,28 @@ func TestPublicationDiagramApplyAndUndo(t *testing.T) {
 	openPublication(s)
 	p := &s.panels.publication
 	pumpAIUntil(t, d, func() bool { return p.scan.ready == nil })
-	if len(p.result.issues) != 1 {
-		t.Fatal(p.result.issues)
+	if len(p.result.Issues) != 1 {
+		t.Fatal(p.result.Issues)
 	}
-	orig := p.result.issues[0]
+	orig := p.result.Issues[0]
 	clickID(t, d, publicationRepairStart)
 	pumpAIUntil(t, d, func() bool { return p.repair != nil && p.repair.ready() })
 	review := p.repair
-	if review.effectiveCount() != 1 || review.trial.result.diagrams[orig.Block].Pt < 8 {
+	if review.effectiveCount() != 1 || review.trial.result.Diagrams[orig.Block].Pt < 8 {
 		t.Fatal("layout not verified")
 	}
 	before, after := review.excerpts(s, p, review.changes[0], 0, 0)
 	if !strings.Contains(before, "pt") || !strings.Contains(after, "pt") {
 		t.Fatal(before, after)
 	}
-	candidate := string(review.trial.result.data)
+	candidate := string(review.trial.result.Data)
 	clickID(t, d, publicationRepairApply)
-	if p.applied == nil || p.repair != nil || candidate != string(p.result.data) || doc.Text() != src {
+	if p.applied == nil || p.repair != nil || candidate != string(p.result.Data) || doc.Text() != src {
 		t.Fatal("review result not applied")
 	}
 	p.undoRepairs(s)
 	pumpAIUntil(t, d, func() bool { return p.scan.ready == nil })
-	if len(p.result.issues) != 1 || p.result.issues[0].DiagramPt != orig.DiagramPt || doc.Text() != src {
+	if len(p.result.Issues) != 1 || p.result.Issues[0].DiagramPt != orig.DiagramPt || doc.Text() != src {
 		t.Fatal("did not restore figure")
 	}
 }
@@ -198,7 +198,7 @@ func TestPublicationDiagramTextLayoutTextUndo(t *testing.T) {
 			t.Fatal("undo", i, p.message)
 		}
 	}
-	if p.applied != nil || len(p.result.issues) != 3 {
+	if p.applied != nil || len(p.result.Issues) != 3 {
 		t.Fatal("incomplete restore")
 	}
 }
@@ -206,13 +206,14 @@ func TestPublicationDiagramTextLayoutTextUndo(t *testing.T) {
 func TestPublicationDiagramOutsidePreviewWarnsWithoutUnseenChanges(t *testing.T) {
 	s, _ := testDriver(t)
 	defer s.shutdownBackground()
-	result := publicationResult{starts: []int{0}, proof: exportpdf.Proof{Truncated: true, BlockTags: []string{"markstack-vector"}, Diagrams: []exportpdf.DiagramMetric{{Block: 1, Page: 5000, Pt: 3.5, Flowchart: true}}}}
-	result.diagramFindings("~~~mermaid\n")
+	result := publicationResult{}
+	result.ProofFindings = publication.ProofFindings{Starts: []int{0}, Proof: exportpdf.Proof{Truncated: true, BlockTags: []string{"markstack-vector"}, Diagrams: []exportpdf.DiagramMetric{{Block: 1, Page: 5000, Pt: 3.5, Flowchart: true}}}}
+	result.DiagramFindings("~~~mermaid\n")
 	panel := publicationPanel{result: result}
-	if len(result.issues) != 1 || result.issues[0].Page != 5000 || len(panel.repairChoices(s)) != 0 {
-		t.Fatal("unexpected unpreviewed change", result.issues)
+	if len(result.Issues) != 1 || result.Issues[0].Page != 5000 || len(panel.repairChoices(s)) != 0 {
+		t.Fatal("unexpected unpreviewed change", result.Issues)
 	}
-	change := repairChange{mode: "compact-flow", issue: result.issues[0], selected: true}
+	change := repairChange{mode: "compact-flow", issue: result.Issues[0], selected: true}
 	trial := repairTrial{result: result, layout: exportpdf.Repairs{Blocks: map[int]exportpdf.BlockRepair{1: {CompactDiagram: true}}}, unverified: map[int]bool{}, unresolved: map[int]bool{}}
 	if !trial.checkPagination([]repairChange{change}, nil) || !trial.outsideProof(change) || len(trial.layout.Blocks) != 0 {
 		t.Fatal("unseen diagram repair kept")

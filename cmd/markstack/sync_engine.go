@@ -14,6 +14,7 @@ import (
 	"markstack/internal/aiclient"
 	"markstack/internal/assetledger"
 	"markstack/internal/imagehost"
+	"markstack/internal/markdownmedia"
 	"markstack/internal/secrets"
 	"markstack/internal/session"
 	"markstack/internal/syncbackup"
@@ -176,9 +177,9 @@ func (c syncCoordinator) collectSyncInputs(cfg syncbackup.Config) (map[string][]
 	if cfg.SyncMediaAndRich {
 		root, roots := c.state.session.Root, c.state.imageHost.cfg.Local.AuthorizedRoots
 		if err := assetledger.CollectAuthorizedAssets(files, assetledger.AuthorizedBackupOptions{
-			Root: root, AuthorizedRoots: roots, IsRemote: isRemoteImage,
+			Root: root, AuthorizedRoots: roots, IsRemote: markdownmedia.IsRemoteImage,
 			ReadImage: func(documentPath, savedLocation, destination string, authorized []string) ([]byte, string, error) {
-				return readDocumentImageAt(root, documentPath, savedLocation, destination, authorized)
+				return markdownmedia.ReadImageAt(root, documentPath, savedLocation, destination, authorized)
 			},
 		}); err != nil {
 			return nil, nil, err

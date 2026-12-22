@@ -1,17 +1,20 @@
 package main
 
 import (
+	"slices"
+	"sort"
+	"strings"
+	"unicode"
+
 	"github.com/vivaui/viva/base"
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
+
+	"markstack/internal/editorcore"
 	"markstack/internal/markdownedit"
 	"markstack/internal/session"
-	"slices"
-	"sort"
-	"strings"
-	"unicode"
 )
 
 type previewCell struct {
@@ -572,7 +575,7 @@ func (state *model) tryApplyLocalPreviewPatch(canvas *gfx.Canvas, current *sessi
 	delta := snap.LocalDelta
 	oldEnd := rb.End
 	prevSource := state.preview.source
-	if !state.localLinks.spliceBlockLinks(prevSource, source, rb.Start, oldEnd, delta) && !state.localLinks.shiftAfterLocalEdit(prevSource, source, oldEnd, delta) {
+	if !state.localLinks.SpliceBlockLinks(prevSource, source, rb.Start, oldEnd, delta) && !state.localLinks.ShiftAfterLocalEdit(prevSource, source, oldEnd, delta) {
 		return false
 	}
 	if !nb.Styled() {
@@ -591,7 +594,7 @@ func (state *model) tryApplyLocalPreviewPatch(canvas *gfx.Canvas, current *sessi
 	}
 	state.preview.source = source
 	state.preview.sourceBlocks = snap.Blocks
-	if len(source) >= localIncrementalThreshold || state.mode == splitMode {
+	if len(source) >= editorcore.LocalIncrementalThreshold || state.mode == splitMode {
 		state.preview.sourceSnapshot = snap
 	} else {
 		state.preview.sourceSnapshot = nil

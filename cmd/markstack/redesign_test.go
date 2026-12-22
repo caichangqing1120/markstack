@@ -17,6 +17,7 @@ import (
 	"markstack/internal/exporthtml"
 	"markstack/internal/exportpdf"
 	"markstack/internal/keybindings"
+	"markstack/internal/publication"
 	"markstack/internal/session"
 )
 
@@ -382,7 +383,7 @@ func TestRedesignBlankLineRightClickInsertAndFormat(t *testing.T) {
 
 func TestRedesignExportTOCAllFormats(t *testing.T) {
 	requirePDFFont(t)
-	font, err := loadPDFFont()
+	font, err := publication.LoadPDFFont()
 	if err != nil {
 		t.Fatal(err)
 	}

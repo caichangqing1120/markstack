@@ -1,4 +1,4 @@
-package main
+package publication
 
 import (
 	"encoding/json"
@@ -7,26 +7,19 @@ import (
 	"sync"
 
 	"markstack/internal/privatefile"
-	"markstack/internal/publication"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
 
-type publicationSettings = publication.Settings
-
 var profileLock sync.Mutex
-
-func defaultPublicationSettings(prefs session.Preferences) publicationSettings {
-	return publication.DefaultSettings(prefs)
-}
 
 // File moves originate from the session after a successful filesystem rename.
 // The profile contains no paths, so a folder move uses the pre-rename node list.
-func movePublicationSettings(state *model, from, to string, nodes []workspace.Node) {
-	if state.settingsStore == nil || from == "" || to == "" || from == to {
+func MoveProfiles(store *session.PreferencesStore, from, to string, nodes []workspace.Node) {
+	if store == nil || from == "" || to == "" || from == to {
 		return
 	}
-	dir, err := state.settingsStore.Directory()
+	dir, err := store.Directory()
 	if err != nil {
 		return
 	}
@@ -38,12 +31,12 @@ func movePublicationSettings(state *model, from, to string, nodes []workspace.No
 	profileLock.Lock()
 	defer profileLock.Unlock()
 	move := func(oldPath, newPath string) {
-		oldName, newName := publication.ProfileName(oldPath), publication.ProfileName(newPath)
+		oldName, newName := ProfileName(oldPath), ProfileName(newPath)
 		if oldName == newName {
 			return
 		}
 		data, err := privatefile.Read(root, oldName, 16<<10)
-		var opts publicationSettings
+		var opts Settings
 		if err == nil && json.Unmarshal(data, &opts) == nil && opts.Valid() {
 			// A single rename keeps the old profile intact on failure.
 			_ = root.Rename(oldName, newName)
@@ -57,12 +50,12 @@ func movePublicationSettings(state *model, from, to string, nodes []workspace.No
 	}
 }
 
-func loadPublicationSettings(state *model, d *session.Document) publicationSettings {
-	defaults := defaultPublicationSettings(state.preferences)
-	if d == nil || d.Path == "" || state.settingsStore == nil {
+func LoadProfile(store *session.PreferencesStore, prefs session.Preferences, d *session.Document) Settings {
+	defaults := DefaultSettings(prefs)
+	if d == nil || d.Path == "" || store == nil {
 		return defaults
 	}
-	dir, err := state.settingsStore.Directory()
+	dir, err := store.Directory()
 	if err != nil {
 		return defaults
 	}
@@ -71,31 +64,31 @@ func loadPublicationSettings(state *model, d *session.Document) publicationSetti
 		return defaults
 	}
 	defer root.Close()
-	data, err := privatefile.Read(root, publication.ProfileName(d.Path), 16<<10)
-	var s publicationSettings
+	data, err := privatefile.Read(root, ProfileName(d.Path), 16<<10)
+	var s Settings
 	if err != nil || json.Unmarshal(data, &s) != nil || !s.Valid() {
 		return defaults
 	}
 	target := s.Target
-	for _, format := range []publication.Target{publication.PDF, publication.HTML, publication.DOCX} {
+	for _, format := range []Target{PDF, HTML, DOCX} {
 		s.Target = format
-		*s.TemplateName() = s.Template(state.preferences.ExportTemplates).Name
+		*s.TemplateName() = s.Template(prefs.ExportTemplates).Name
 	}
 	s.Target = target
 	if d.Kind == workspace.RichHTMLKind && s.Channel() {
-		s.Target = publication.PDF
+		s.Target = PDF
 	}
 	return s
 }
 
-func savePublicationSettings(state *model, d *session.Document, s publicationSettings) error {
-	if d == nil || d.Path == "" || state.settingsStore == nil {
+func SaveProfile(store *session.PreferencesStore, d *session.Document, s Settings) error {
+	if d == nil || d.Path == "" || store == nil {
 		return nil
 	}
 	if !s.Valid() {
 		return fmt.Errorf("invalid publication settings")
 	}
-	dir, err := state.settingsStore.Directory()
+	dir, err := store.Directory()
 	if err != nil {
 		return err
 	}
@@ -110,5 +103,5 @@ func savePublicationSettings(state *model, d *session.Document, s publicationSet
 	}
 	profileLock.Lock()
 	defer profileLock.Unlock()
-	return privatefile.Replace(root, publication.ProfileName(d.Path), data)
+	return privatefile.Replace(root, ProfileName(d.Path), data)
 }

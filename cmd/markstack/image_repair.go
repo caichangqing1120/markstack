@@ -19,7 +19,7 @@ import (
 )
 
 type imageRepairPlan struct {
-	access             assetAccess
+	access             markdownmedia.Access
 	changes            []assetChange
 	verified           map[string][]byte
 	unique             map[[32]byte]assetChange
@@ -51,7 +51,7 @@ func (a *documentAssets) startImageRepair(s *model, confirm bool) error {
 		a.previewIndex = 0
 		seen := map[string]bool{}
 		for _, r := range a.refs {
-			if !seen[r.Destination] && !isRemoteImage(r.Destination) {
+			if !seen[r.Destination] && !markdownmedia.IsRemoteImage(r.Destination) {
 				seen[r.Destination] = true
 				links = append(links, assetChange{from: r.Destination})
 			}
@@ -59,14 +59,14 @@ func (a *documentAssets) startImageRepair(s *model, confirm bool) error {
 	}
 	a.status = s.local("正在核对本地图片…", "Checking local images…")
 	a.repairScan.start(s.invalidator.Invalidate, func(ctx context.Context) (imageRepairPlan, error) {
-		return access.imageRepairs(ctx, links, confirm)
+		return imageRepairs(access, ctx, links, confirm)
 	})
 	return nil
 }
 
 // Search once per batch. At confirmation repeat the lookup, including the
 // original broken link, to catch restored files, new duplicates and revocations.
-func (access assetAccess) imageRepairs(ctx context.Context, links []assetChange, confirm bool) (imageRepairPlan, error) {
+func imageRepairs(access markdownmedia.Access, ctx context.Context, links []assetChange, confirm bool) (imageRepairPlan, error) {
 	plan := imageRepairPlan{access: access, unique: make(map[[32]byte]assetChange)}
 	if confirm {
 		plan.verified = map[string][]byte{}
@@ -78,7 +78,7 @@ func (access assetAccess) imageRepairs(ctx context.Context, links []assetChange,
 		if err := ctx.Err(); err != nil {
 			return plan, err
 		}
-		_, _, err := access.resolveImage(link.from, true)
+		_, _, err := access.ResolveImage(link.from, true)
 		if err == nil {
 			if workspace.IsFileURI(link.from) {
 				portable = append(portable, link)
@@ -97,7 +97,7 @@ func (access assetAccess) imageRepairs(ctx context.Context, links []assetChange,
 	var matches map[string]string
 	if len(names) > 0 {
 		var err error
-		matches, err = workspace.UniqueImagePaths(ctx, access.path, access.saved, access.roots, names)
+		matches, err = workspace.UniqueImagePaths(ctx, access.Path, access.Saved, access.Roots, names)
 		if err != nil {
 			return plan, err
 		}
@@ -124,7 +124,7 @@ func (access assetAccess) imageRepairs(ctx context.Context, links []assetChange,
 			}
 			uri = (&url.URL{Scheme: "file", Path: p}).String()
 		}
-		data, resolved, err := workspace.ReadFileImage(access.path, access.saved, uri, access.roots)
+		data, resolved, err := workspace.ReadFileImage(access.Path, access.Saved, uri, access.Roots)
 		if err != nil {
 			plan.skipped++
 			continue
@@ -146,7 +146,7 @@ func (access assetAccess) imageRepairs(ctx context.Context, links []assetChange,
 		if err := ctx.Err(); err != nil {
 			return plan, err
 		}
-		existing, err := workspace.ReadAsset("", access.path, access.saved, target)
+		existing, err := workspace.ReadAsset("", access.Path, access.Saved, target)
 		if errors.Is(err, os.ErrNotExist) {
 			continue
 		}
@@ -212,7 +212,7 @@ func (a *documentAssets) drainImageRepair(s *model) {
 	if err == nil {
 		err = a.check(s)
 	}
-	if err == nil && (plan.access.root != s.session.Root || !slices.Equal(plan.access.roots, s.imageHost.cfg.Local.AuthorizedRoots)) {
+	if err == nil && (plan.access.Root != s.session.Root || !slices.Equal(plan.access.Roots, s.imageHost.cfg.Local.AuthorizedRoots)) {
 		err = workspace.ErrConflict
 	}
 	if err == nil && plan.verified != nil {

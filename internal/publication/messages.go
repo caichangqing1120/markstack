@@ -83,3 +83,29 @@ func (m DiagramMeasurement) Outcome(locale i18n.Locale) string {
 	}
 	return DiagramPoints(m.Pt) + " · " + layout
 }
+
+func (r *ProofFindings) BlockLines(block, index int) int {
+	if index < 0 || index >= len(r.Proof.Pages) {
+		return 0
+	}
+	lines := make(map[int]bool)
+	for _, op := range r.Proof.Pages[index] {
+		if op.Block == block && !op.Running && (op.Text != "" || op.Image != "" || op.Scene != nil) {
+			lines[int(op.Y*2)] = true
+		}
+	}
+	return len(lines)
+}
+
+func (r *ProofFindings) BlockLineSummary(locale i18n.Locale, block, index int) string {
+	var counts []string
+	for i := index; i < min(index+2, len(r.Proof.Pages)); i++ {
+		lines := r.BlockLines(block, i)
+		if lines == 1 {
+			counts = append(counts, fmt.Sprintf(i18n.Legacy(locale, "第 %d 页 1 行", "Page %d · 1 line"), i+1))
+		} else if lines > 1 {
+			counts = append(counts, fmt.Sprintf(i18n.Legacy(locale, "第 %d 页 %d 行", "Page %d · %d lines"), i+1, lines))
+		}
+	}
+	return strings.Join(counts, "  /  ")
+}

@@ -1,4 +1,4 @@
-package main
+package publication
 
 import (
 	"bytes"
@@ -10,30 +10,28 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/vivaui/viva/gfx"
-
-	"markstack/internal/publication"
+	"markstack/internal/imagecodec"
 )
 
-func h100ExpectedBitmap(t *testing.T, pngData []byte) gfx.Bitmap {
+func h100ExpectedBitmap(t *testing.T, pngData []byte) imagecodec.Preview {
 	t.Helper()
-	bitmap, err := decodeRichImage(pngData)
+	bitmap, err := imagecodec.DecodePreview(pngData)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return bitmap
 }
 
-func h100BitmapMatches(got, want gfx.Bitmap) bool {
+func h100BitmapMatches(got, want imagecodec.Preview) bool {
 	return got.Width == want.Width && got.Height == want.Height && bytes.Equal(got.Pix, want.Pix)
 }
 
-func h100AssertImageMultiset(t *testing.T, label string, images map[string]gfx.Bitmap, expected ...[]byte) {
+func h100AssertImageMultiset(t *testing.T, label string, images map[string]imagecodec.Preview, expected ...[]byte) {
 	t.Helper()
 	if len(images) != len(expected) {
 		t.Fatalf("%s: preview images = %d, want %d", label, len(images), len(expected))
 	}
-	wants := make([]gfx.Bitmap, len(expected))
+	wants := make([]imagecodec.Preview, len(expected))
 	for i, data := range expected {
 		wants[i] = h100ExpectedBitmap(t, data)
 	}
@@ -52,7 +50,7 @@ func h100AssertImageMultiset(t *testing.T, label string, images map[string]gfx.B
 	}
 }
 
-func h100AssertDestinationImage(t *testing.T, label string, images map[string]gfx.Bitmap, dest string, want []byte) {
+func h100AssertDestinationImage(t *testing.T, label string, images map[string]imagecodec.Preview, dest string, want []byte) {
 	t.Helper()
 	got, ok := images[dest]
 	if !ok {
@@ -78,10 +76,10 @@ func TestH100PublicationIRCacheDecodeAliasDistinctFiles(t *testing.T) {
 		{"literal-first", "![p](assets/%61.png)\n\n![a](assets/a.png)\n"},
 		{"decoded-first", "![a](assets/a.png)\n\n![p](assets/%61.png)\n"},
 	}
-	targets := []publication.Target{publication.PDF, publication.DOCX}
+	targets := []Target{PDF, DOCX}
 	for _, target := range targets {
 		for _, order := range orders {
-			t.Run(fmt.Sprintf("%s/%s", publication.TargetIRKind(target), order.name), func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s/%s", TargetIRKind(target), order.name), func(t *testing.T) {
 				root := t.TempDir()
 				docPath := filepath.Join(root, "note.md")
 				h100Write(t, docPath, []byte(order.doc))
@@ -90,37 +88,37 @@ func TestH100PublicationIRCacheDecodeAliasDistinctFiles(t *testing.T) {
 				calls, totalBytes, probes := h100InstallCounters(t)
 
 				r := h100Request(root, docPath, nil, order.doc, target, "")
-				out, err := r.render(context.Background())
+				out, err := r.Render(context.Background())
 				if err != nil {
 					t.Fatalf("first render: %v", err)
 				}
-				if out.irCache == nil || !out.irCache.cacheable {
+				if out.IRCache == nil || !out.IRCache.cacheable {
 					t.Fatalf("%s: first render did not cache", order.name)
 				}
 				if *calls < 2 {
 					t.Fatalf("%s: first render content reads = %d, want both files read", order.name, *calls)
 				}
-				h100AssertImageMultiset(t, order.name+" first build", out.images, imgLiteral, imgDecoded)
-				if target == publication.DOCX {
-					h100AssertDestinationImage(t, order.name+" first build", out.images, "assets/%61.png", imgLiteral)
-					h100AssertDestinationImage(t, order.name+" first build", out.images, "assets/a.png", imgDecoded)
+				h100AssertImageMultiset(t, order.name+" first build", out.Images, imgLiteral, imgDecoded)
+				if target == DOCX {
+					h100AssertDestinationImage(t, order.name+" first build", out.Images, "assets/%61.png", imgLiteral)
+					h100AssertDestinationImage(t, order.name+" first build", out.Images, "assets/a.png", imgDecoded)
 				}
 
 				// Relayout reuses the frozen bytes and never re-reads either file.
-				r.irCache = out.irCache
+				r.IRCache = out.IRCache
 				*calls, *totalBytes, *probes = 0, 0, 0
-				r.options.Margin = 22
-				hit, err := r.render(context.Background())
+				r.Options.Margin = 22
+				hit, err := r.Render(context.Background())
 				if err != nil {
 					t.Fatalf("relayout: %v", err)
 				}
-				if *calls != 0 || *totalBytes != 0 || hit.irCache != r.irCache {
-					t.Fatalf("%s: relayout I/O calls=%d bytes=%d reused=%v", order.name, *calls, *totalBytes, hit.irCache == r.irCache)
+				if *calls != 0 || *totalBytes != 0 || hit.IRCache != r.IRCache {
+					t.Fatalf("%s: relayout I/O calls=%d bytes=%d reused=%v", order.name, *calls, *totalBytes, hit.IRCache == r.IRCache)
 				}
-				h100AssertImageMultiset(t, order.name+" relayout", hit.images, imgLiteral, imgDecoded)
-				if target == publication.DOCX {
-					h100AssertDestinationImage(t, order.name+" relayout", hit.images, "assets/%61.png", imgLiteral)
-					h100AssertDestinationImage(t, order.name+" relayout", hit.images, "assets/a.png", imgDecoded)
+				h100AssertImageMultiset(t, order.name+" relayout", hit.Images, imgLiteral, imgDecoded)
+				if target == DOCX {
+					h100AssertDestinationImage(t, order.name+" relayout", hit.Images, "assets/%61.png", imgLiteral)
+					h100AssertDestinationImage(t, order.name+" relayout", hit.Images, "assets/a.png", imgDecoded)
 				}
 			})
 		}
@@ -139,19 +137,19 @@ func TestH100PublicationIRCacheDecodeAliasFallbackSharesSameFile(t *testing.T) {
 	h100Write(t, filepath.Join(root, "assets", "a.png"), img)
 	calls, _, _ := h100InstallCounters(t)
 
-	r := h100Request(root, docPath, nil, doc, publication.DOCX, "")
-	out, err := r.render(context.Background())
+	r := h100Request(root, docPath, nil, doc, DOCX, "")
+	out, err := r.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.irCache == nil || !out.irCache.cacheable {
-		t.Fatalf("fallback render did not cache: %+v", out.irCache)
+	if out.IRCache == nil || !out.IRCache.cacheable {
+		t.Fatalf("fallback render did not cache: %+v", out.IRCache)
 	}
 	if *calls != 1 {
 		t.Fatalf("fallback alias sharing content reads = %d, want 1", *calls)
 	}
-	h100AssertDestinationImage(t, "fallback alias sharing", out.images, "assets/%61.png", img)
-	h100AssertDestinationImage(t, "fallback alias sharing", out.images, "assets/a.png", img)
+	h100AssertDestinationImage(t, "fallback alias sharing", out.Images, "assets/%61.png", img)
+	h100AssertDestinationImage(t, "fallback alias sharing", out.Images, "assets/a.png", img)
 }
 
 // TestH100PublicationIRCacheTemporaryReadFailureNotFrozen verifies that a
@@ -180,12 +178,12 @@ func TestH100PublicationIRCacheTemporaryReadFailureNotFrozen(t *testing.T) {
 		return nil
 	}
 
-	r := h100Request(root, docPath, nil, doc, publication.PDF, "")
-	out, err := r.render(context.Background())
+	r := h100Request(root, docPath, nil, doc, PDF, "")
+	out, err := r.Render(context.Background())
 	if err != nil {
 		t.Fatalf("render with temporary read failure: %v", err)
 	}
-	if out.irCache != nil {
+	if out.IRCache != nil {
 		t.Fatal("temporary read failure froze an invalid cache")
 	}
 	infoAfter, err := os.Stat(imagePath)
@@ -198,23 +196,23 @@ func TestH100PublicationIRCacheTemporaryReadFailureNotFrozen(t *testing.T) {
 
 	fail = false
 	*calls, *totalBytes, *probes = 0, 0, 0
-	out, err = r.render(context.Background())
+	out, err = r.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.irCache == nil || !out.irCache.cacheable || *calls == 0 {
-		t.Fatalf("recovered render did not rebuild cache: calls=%d cache=%v", *calls, out.irCache)
+	if out.IRCache == nil || !out.IRCache.cacheable || *calls == 0 {
+		t.Fatalf("recovered render did not rebuild cache: calls=%d cache=%v", *calls, out.IRCache)
 	}
 	h100AssertImage(t, "recovered render", out, imgA)
 
-	r.irCache = out.irCache
+	r.IRCache = out.IRCache
 	*calls, *totalBytes, *probes = 0, 0, 0
-	hit, err := r.render(context.Background())
+	hit, err := r.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if *calls != 0 || *totalBytes != 0 || *probes != 1 || hit.irCache != r.irCache {
-		t.Fatalf("recovered cache hit I/O: calls=%d bytes=%d probes=%d reused=%v", *calls, *totalBytes, *probes, hit.irCache == r.irCache)
+	if *calls != 0 || *totalBytes != 0 || *probes != 1 || hit.IRCache != r.IRCache {
+		t.Fatalf("recovered cache hit I/O: calls=%d bytes=%d probes=%d reused=%v", *calls, *totalBytes, *probes, hit.IRCache == r.IRCache)
 	}
 	h100AssertImage(t, "recovered cache hit", hit, imgA)
 }

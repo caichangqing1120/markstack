@@ -113,7 +113,7 @@ func (c activeSurfaceController) finishLiveCommit(draft *liveSpanDraft, raw stri
 	}
 	// Keep stats and the outline on their incremental paths; the preview patch
 	// below reuses the same local snapshot without a full document parse.
-	s.stats.applyLocalLineEdit(before, source, draft.span.Span.Start, draft.span.Span.End, draft.span.Span.Start+len(raw))
+	s.stats.ApplyLocalLineEdit(before, source, draft.span.Span.Start, draft.span.Span.End, draft.span.Span.Start+len(raw))
 	s.outlinePanel.applyTypingShift(before, source, draft.span.Span.Start, draft.span.Span.End, draft.blockKind == markdownedit.Heading)
 	if nextSnapshot == nil || !bytesEqualString(nextSnapshot.Source, source) {
 		nextSnapshot = liveCommitSnapshot(rich, draft, source, raw)

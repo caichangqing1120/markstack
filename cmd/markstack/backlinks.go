@@ -10,6 +10,7 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/icons"
 	"markstack/internal/workspace"
 )
@@ -373,6 +374,6 @@ func (state *model) openBacklink(link workspace.Backlink) {
 	} else {
 		state.deferEditingFocus()
 	}
-	state.recordRecentFile(document.Path)
+	state.recordRecentFiles([]string{document.Path})
 	state.invalidator.Invalidate()
 }

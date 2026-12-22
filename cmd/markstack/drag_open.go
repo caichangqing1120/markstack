@@ -9,6 +9,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/internal/markdownmedia"
 	"markstack/internal/workspace"
 )
 
@@ -67,7 +68,7 @@ func (state *model) handleDroppedPaths(paths []string, x, y float32) error {
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("不是受支持的文档：%s", path)
 		}
-		if isSupportedDropImage(path) {
+		if markdownmedia.IsSupportedDropImage(path) {
 			hasImage = true
 			continue
 		}

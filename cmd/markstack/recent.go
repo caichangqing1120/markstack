@@ -45,7 +45,7 @@ func (state *model) openRecentWorkspace(path string) {
 }
 
 func (state *model) openRecentFile(path string) {
-	opened, err := openFileResult(state, path)
+	opened, err := state.openDocumentsFrom([]string{path}, openFromApplication)
 	if opened {
 		state.persistence.recentOpen = false
 		return
@@ -223,10 +223,6 @@ func (state *persistenceState) enableRecents(store session.RecentStore) error {
 	state.recents = recents
 	state.recentStore = &store
 	return nil
-}
-
-func (state *model) recordRecentFile(path string) {
-	state.recordRecentFiles([]string{path})
 }
 
 func (state *model) recordRecentFiles(paths []string) {

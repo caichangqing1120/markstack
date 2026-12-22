@@ -111,7 +111,7 @@ func TestImageHostSettingsSaveTestAndMask(t *testing.T) {
 	if err := state.imageHost.enableImageHost(store); err != nil {
 		t.Fatal(err)
 	}
-	state.openSettings()
+	state.openSettingsSection(settingsGeneral)
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}

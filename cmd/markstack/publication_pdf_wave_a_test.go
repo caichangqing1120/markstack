@@ -24,14 +24,14 @@ func TestH32PublicationGlyphFindingsFourBucketsZeroFalsePositives(t *testing.T) 
 	var out publicationResult
 	_, err = exportpdf.RenderMarkdownWithOptions([]byte(src), nil, primary, exportpdf.Options{
 		BoldFont: boldFont,
-		Proof:    &out.proof,
+		Proof:    &out.Proof,
 	})
 	if err != nil {
 		t.Fatalf("RenderMarkdownWithOptions failed: %v", err)
 	}
-	out.glyphFindings(context.Background(), src, primary, nil, boldFont)
-	if len(out.issues) != 0 {
-		t.Fatalf("expected zero glyph findings for mixed CJK/mono/trueBold PDF, got: %+v", out.issues)
+	out.GlyphFindings(context.Background(), src, primary, nil, boldFont)
+	if len(out.Issues) != 0 {
+		t.Fatalf("expected zero glyph findings for mixed CJK/mono/trueBold PDF, got: %+v", out.Issues)
 	}
 }
 
@@ -42,7 +42,7 @@ func TestPublicationPDFRenderPassesBoldFontToGlyphFindings(t *testing.T) {
 
 	const src = "# 出版标题 Heading\n\n正文含 **粗体文字 Bold** 与 `code中文`。\n\n```go\n// 中文注释\nvar ok = true\n```\n"
 	state.session.Current().Replace(src)
-	opts := defaultPublicationSettings(state.preferences)
+	opts := publication.DefaultSettings(state.preferences)
 	opts.Target = publication.PDF
 
 	req, err := newPublicationRequest(state, opts, false)
@@ -53,13 +53,13 @@ func TestPublicationPDFRenderPassesBoldFontToGlyphFindings(t *testing.T) {
 	if err != nil {
 		t.Fatalf("publication PDF render failed: %v", err)
 	}
-	for _, issue := range res.issues {
+	for _, issue := range res.Issues {
 		if issue.Kind == "glyph" {
 			t.Fatalf("unexpected glyph issue from publication PDF render: %+v", issue)
 		}
 	}
 
-	// When MARKSTACK_PDF_FONT is explicitly set, buildPDFExportOptions keeps BoldFont nil;
+	// When MARKSTACK_PDF_FONT is explicitly set, publication.BuildPDFExportOptions keeps BoldFont nil;
 	// verify publication_render forwards nil BoldFont explicitly instead of probing system bold.
 	bundled, err := exportpdf.BundledFont()
 	if err != nil {
@@ -74,14 +74,14 @@ func TestPublicationPDFRenderPassesBoldFontToGlyphFindings(t *testing.T) {
 	if err != nil {
 		t.Fatalf("publication PDF render with custom MARKSTACK_PDF_FONT failed: %v", err)
 	}
-	for _, page := range resCustom.proof.Pages {
+	for _, page := range resCustom.Proof.Pages {
 		for _, item := range page {
 			if item.TrueBold {
 				t.Fatalf("expected no TrueBold proof items when custom MARKSTACK_PDF_FONT suppresses BoldFont, got %+v", item)
 			}
 		}
 	}
-	for _, issue := range resCustom.issues {
+	for _, issue := range resCustom.Issues {
 		if issue.Kind == "glyph" {
 			t.Fatalf("unexpected glyph issue with custom primary font: %+v", issue)
 		}

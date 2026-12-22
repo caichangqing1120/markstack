@@ -215,7 +215,7 @@ func configureUpdatePanel(panel *updatePanel, store *session.PreferencesStore, p
 		if !preferencesEnabled() {
 			return
 		}
-		fallback, err := defaultPreferencesStore()
+		fallback, err := session.DefaultPreferencesStore()
 		if err != nil {
 			panel.service, panel.err = nil, err
 			return

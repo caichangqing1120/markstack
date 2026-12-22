@@ -71,7 +71,7 @@ func TestWorkspaceHeaderMenuAndClosePreservesDirtyTabs(t *testing.T) {
 		t.Fatal(err)
 	}
 	clickID(t, driver, openFolderID)
-	canonicalWS := evalPathClean(ws)
+	canonicalWS := workspace.CleanResolvedPath(ws)
 	if state.session.Root != canonicalWS {
 		t.Fatalf("Root = %q, want %q", state.session.Root, canonicalWS)
 	}
@@ -232,7 +232,7 @@ func TestWorkspaceHeaderMenuAndClosePreservesDirtyTabs(t *testing.T) {
 }
 
 func TestWorkspaceParentNavigationAndFilesystemRootGuard(t *testing.T) {
-	base := evalPathClean(t.TempDir())
+	base := workspace.CleanResolvedPath(t.TempDir())
 	child := filepath.Join(base, "sub")
 	if err := os.MkdirAll(child, 0o755); err != nil {
 		t.Fatal(err)
@@ -324,9 +324,9 @@ func TestWorkspaceParentNavigationAndFilesystemRootGuard(t *testing.T) {
 }
 
 func TestFolderContextMenuOpenAsWorkspaceRootAndSwitchFolder(t *testing.T) {
-	parent := evalPathClean(t.TempDir())
+	parent := workspace.CleanResolvedPath(t.TempDir())
 	sub := filepath.Join(parent, "chapters")
-	other := evalPathClean(t.TempDir())
+	other := workspace.CleanResolvedPath(t.TempDir())
 	if err := os.MkdirAll(sub, 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -397,7 +397,7 @@ func TestFolderContextMenuOpenAsWorkspaceRootAndSwitchFolder(t *testing.T) {
 }
 
 func TestCloseWorkspaceFileMenuNativeMenuAndPaletteAvailability(t *testing.T) {
-	ws := evalPathClean(t.TempDir())
+	ws := workspace.CleanResolvedPath(t.TempDir())
 	if err := os.WriteFile(filepath.Join(ws, "a.md"), []byte("# A"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -485,8 +485,8 @@ func TestCloseWorkspaceFileMenuNativeMenuAndPaletteAvailability(t *testing.T) {
 }
 
 func TestDetachWorkspaceWatcherPreservesSharedMultiWindowDaemon(t *testing.T) {
-	rootA := evalPathClean(t.TempDir())
-	rootB := evalPathClean(t.TempDir())
+	rootA := workspace.CleanResolvedPath(t.TempDir())
+	rootB := workspace.CleanResolvedPath(t.TempDir())
 	t.Cleanup(func() {
 		workspace.CloseVaultDaemon(rootA)
 		workspace.CloseVaultDaemon(rootB)
@@ -554,7 +554,7 @@ func TestDetachWorkspaceWatcherPreservesSharedMultiWindowDaemon(t *testing.T) {
 }
 
 func TestWorkspaceHeaderMenuBackdropRestoresFocusInReadMode(t *testing.T) {
-	ws := evalPathClean(t.TempDir())
+	ws := workspace.CleanResolvedPath(t.TempDir())
 	notePath := filepath.Join(ws, "readme.md")
 	if err := os.WriteFile(notePath, []byte("# Title\n\nBody paragraph.\n"), 0o600); err != nil {
 		t.Fatal(err)
@@ -621,7 +621,7 @@ func TestWorkspaceHeaderMenuBackdropRestoresFocusInReadMode(t *testing.T) {
 }
 
 func TestWorkspaceNavigationGuardsActiveIMEComposition(t *testing.T) {
-	base := evalPathClean(t.TempDir())
+	base := workspace.CleanResolvedPath(t.TempDir())
 	ws := filepath.Join(base, "vault")
 	sub := filepath.Join(ws, "nested")
 	if err := os.MkdirAll(sub, 0o755); err != nil {

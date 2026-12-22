@@ -1,10 +1,8 @@
 package main
 
 import (
-	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
@@ -13,22 +11,8 @@ import (
 	"markstack/internal/session"
 )
 
-func (state *model) standaloneDocuments() []*session.Document {
-	var documents []*session.Document
-	for _, document := range state.session.Tabs {
-		if document.Path != "" && state.session.Root != "" {
-			relative, err := filepath.Rel(state.session.Root, document.Path)
-			if err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(filepath.Separator)) && !filepath.IsAbs(relative) {
-				continue
-			}
-		}
-		documents = append(documents, document)
-	}
-	return documents
-}
-
 func (state *model) paintStandaloneDocuments(canvas *gfx.Canvas, palette colors, bounds ui.Rect) float32 {
-	documents := state.standaloneDocuments()
+	documents := state.session.StandaloneDocuments()
 	if len(documents) == 0 {
 		return bounds.Y
 	}

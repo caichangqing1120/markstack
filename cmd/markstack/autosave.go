@@ -224,7 +224,7 @@ func (state *model) saveAutoDocument(index int, document *session.Document) {
 		// Both panels still verify the current disk contents before acting.
 		if p := &state.panels.publication; p.open && p.request.identity.document == document &&
 			p.request.identity.editor == editoradapter.Native(document.Editor) && p.request.identity.path == document.Path &&
-			p.request.revision.Same(previous) && p.request.original == document.SavedText() {
+			p.request.revision.Same(previous) && p.request.Original == document.SavedText() {
 			p.request.revision = document.SavedRevision()
 		}
 		if a := state.media.manager.documentAssets; a != nil && a.document == document &&

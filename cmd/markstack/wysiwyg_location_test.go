@@ -1,13 +1,15 @@
 package main
 
 import (
-	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/markdown"
-	"github.com/vivaui/viva/text"
-	"markstack/internal/markdownedit"
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/vivaui/viva/gfx"
+	"github.com/vivaui/viva/markdown"
+	"github.com/vivaui/viva/text"
+
+	"markstack/internal/markdownedit"
 )
 
 func TestRenderedMappingUsesIntervalsBeforeText(t *testing.T) {
@@ -33,7 +35,7 @@ func TestSourceLocationRevealsHiddenContent(t *testing.T) {
 			state.session.Current().Replace(source)
 			clickID(t, driver, renderedModeID)
 			start := strings.Index(source, "needle")
-			if !state.focusRenderedWorkspaceHit(source, start, start+6) {
+			if !state.focusMarkdownSource(start, start+6, true) {
 				t.Fatal("source location rejected")
 			}
 			if state.mode != renderedMode || state.session.Current().Text() != source || state.message != "" {

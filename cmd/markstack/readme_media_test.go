@@ -13,6 +13,7 @@ import (
 	"markstack/internal/onboarding"
 	"markstack/internal/session"
 	"markstack/internal/syncbackup"
+	"markstack/internal/workspace"
 )
 
 func TestGenerateReadmeHeroMedia(t *testing.T) {
@@ -30,7 +31,7 @@ func TestGenerateReadmeHeroMedia(t *testing.T) {
 	t.Setenv("MARKSTACK_MCP_RUNTIME_PATH", "")
 	t.Setenv(syncbackup.EnvConfigPath, filepath.Join(privDir, "sync.json"))
 
-	wsParent := evalPathClean(t.TempDir())
+	wsParent := workspace.CleanResolvedPath(t.TempDir())
 	wsRoot := filepath.Join(wsParent, "墨栈")
 	if err := os.MkdirAll(wsRoot, 0o755); err != nil {
 		t.Fatal(err)

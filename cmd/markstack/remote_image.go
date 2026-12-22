@@ -12,7 +12,6 @@ import (
 
 	"markstack/internal/aiclient"
 	"markstack/internal/markdownmedia"
-	"markstack/internal/publication"
 	"markstack/internal/remotemedia"
 	"markstack/internal/session"
 )
@@ -130,8 +129,6 @@ func syncRemoteImageResults(state *model) {
 		state.html.images = nil
 	}
 }
-
-func isRemoteImage(destination string) bool { return publication.IsRemoteImage(destination) }
 
 func remotePreviewImage(state *model, destination string) (gfx.Bitmap, remotemedia.Result) {
 	owner := ensureRemoteImages(state)

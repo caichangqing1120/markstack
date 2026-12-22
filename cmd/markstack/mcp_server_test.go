@@ -15,6 +15,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+
 	"markstack/internal/aiclient"
 	"markstack/internal/editproposal"
 	"markstack/internal/exportpdf"
@@ -321,7 +322,7 @@ func TestMCPSettingsSectionScrollMaskAndSave(t *testing.T) {
 	t.Setenv("MARKSTACK_MCP_RUNTIME_PATH", "")
 	state.preferences.Labs.MCPServer = true
 	state.mcpCoord().loadAIConfig()
-	state.openSettings()
+	state.openSettingsSection(settingsGeneral)
 	pumpProposal(t, driver)
 	if settingsAbout != 4 || settingsAI != 5 || settingsMCP != 6 {
 		t.Fatalf("settings sections changed: about=%v AI=%v MCP=%v", settingsAbout, settingsAI, settingsMCP)

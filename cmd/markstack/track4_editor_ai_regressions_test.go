@@ -183,7 +183,7 @@ func TestTrack4ImageAssetFormatsPreserveRawBytes(t *testing.T) {
 	if err := os.WriteFile(jpgPath, jpgBuf.Bytes(), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	gotJPG, _, extJPG, err := readMarkdownImageAsset(jpgPath)
+	gotJPG, _, extJPG, err := markdownmedia.ReadImageAsset(jpgPath)
 	if err != nil || extJPG != ".jpg" || !bytes.Equal(gotJPG, jpgBuf.Bytes()) {
 		t.Fatalf("JPEG not preserved raw: ext=%q err=%v same=%v", extJPG, err, bytes.Equal(gotJPG, jpgBuf.Bytes()))
 	}
@@ -198,7 +198,7 @@ func TestTrack4ImageAssetFormatsPreserveRawBytes(t *testing.T) {
 	if err := os.WriteFile(gifPath, gifBuf.Bytes(), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	gotGIF, _, extGIF, err := readMarkdownImageAsset(gifPath)
+	gotGIF, _, extGIF, err := markdownmedia.ReadImageAsset(gifPath)
 	if err != nil || extGIF != ".gif" || !bytes.Equal(gotGIF, gifBuf.Bytes()) {
 		t.Fatalf("GIF not preserved raw: ext=%q err=%v", extGIF, err)
 	}
@@ -210,20 +210,20 @@ func TestTrack4ImageAssetFormatsPreserveRawBytes(t *testing.T) {
 	if err := os.WriteFile(svgPath, svgRaw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if data, _, ext, err := readMarkdownImageAsset(svgPath); err != nil || ext != ".svg" || !bytes.Equal(data, svgRaw) {
+	if data, _, ext, err := markdownmedia.ReadImageAsset(svgPath); err != nil || ext != ".svg" || !bytes.Equal(data, svgRaw) {
 		t.Fatalf("safe static SVG changed or rejected: %v", err)
 	}
 	webpPath := filepath.Join(dir, "photo.webp")
 	if err := os.WriteFile(webpPath, []byte("RIFF\x16\x00\x00\x00WEBPVP8X\x0a\x00\x00\x00\x00\x00\x00\x00\xbf\x0f\x00\xcf\x0b\x00"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := readMarkdownImageAsset(webpPath); err == nil {
+	if _, _, _, err := markdownmedia.ReadImageAsset(webpPath); err == nil {
 		t.Fatal("expected .webp asset to be rejected")
 	}
-	if !isSupportedDropImage("a.webp") || !isSupportedDropImage("a.svg") {
+	if !markdownmedia.IsSupportedDropImage("a.webp") || !markdownmedia.IsSupportedDropImage("a.svg") {
 		t.Fatal("verified .webp and .svg must be available to drop/picker")
 	}
-	if !isSupportedDropImage("a.png") || !isSupportedDropImage("a.jpg") || !isSupportedDropImage("a.jpeg") || !isSupportedDropImage("a.gif") {
+	if !markdownmedia.IsSupportedDropImage("a.png") || !markdownmedia.IsSupportedDropImage("a.jpg") || !markdownmedia.IsSupportedDropImage("a.jpeg") || !markdownmedia.IsSupportedDropImage("a.gif") {
 		t.Fatal("expected .png/.jpg/.jpeg/.gif to remain supported drop images")
 	}
 
@@ -232,7 +232,7 @@ func TestTrack4ImageAssetFormatsPreserveRawBytes(t *testing.T) {
 	if err := os.WriteFile(png5kPath, png5kRaw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	got5K, _, ext5K, err := readMarkdownImageAsset(png5kPath)
+	got5K, _, ext5K, err := markdownmedia.ReadImageAsset(png5kPath)
 	if err != nil || ext5K != ".png" || !bytes.Equal(got5K, png5kRaw) {
 		t.Fatalf("5120x10 5K PNG rejected: ext=%q err=%v", ext5K, err)
 	}
@@ -596,7 +596,7 @@ func TestTrack4PanelsPerfHistoryRestoreStatsAndExtract(t *testing.T) {
 	if err := os.MkdirAll(subDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	subStem, err := createUniqueExtractedNote(extractDir, subDir, "part", []byte("# Part\n"))
+	subStem, err := workspace.CreateUniqueExtractedNote(extractDir, subDir, "part", []byte("# Part\n"))
 	if err != nil || subStem != "part" {
 		t.Fatalf("subdirectory createUniqueExtractedNote = (%q, %v), want (part, nil)", subStem, err)
 	}

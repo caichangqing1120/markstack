@@ -11,6 +11,7 @@ import (
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/icons"
 	"markstack/internal/markdownedit"
@@ -227,9 +228,9 @@ func (panel *outlinePanel) visibleRows(query string) []int {
 func (state *model) outlinePosition() int {
 	panel := &state.outlinePanel
 	current := state.session.Current()
-	state.stats.updateSummary(current.CommittedText())
+	state.stats.Update(current.CommittedText())
 	caret := outlineCaret{mode: state.mode, block: -1, caret: current.Editor.Caret()}
-	caret.position = state.stats.byteAt(caret.caret)
+	caret.position = state.stats.ByteAt(caret.caret)
 	if state.mode == renderedMode {
 		switch {
 		case state.rich.active:

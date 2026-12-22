@@ -86,7 +86,7 @@ func TestV20TopTierFiveBattlesHeadlessSuite(t *testing.T) {
 	state.preferences.Labs.CSVGrid = true
 	state.preferences.Labs.FocusTimer = true
 	state.preferences.Labs.MCPServer = true
-	wsRoot := evalPathClean(t.TempDir())
+	wsRoot := workspace.CleanResolvedPath(t.TempDir())
 
 	capture := func(name string, width, height int, dark bool) {
 		t.Helper()

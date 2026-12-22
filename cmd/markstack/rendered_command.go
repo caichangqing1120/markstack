@@ -11,6 +11,7 @@ import (
 
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
+	"markstack/internal/editorcore"
 	"markstack/internal/htmltomd"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownedit/command"
@@ -492,13 +493,6 @@ func (state *model) applyRenderedSelectionCommand(inserted string, split bool) g
 	return applyMarkdownCommandWithSelection(state, sel, r, false)
 }
 
-// commandOrdinaryReplacement is used only by the established literal block
-// typing path, preserving the input editor's composition/typing history.
-func (state *model) commandOrdinaryReplacement(source string, block markdownedit.Block, value string) ([]byte, error) {
-	next, _, _, err := state.commandOrdinaryReplacementWithPatch(source, block, value)
-	return next, err
-}
-
 func (state *model) commandOrdinaryReplacementWithPatch(source string, block markdownedit.Block, value string) ([]byte, session.Patch, bool, error) {
 	switch block.Kind {
 	case markdownedit.Paragraph, markdownedit.Heading, markdownedit.Quote, markdownedit.ListItem:
@@ -515,7 +509,7 @@ func (state *model) commandOrdinaryReplacementWithPatch(source string, block mar
 		if patch, ok := markdownedit.PlanOrdinaryBlockPatch(snapshot.Source, block, value); ok {
 			var nextSnapshot *markdownedit.Snapshot
 			var err error
-			if len(source) >= localIncrementalThreshold {
+			if len(source) >= editorcore.LocalIncrementalThreshold {
 				nextSnapshot, err = state.preview.typingBuffer.Reparse(snapshot, patch.Start, patch.End, patch.Text, markdownedit.Span{Start: patch.Start, End: patch.End})
 			} else {
 				nextSnapshot, err = snapshot.Reparse(patch.Start, patch.End, patch.Text, true)
@@ -545,7 +539,7 @@ func (state *model) commandOrdinaryReplacementWithPatch(source string, block mar
 	}
 	sel := editing.TextSelection(block.Start+p.Start, block.Start+p.End)
 	var buffer *markdownedit.TypingBuffer
-	if len(source) >= localIncrementalThreshold && state.preview.source == source && state.preview.sourceSnapshot == state.rich.commandSnapshot {
+	if len(source) >= editorcore.LocalIncrementalThreshold && state.preview.source == source && state.preview.sourceSnapshot == state.rich.commandSnapshot {
 		buffer = &state.preview.typingBuffer
 	}
 	r := command.InsertTextBuffered(snapshot, sel, p.Text, state.session.Current().Newline(), buffer)

@@ -195,7 +195,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		state.invalidator.Invalidate()
 	}
 	state.preview.hooks.onOpenTransclusion = func(target, section string) {
-		state.openTranscludedTarget(target, section)
+		state.followMarkdownLink(workspace.WikiLinkDestination(target, section))
 	}
 	state.preview.hooks.onToggleFrontBool = nil
 	// Existing Markdown cards allow a single boolean toggle while reading.
@@ -310,8 +310,8 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 			state.preview.editingInline = editingInline
 			state.preview.composingInline = composing
 			tLinks := perfTraceStart()
-			state.localLinks.update(source)
-			state.localLinks.project(&state.parsed)
+			state.localLinks.Update(source)
+			projectMarkdownLinks(&state.localLinks, &state.parsed)
 			perfTracePhase("localLinks", tLinks, "")
 			state.preview.sourceBlocks = sourceBlocks
 			normalizeRenderedTasks(&state.parsed, sourceBlocks)

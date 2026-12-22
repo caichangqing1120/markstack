@@ -18,6 +18,7 @@ import (
 
 	"markstack/internal/keybindings"
 	"markstack/internal/session"
+	"markstack/internal/workspace"
 )
 
 func TestSettingsPersistAppearanceAndSeparateSourceReadingSizes(t *testing.T) {
@@ -493,7 +494,7 @@ func TestSettingsSectionsScrollWithoutOverlappingControls(t *testing.T) {
 				if err := driver.Resize(size.width, size.height); err != nil {
 					t.Fatal(err)
 				}
-				state.openSettings()
+				state.openSettingsSection(settingsGeneral)
 				if err := driver.Pump(); err != nil {
 					t.Fatal(err)
 				}
@@ -961,7 +962,7 @@ func TestSettingsV127AppearancePopover312AndThemes(t *testing.T) {
 }
 
 func TestSettingsV127TwoColumnControlsAndSearchKeywords(t *testing.T) {
-	wsRoot := evalPathClean(t.TempDir())
+	wsRoot := workspace.CleanResolvedPath(t.TempDir())
 	themeDir := filepath.Join(wsRoot, ".markstack", "themes")
 	if err := os.MkdirAll(themeDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -981,7 +982,7 @@ func TestSettingsV127TwoColumnControlsAndSearchKeywords(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	state.openSettings()
+	state.openSettingsSection(settingsGeneral)
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}

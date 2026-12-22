@@ -8,7 +8,9 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
+	"markstack/internal/markdownmedia"
 	"markstack/internal/workspace"
 )
 
@@ -79,7 +81,7 @@ func (state *model) insertMediaImage(relative string) error {
 		return err
 	}
 	imageURL := (&url.URL{Path: filepath.ToSlash(destination)}).String()
-	markup := prefix + "![" + sanitizeMarkdownImageAlt(clean) + "](<" + imageURL + ">)" + suffix
+	markup := prefix + "![" + markdownmedia.ImageAlt(clean) + "](<" + imageURL + ">)" + suffix
 	if err := applyMarkdownImageCommand(current, start, end, markdownImageCommand(current, start, end, markup, rendered)); err != nil {
 		return err
 	}

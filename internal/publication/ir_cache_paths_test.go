@@ -1,4 +1,4 @@
-package main
+package publication
 
 import (
 	"bytes"
@@ -7,7 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"markstack/internal/publication"
+	"markstack/internal/markdownmedia"
+
 	"markstack/internal/workspace"
 )
 
@@ -27,28 +28,28 @@ func TestH100PublicationIRCacheWorkspaceFallbackPathOverride(t *testing.T) {
 	h100Write(t, rootImage, imgA)
 	calls, totalBytes, probes := h100InstallCounters(t)
 
-	r := h100Request(root, docPath, nil, doc, publication.PDF, "")
-	controlA, err := r.render(context.Background())
+	r := h100Request(root, docPath, nil, doc, PDF, "")
+	controlA, err := r.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if controlA.irCache == nil || len(controlA.irCache.localDeps) != 1 {
-		t.Fatalf("fallback render did not cache: %+v", controlA.irCache)
+	if controlA.IRCache == nil || len(controlA.IRCache.localDeps) != 1 {
+		t.Fatalf("fallback render did not cache: %+v", controlA.IRCache)
 	}
-	dep := controlA.irCache.localDeps[0]
+	dep := controlA.IRCache.localDeps[0]
 	if !dep.present || dep.resolvedAbs != filepath.Clean(rootImage) {
 		t.Fatalf("fallback resolved path = %+v, want %s", dep, filepath.Clean(rootImage))
 	}
-	r.irCache = controlA.irCache
+	r.IRCache = controlA.IRCache
 	*calls, *totalBytes, *probes = 0, 0, 0
-	hit, err := r.render(context.Background())
+	hit, err := r.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if *calls != 0 || *totalBytes != 0 || *probes != 1 {
 		t.Fatalf("fallback hit I/O: calls=%d bytes=%d probes=%d", *calls, *totalBytes, *probes)
 	}
-	if hit.irCache != controlA.irCache {
+	if hit.IRCache != controlA.IRCache {
 		t.Fatal("fallback hit did not reuse cache")
 	}
 	h100AssertImage(t, "fallback hit", hit, imgA)
@@ -57,35 +58,35 @@ func TestH100PublicationIRCacheWorkspaceFallbackPathOverride(t *testing.T) {
 	// workspace fallback; the old root image is unchanged but the cache must miss.
 	h100Write(t, subImage, imgB)
 	*calls, *totalBytes, *probes = 0, 0, 0
-	updated, err := r.render(context.Background())
+	updated, err := r.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if *calls == 0 || *totalBytes != len(imgB) {
 		t.Fatalf("new document-dir image was not read: calls=%d bytes=%d", *calls, *totalBytes)
 	}
-	if updated.irCache == nil || len(updated.irCache.localDeps) != 1 {
-		t.Fatalf("updated render did not cache: %+v", updated.irCache)
+	if updated.IRCache == nil || len(updated.IRCache.localDeps) != 1 {
+		t.Fatalf("updated render did not cache: %+v", updated.IRCache)
 	}
-	if got := updated.irCache.localDeps[0].resolvedAbs; got != filepath.Clean(subImage) {
+	if got := updated.IRCache.localDeps[0].resolvedAbs; got != filepath.Clean(subImage) {
 		t.Fatalf("updated resolved path = %s, want %s", got, filepath.Clean(subImage))
 	}
 	h100AssertImage(t, "updated render", updated, imgB)
-	controlBReq := h100Request(root, docPath, nil, doc, publication.PDF, "")
-	controlB, err := controlBReq.render(context.Background())
+	controlBReq := h100Request(root, docPath, nil, doc, PDF, "")
+	controlB, err := controlBReq.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	h100AssertProofMatches(t, "updated render", updated, controlB)
 
-	r.irCache = updated.irCache
+	r.IRCache = updated.IRCache
 	*calls, *totalBytes, *probes = 0, 0, 0
-	finalHit, err := r.render(context.Background())
+	finalHit, err := r.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if *calls != 0 || *totalBytes != 0 || *probes != 1 || finalHit.irCache != updated.irCache {
-		t.Fatalf("updated hit I/O: calls=%d bytes=%d probes=%d reused=%v", *calls, *totalBytes, *probes, finalHit.irCache == updated.irCache)
+	if *calls != 0 || *totalBytes != 0 || *probes != 1 || finalHit.IRCache != updated.IRCache {
+		t.Fatalf("updated hit I/O: calls=%d bytes=%d probes=%d reused=%v", *calls, *totalBytes, *probes, finalHit.IRCache == updated.IRCache)
 	}
 	h100AssertImage(t, "updated hit", finalHit, imgB)
 }
@@ -104,42 +105,42 @@ func TestH100PublicationIRCacheURLCodedPath(t *testing.T) {
 	h100Write(t, imagePath, imgA)
 	calls, totalBytes, probes := h100InstallCounters(t)
 
-	r := h100Request(root, docPath, nil, doc, publication.PDF, "")
-	first, err := r.render(context.Background())
+	r := h100Request(root, docPath, nil, doc, PDF, "")
+	first, err := r.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.irCache == nil || len(first.irCache.localDeps) != 1 || !first.irCache.localDeps[0].present {
-		t.Fatalf("encoded path render did not cache: %+v", first.irCache)
+	if first.IRCache == nil || len(first.IRCache.localDeps) != 1 || !first.IRCache.localDeps[0].present {
+		t.Fatalf("encoded path render did not cache: %+v", first.IRCache)
 	}
-	if got := first.irCache.localDeps[0].resolvedAbs; got != filepath.Clean(imagePath) {
+	if got := first.IRCache.localDeps[0].resolvedAbs; got != filepath.Clean(imagePath) {
 		t.Fatalf("encoded resolved path = %s, want %s", got, filepath.Clean(imagePath))
 	}
 	h100AssertImage(t, "encoded first render", first, imgA)
-	r.irCache = first.irCache
+	r.IRCache = first.IRCache
 	*calls, *totalBytes, *probes = 0, 0, 0
-	hit, err := r.render(context.Background())
+	hit, err := r.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if *calls != 0 || *totalBytes != 0 || *probes != 1 || hit.irCache != first.irCache {
-		t.Fatalf("encoded hit I/O: calls=%d bytes=%d probes=%d reused=%v", *calls, *totalBytes, *probes, hit.irCache == first.irCache)
+	if *calls != 0 || *totalBytes != 0 || *probes != 1 || hit.IRCache != first.IRCache {
+		t.Fatalf("encoded hit I/O: calls=%d bytes=%d probes=%d reused=%v", *calls, *totalBytes, *probes, hit.IRCache == first.IRCache)
 	}
 	h100AssertImage(t, "encoded hit", hit, imgA)
 
 	h100Write(t, imagePath, imgB)
 	*calls, *totalBytes, *probes = 0, 0, 0
-	updated, err := r.render(context.Background())
+	updated, err := r.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if *calls == 0 || *totalBytes != len(imgB) || updated.irCache == nil {
-		t.Fatalf("encoded path change did not invalidate: calls=%d bytes=%d cache=%v", *calls, *totalBytes, updated.irCache)
+	if *calls == 0 || *totalBytes != len(imgB) || updated.IRCache == nil {
+		t.Fatalf("encoded path change did not invalidate: calls=%d bytes=%d cache=%v", *calls, *totalBytes, updated.IRCache)
 	}
 	h100AssertImage(t, "encoded updated render", updated, imgB)
-	r.irCache = updated.irCache
+	r.IRCache = updated.IRCache
 	*calls, *totalBytes, *probes = 0, 0, 0
-	if _, err := r.render(context.Background()); err != nil {
+	if _, err := r.Render(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if *calls != 0 || *totalBytes != 0 || *probes != 1 {
@@ -155,26 +156,26 @@ func TestH100CountersObserveDirectReadsAndProbes(t *testing.T) {
 	img := h100PNG(t, color.RGBA{40, 80, 160, 255}, 24, 16)
 	h100Write(t, imagePath, img)
 	calls, totalBytes, probes := h100InstallCounters(t)
-	r := h100Request(root, docPath, nil, "", publication.PDF, "")
-	access := r.access
+	r := h100Request(root, docPath, nil, "", PDF, "")
+	access := r.Access
 
 	// Direct workspace reads bypass the publication loader and must still be
 	// counted at the real I/O boundary.
-	data, resolved, err := workspace.ReadAssetWithPath(access.root, access.path, access.saved, "assets/a.png")
+	data, resolved, err := workspace.ReadAssetWithPath(access.Root, access.Path, access.Saved, "assets/a.png")
 	if err != nil || !bytes.Equal(data, img) || resolved == "" {
 		t.Fatalf("direct read failed: resolved=%q err=%v", resolved, err)
 	}
 	if *calls != 1 || *totalBytes != len(img) || *probes != 0 {
 		t.Fatalf("direct read counters: calls=%d bytes=%d probes=%d", *calls, *totalBytes, *probes)
 	}
-	probed, err := workspace.ProbeAssetWithPath(access.root, access.path, access.saved, "assets/a.png")
+	probed, err := workspace.ProbeAssetWithPath(access.Root, access.Path, access.Saved, "assets/a.png")
 	if err != nil || probed == "" {
 		t.Fatalf("direct probe failed: resolved=%q err=%v", probed, err)
 	}
 	if *calls != 1 || *totalBytes != len(img) || *probes != 1 {
 		t.Fatalf("direct probe counters: calls=%d bytes=%d probes=%d", *calls, *totalBytes, *probes)
 	}
-	if _, _, err := readDocumentImageAt(access.root, access.path, access.saved, "assets/a.png", access.roots); err != nil {
+	if _, _, err := markdownmedia.ReadImageAt(access.Root, access.Path, access.Saved, "assets/a.png", access.Roots); err != nil {
 		t.Fatal(err)
 	}
 	if *calls != 2 || *totalBytes != 2*len(img) || *probes != 1 {

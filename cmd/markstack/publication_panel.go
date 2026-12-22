@@ -14,9 +14,11 @@ import (
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/exporthtml"
 	"markstack/internal/exporttemplate"
+	"markstack/internal/markdownmedia"
 	"markstack/internal/publication"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
@@ -40,13 +42,13 @@ type publicationPanel struct {
 	expanded                                 string
 	open, selection, returning               bool
 	saving                                   bool
-	options                                  publicationSettings
+	options                                  publication.Settings
 	request                                  publicationRequest
 	scan                                     panelScan[publicationResult]
 	result                                   publicationResult
 	err                                      error
 	message                                  string
-	receipt                                  *uploadReceipt
+	receipt                                  *publication.UploadReceipt
 	uploading                                panelScan[exporthtml.PublishResult]
 	page, previousPage                       int
 	wheel                                    float32
@@ -58,7 +60,7 @@ type publicationPanel struct {
 	status                                   publicationStatus
 	repair                                   *publicationRepair
 	applied                                  *appliedRepair
-	irCache                                  *publicationIRCache
+	irCache                                  *publication.IRCache
 }
 
 type publicationStatus struct {
@@ -85,9 +87,9 @@ func openPublication(s *model) {
 	if p.open {
 		return
 	}
-	resume := p.returning && !p.request.manuscript && p.request.identity.document == d
+	resume := p.returning && !p.request.Manuscript && p.request.identity.document == d
 	if !resume {
-		p.options = loadPublicationSettings(s, d)
+		p.options = publication.LoadProfile(s.settingsStore, s.preferences, d)
 		p.receipt = nil
 		p.page, p.scroll, p.issueScroll = 0, 0, 0
 	}
@@ -111,20 +113,20 @@ func (p *publicationPanel) start(s *model, r publicationRequest) {
 	p.stopRepair()
 	// Refreshing the same proof retains approved choices. A new document,
 	// layout or preview session must opt in to compatibility labels again.
-	if p.applied != nil && p.request.matches(s) && p.request.sameLayout(r) {
-		r.repairs = p.request.repairs
+	if p.applied != nil && p.request.matches(s) && p.request.SameLayout(r.Build) {
+		r.Repairs = p.request.Repairs
 	} else {
 		p.applied = nil
 	}
 	p.expanded = ""
 	p.uploading.stop()
-	if r.options.Target == publication.WeChat {
-		if !p.receipt.matches(s.imageHost.cfg) {
-			p.receipt = newUploadReceipt(s)
+	if r.Options.Target == publication.WeChat {
+		if !p.receipt.Matches(s.imageHost.cfg) {
+			p.receipt = publication.NewUploadReceipt(s.imageHost.cfg, s.imageHost.upload)
 		}
-		r.receipt = p.receipt
+		r.Receipt = p.receipt
 	}
-	r.irCache = p.irCache
+	r.IRCache = p.irCache
 	p.request = r
 	p.err, p.wheel = nil, 0
 	p.result = publicationResult{}
@@ -141,7 +143,7 @@ func (p *publicationPanel) start(s *model, r publicationRequest) {
 	})
 }
 
-func (p *publicationPanel) buildManuscriptRequest(s *model, root, bookTitle string, chapters []workspace.BinderChapter, opts publicationSettings) (publicationRequest, error) {
+func (p *publicationPanel) buildManuscriptRequest(s *model, root, bookTitle string, chapters []workspace.BinderChapter, opts publication.Settings) (publicationRequest, error) {
 	if strings.TrimSpace(root) == "" || !opts.Valid() {
 		return publicationRequest{}, os.ErrInvalid
 	}
@@ -156,39 +158,39 @@ func (p *publicationPanel) buildManuscriptRequest(s *model, root, bookTitle stri
 	}
 	anchor := filepath.Join(root, "_binder_anchor.md")
 	src := string(compiled)
-	r := publicationRequest{
-		access: assetAccess{
-			root:  root,
-			path:  anchor,
-			saved: anchor,
-			roots: append([]string(nil), s.imageHost.cfg.Local.AuthorizedRoots...),
+	r := publicationRequest{Build: publication.Build{
+		Access: markdownmedia.Access{
+			Root:  root,
+			Path:  anchor,
+			Saved: anchor,
+			Roots: append([]string(nil), s.imageHost.cfg.Local.AuthorizedRoots...),
 		},
-		title:              bookTitle,
-		original:           src,
-		source:             src,
-		offset:             -1,
-		manuscript:         true,
-		manuscriptRoot:     root,
-		manuscriptChapters: slices.Clone(chapters),
-		options:            opts,
-		prefs:              s.preferences,
-		html:               htmlOutputOptions(s),
-		profile:            opts.Template(s.preferences.ExportTemplates),
-		locale:             s.effectiveLocale(),
-	}
-	if !opts.Channel() && s.preferences.ExportCachedRemoteImages && strings.Contains(r.source, "://") {
+		Title:              bookTitle,
+		Original:           src,
+		Source:             src,
+		Offset:             -1,
+		Manuscript:         true,
+		ManuscriptRoot:     root,
+		ManuscriptChapters: slices.Clone(chapters),
+		Options:            opts,
+		Prefs:              s.preferences,
+		HTML:               publication.HTMLOptions(&s.preferences, exportThemeSnapshot(s)),
+		Profile:            opts.Template(s.preferences.ExportTemplates),
+		Locale:             s.effectiveLocale(),
+	}}
+	if !opts.Channel() && s.preferences.ExportCachedRemoteImages && strings.Contains(r.Source, "://") {
 		owner := ensureRemoteImages(s)
 		if owner.err != nil {
 			return publicationRequest{}, owner.err
 		}
-		r.cached = owner.cache.ReadCached
-		r.remoteMeta = owner.cache.CachedMeta
+		r.Cached = owner.cache.ReadCached
+		r.RemoteMeta = owner.cache.CachedMeta
 	}
 	return r, nil
 }
 
 func (p *publicationPanel) openManuscript(s *model, root, bookTitle string, chapters []workspace.BinderChapter) error {
-	opts := defaultPublicationSettings(s.preferences)
+	opts := publication.DefaultSettings(s.preferences)
 	req, err := p.buildManuscriptRequest(s, root, bookTitle, chapters, opts)
 	if err != nil {
 		return err
@@ -214,8 +216,8 @@ func (p *publicationPanel) refresh(s *model) {
 		req publicationRequest
 		err error
 	)
-	if p.request.manuscript {
-		req, err = p.buildManuscriptRequest(s, p.request.manuscriptRoot, p.request.title, p.request.manuscriptChapters, p.options)
+	if p.request.Manuscript {
+		req, err = p.buildManuscriptRequest(s, p.request.ManuscriptRoot, p.request.Title, p.request.ManuscriptChapters, p.options)
 	} else {
 		req, err = newPublicationRequest(s, p.options, p.selection)
 	}
@@ -230,10 +232,10 @@ func (p *publicationPanel) refresh(s *model) {
 
 func (p *publicationPanel) close(s *model, back bool) {
 	p.stop()
-	if p.request.manuscript {
+	if p.request.Manuscript {
 		back = false
 	} else if p.request.identity.document != nil && p.request.identity.document == s.session.Current() {
-		if err := savePublicationSettings(s, p.request.identity.document, p.options); err != nil {
+		if err := publication.SaveProfile(s.settingsStore, p.request.identity.document, p.options); err != nil {
 			s.message = err.Error()
 		}
 	}
@@ -257,7 +259,7 @@ func (p *publicationPanel) drain(s *model) {
 	if !p.open {
 		return
 	}
-	if !p.request.manuscript && p.request.identity.document != s.session.Current() {
+	if !p.request.Manuscript && p.request.identity.document != s.session.Current() {
 		p.close(s, false)
 		return
 	}
@@ -273,10 +275,10 @@ func (p *publicationPanel) drain(s *model) {
 	if r, ok := p.scan.receive(); ok {
 		p.result, p.err = r.data, r.err
 		if r.err == nil {
-			p.irCache = r.data.irCache
+			p.irCache = r.data.IRCache
 		}
 		p.width = 0
-		p.page = min(p.page, max(0, len(p.result.proof.Pages)-1))
+		p.page = min(p.page, max(0, len(p.result.Proof.Pages)-1))
 		if p.options.Mode == 1 {
 			p.page -= p.page % 2
 		}
@@ -286,12 +288,12 @@ func (p *publicationPanel) drain(s *model) {
 			p.message = s.imageHostErrorText(r.err)
 			return
 		}
-		p.result.clip = r.data
+		p.result.Clip = r.data
 		p.message = fmt.Sprintf(s.local("上传成功 %d 张，待处理 %d 张", "%d uploaded, %d pending"), r.data.UploadedCount, len(r.data.LocalImagesPending))
 		if r.err != nil {
 			p.message = s.imageHostErrorText(r.err) + " · " + p.message
 		}
-		p.result.updatePending()
+		p.result.UpdatePending()
 	}
 }
 
@@ -329,13 +331,13 @@ func (p *publicationPanel) save(s *model, pick func(vivaapp.SaveFileOptions) (st
 		return err
 	}
 	if p.options.Channel() {
-		if !finishPublishCopy(s, exporthtml.PublishPreset(p.options.Target), p.result.clip, nil) {
+		if !finishPublishCopy(s, exporthtml.PublishPreset(p.options.Target), p.result.Clip, nil) {
 			return errors.New(s.message)
 		}
 		return nil
 	}
 	ext := string(p.options.Target)
-	title := p.request.title
+	title := p.request.Title
 	path, err := pick(vivaapp.SaveFileOptions{Title: s.local("保存预览结果", "Save preview output"), SuggestedName: strings.TrimSuffix(title, filepath.Ext(title)) + "." + ext, DefaultExtension: ext})
 	if err != nil {
 		return err
@@ -357,11 +359,11 @@ func (p *publicationPanel) save(s *model, pick func(vivaapp.SaveFileOptions) (st
 	}
 	switch p.options.Target {
 	case publication.PDF:
-		err = workspace.WriteExportPDF(path, p.result.data)
+		err = workspace.WriteExportPDF(path, p.result.Data)
 	case publication.DOCX:
-		err = workspace.WriteExportDOCX(path, p.result.data)
+		err = workspace.WriteExportDOCX(path, p.result.Data)
 	case publication.HTML:
-		err = workspace.WriteExportHTML(path, p.result.data)
+		err = workspace.WriteExportHTML(path, p.result.Data)
 	default:
 		return os.ErrInvalid
 	}
@@ -391,23 +393,23 @@ func (p *publicationPanel) upload(s *model) {
 		p.message = err.Error()
 		return
 	}
-	if !p.receipt.matches(s.imageHost.cfg) {
+	if !p.receipt.Matches(s.imageHost.cfg) {
 		p.refresh(s)
 		return
 	}
-	r, receipt, preview := p.request, p.receipt, p.result.upload
+	r, receipt, preview := p.request, p.receipt, p.result.Upload
 	p.uploading.start(s.invalidator.Invalidate, func(ctx context.Context) (exporthtml.PublishResult, error) {
-		return r.uploadImages(ctx, receipt, preview)
+		return r.UploadImages(ctx, receipt, preview)
 	})
 }
 
 func (p *publicationPanel) jump(s *model, at int) {
 	r := p.request
-	if r.manuscript || !r.matches(s) || r.offset < 0 || at < 0 || at > len(r.source) || r.rich {
+	if r.Manuscript || !r.matches(s) || r.Offset < 0 || at < 0 || at > len(r.Source) || r.Rich {
 		return
 	}
-	offset := at + r.offset
-	if offset > len(r.original) {
+	offset := at + r.Offset
+	if offset > len(r.Original) {
 		return
 	}
 	p.close(s, true)
@@ -416,11 +418,11 @@ func (p *publicationPanel) jump(s *model, at int) {
 
 func (p *publicationPanel) fix(s *model, issue publication.Issue) {
 	r := p.request
-	if r.manuscript || issue.Replacement == "" || r.offset < 0 || p.verify(s) != nil || s.mode == readMode || r.rich {
+	if r.Manuscript || issue.Replacement == "" || r.Offset < 0 || p.verify(s) != nil || s.mode == readMode || r.Rich {
 		return
 	}
-	start, end := r.offset+issue.Start, r.offset+issue.End
-	if start < 0 || end > len(r.original) || start >= end || r.original[start:end] != issue.Replacement+issue.Replacement {
+	start, end := r.Offset+issue.Start, r.Offset+issue.End
+	if start < 0 || end > len(r.Original) || start >= end || r.Original[start:end] != issue.Replacement+issue.Replacement {
 		return
 	}
 	d := s.session.Current()
@@ -440,7 +442,7 @@ func (p *publicationPanel) turnPage(direction int) {
 		step = 2
 	}
 	next := p.page + direction*step
-	if next >= 0 && next < len(p.result.proof.Pages) {
+	if next >= 0 && next < len(p.result.Proof.Pages) {
 		p.page, p.scroll, p.wheel = next, 0, 0
 	}
 }
@@ -533,13 +535,13 @@ func (p *publicationPanel) updateStatus(s *model) {
 		if source == "" || len(source) > 1<<20 {
 			return
 		}
-		req := publicationRequest{access: assetAccess{s.session.Root, d.Path, d.SavedLocation(), append([]string(nil), s.imageHost.cfg.Local.AuthorizedRoots...)}, original: source, source: source}
+		req := publication.Build{Access: markdownmedia.Access{Root: s.session.Root, Path: d.Path, Saved: d.SavedLocation(), Roots: append([]string(nil), s.imageHost.cfg.Local.AuthorizedRoots...)}, Original: source, Source: source}
 		st.scan.start(s.invalidator.Invalidate, func(ctx context.Context) ([]publication.Issue, error) {
 			select {
 			case <-ctx.Done():
 				return nil, ctx.Err()
 			case <-time.After(950 * time.Millisecond):
-				return req.check(ctx, true)
+				return req.Check(ctx, true)
 			}
 		})
 	}

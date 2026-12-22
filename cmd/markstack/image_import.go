@@ -11,10 +11,11 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
-	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/cmd/markstack/editoradapter"
+	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/imagehost"
+	"markstack/internal/markdownmedia"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -61,7 +62,7 @@ func readImageImportItems(paths []string) ([]imageImportItem, error) {
 	items := make([]imageImportItem, 0, len(paths))
 	total := 0
 	for _, path := range paths {
-		data, alt, ext, err := readMarkdownImageAsset(path)
+		data, alt, ext, err := markdownmedia.ReadImageAsset(path)
 		if err != nil {
 			return nil, err
 		}
@@ -117,7 +118,7 @@ func defaultLocalImageConfig(cfg imagehost.LocalConfig) bool {
 
 func writeConfiguredImage(current *session.Document, cfg imagehost.LocalConfig, item *imageImportItem) (string, error) {
 	if defaultLocalImageConfig(cfg) {
-		return writeLocalImageAsset(current.Path, current.SavedLocation(), item.data, item.ext)
+		return markdownmedia.WriteLocalImageAsset(current.Path, current.SavedLocation(), item.data, item.ext)
 	}
 	target, err := cfg.Target(current.Path, item.name, item.data, time.Now())
 	if err != nil {
@@ -206,7 +207,7 @@ func startNextImageImport(state *model) {
 		if upload == nil {
 			upload = imagehost.Upload
 		}
-		cfg, name, data, kind := batch.cfg, item.name, item.data, imageMimeForExt(item.ext)
+		cfg, name, data, kind := batch.cfg, item.name, item.data, markdownmedia.ImageMimeForExt(item.ext)
 		item.scan.start(state.invalidator.Invalidate, func(ctx context.Context) (string, error) { return upload(ctx, cfg, name, data, kind) })
 		return
 	}

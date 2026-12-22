@@ -128,7 +128,7 @@ func TestPublicationDOCXRenderIncludesFooterPageNumbersAndFootnotes(t *testing.T
 	state, _ := testDriver(t)
 	defer state.shutdownBackground()
 	state.session.Current().Replace("# 出版预览 DOCX\n\n含脚注引用[^fn1]。\n\n[^fn1]: 出版预览脚注内容。\n")
-	opts := defaultPublicationSettings(state.preferences)
+	opts := publication.DefaultSettings(state.preferences)
 	opts.Target = publication.DOCX
 	req, err := newPublicationRequest(state, opts, false)
 	if err != nil {
@@ -138,7 +138,7 @@ func TestPublicationDOCXRenderIncludesFooterPageNumbersAndFootnotes(t *testing.T
 	if err != nil {
 		t.Fatalf("publication DOCX render failed: %v", err)
 	}
-	archive, err := zip.NewReader(bytes.NewReader(res.data), int64(len(res.data)))
+	archive, err := zip.NewReader(bytes.NewReader(res.Data), int64(len(res.Data)))
 	if err != nil {
 		t.Fatalf("open rendered DOCX bytes: %v", err)
 	}

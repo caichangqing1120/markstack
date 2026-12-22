@@ -7,6 +7,7 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+
 	"markstack/internal/exportdocx"
 	"markstack/internal/session"
 )
@@ -114,7 +115,7 @@ func TestManageExportProfilesInSettings(t *testing.T) {
 	if err := d.Resize(1100, 830); err != nil {
 		t.Fatal(err)
 	}
-	s.openSettings()
+	s.openSettingsSection(settingsGeneral)
 	if err := d.Pump(); err != nil {
 		t.Fatal(err)
 	}

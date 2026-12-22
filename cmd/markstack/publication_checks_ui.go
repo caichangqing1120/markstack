@@ -18,15 +18,15 @@ var (
 )
 
 func (p *publicationPanel) paintRepairEntry(s *model, c *gfx.Canvas, pal colors, side ui.Rect, y float32) float32 {
-	if p.scan.ready != nil || p.applied == nil && len(p.result.issues) == 0 {
+	if p.scan.ready != nil || p.applied == nil && len(p.result.Issues) == 0 {
 		return y
 	}
 	box := ui.Rect{X: side.X, Y: y + 2, Width: side.Width, Height: 31}
 	busy := p.uploading.ready != nil
-	labelsOnly := p.applied != nil && p.request.repairs.CodepointLabels && !p.applied.layout.CodepointLabels
+	labelsOnly := p.applied != nil && p.request.Repairs.CodepointLabels && !p.applied.layout.CodepointLabels
 	if p.applied != nil {
 		undo := box
-		if len(p.result.issues) > 0 {
+		if len(p.result.Issues) > 0 {
 			undo.X = box.Right() - 34
 			undo.Width = 34
 			box.Width -= 39
@@ -40,7 +40,7 @@ func (p *publicationPanel) paintRepairEntry(s *model, c *gfx.Canvas, pal colors,
 			caption = ""
 		}
 		paintStyledButton(c, publicationRepairUndo, caption, undoLabel, icons.Undo2, undo, btnSecondary, false, busy, pal, func() { p.undoRepairs(s) })
-		if len(p.result.issues) == 0 || p.scan.ready != nil {
+		if len(p.result.Issues) == 0 || p.scan.ready != nil {
 			return y + 40
 		}
 	}
@@ -104,7 +104,7 @@ func groupedIssues(issues []publication.Issue) []publicationGroup {
 
 func (p *publicationPanel) paintIssueGroups(s *model, c *gfx.Canvas, pal colors, box ui.Rect) {
 	const h = float32(36)
-	groups := groupedIssues(p.result.issues)
+	groups := groupedIssues(p.result.Issues)
 	rows := len(groups)
 	for _, group := range groups {
 		if group.kind == p.expanded && len(group.indices) > 1 {
@@ -124,7 +124,7 @@ func (p *publicationPanel) paintIssueGroups(s *model, c *gfx.Canvas, pal colors,
 				row := ui.Rect{X: box.X, Y: y + 1, Width: box.Width - 5, Height: h - 3}
 				n := group.indices[0]
 				id := publicationGroups.At(n)
-				issue := p.result.issues[n]
+				issue := p.result.Issues[n]
 				title := issue.Title(s.effectiveLocale())
 				label := fmt.Sprintf("%s · %d", title, len(group.indices))
 				if c.Hovered() == id || c.FocusVisible() == id {

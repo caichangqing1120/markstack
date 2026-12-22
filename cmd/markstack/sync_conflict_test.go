@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"markstack/internal/syncbackup"
+	"markstack/internal/workspace"
 )
 
 func TestBidirectionalSyncDetectsConflictAndModalResolvesCleanly(t *testing.T) {
@@ -55,7 +56,7 @@ func TestBidirectionalSyncDetectsConflictAndModalResolvesCleanly(t *testing.T) {
 	}
 
 	// Device B (UI model) has a different local roadmap.md and runs Sync Now.
-	rootB := evalPathClean(t.TempDir())
+	rootB := workspace.CleanResolvedPath(t.TempDir())
 	noteB := filepath.Join(rootB, "roadmap.md")
 	if err := os.WriteFile(noteB, []byte("# Roadmap from LaptopB\nLine B\n"), 0644); err != nil {
 		t.Fatal(err)

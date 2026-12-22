@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"markstack/internal/imagecodec"
+	"markstack/internal/markdownmedia"
 )
 
 func TestImageFormatsPreviewAndImportUseVerifiedCodec(t *testing.T) {
@@ -37,11 +38,11 @@ func TestImageFormatsPreviewAndImportUseVerifiedCodec(t *testing.T) {
 			if err := os.WriteFile(path, sample.data, 0600); err != nil {
 				t.Fatal(err)
 			}
-			data, _, ext, err := readMarkdownImageAsset(path)
+			data, _, ext, err := markdownmedia.ReadImageAsset(path)
 			if err != nil || ext != sample.ext || !bytes.Equal(data, sample.data) {
 				t.Fatalf("import changed source or rejected %s: ext=%s err=%v", sample.name, ext, err)
 			}
-			if !isSupportedDropImage(path) {
+			if !markdownmedia.IsSupportedDropImage(path) {
 				t.Fatal("drop still rejects verified format")
 			}
 		})

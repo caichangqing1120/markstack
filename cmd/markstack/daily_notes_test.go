@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"markstack/internal/session"
 )
 
 func TestOpenDailyNoteInWorkspaceUsesCustomTemplateAndIdempotentReopen(t *testing.T) {
@@ -39,7 +41,7 @@ func TestOpenDailyNoteInWorkspaceUsesCustomTemplateAndIdempotentReopen(t *testin
 	}
 
 	// Custom template appears in Command Palette and expands variables cleanly.
-	customs := state.workspaceCustomTemplates()
+	customs := session.CustomTemplates(state.session.Root)
 	if len(customs) != 1 || customs[0].Name != "rfc" {
 		t.Fatalf("workspaceCustomTemplates = %+v", customs)
 	}
@@ -69,7 +71,7 @@ func TestDailyNoteTemplatePrecedenceAndSettingsEditReset(t *testing.T) {
 	}
 	globalDoc.Replace("# 全局日记 {{date}} ({{weekday}})\n\n- [ ] 核心任务\n")
 	state.saveActive(false)
-	if got := state.renderDailyNoteInitialBody(state.aux.dailyNoteClock); !strings.Contains(got, "# 全局日记 2026-12-06 (周日)") {
+	if got := session.DailyNoteBody(state.session.Root, state.settingsStore, state.aux.dailyNoteClock, state.effectiveLocale().Chinese()); !strings.Contains(got, "# 全局日记 2026-12-06 (周日)") {
 		t.Fatalf("global template did not take effect:\n%s", got)
 	}
 
@@ -85,17 +87,17 @@ func TestDailyNoteTemplatePrecedenceAndSettingsEditReset(t *testing.T) {
 	}
 	wsDoc.Replace("# 项目日记 {{date}}\n")
 	state.saveActive(false)
-	if got := state.renderDailyNoteInitialBody(state.aux.dailyNoteClock); got != "# 项目日记 2026-12-06\n" {
+	if got := session.DailyNoteBody(state.session.Root, state.settingsStore, state.aux.dailyNoteClock, state.effectiveLocale().Chinese()); got != "# 项目日记 2026-12-06\n" {
 		t.Fatalf("workspace template did not override global:\n%s", got)
 	}
 
 	// 3. Reset workspace template -> falls back to global; reset global -> falls back to built-in.
 	resetDailyTemplate(state, false)
-	if got := state.renderDailyNoteInitialBody(state.aux.dailyNoteClock); !strings.Contains(got, "# 全局日记 2026-12-06") {
+	if got := session.DailyNoteBody(state.session.Root, state.settingsStore, state.aux.dailyNoteClock, state.effectiveLocale().Chinese()); !strings.Contains(got, "# 全局日记 2026-12-06") {
 		t.Fatalf("did not fall back to global template after workspace reset:\n%s", got)
 	}
 	resetDailyTemplate(state, true)
-	if got := state.renderDailyNoteInitialBody(state.aux.dailyNoteClock); !strings.Contains(got, "## 今日重点") {
+	if got := session.DailyNoteBody(state.session.Root, state.settingsStore, state.aux.dailyNoteClock, state.effectiveLocale().Chinese()); !strings.Contains(got, "## 今日重点") {
 		t.Fatalf("did not fall back to built-in template after global reset:\n%s", got)
 	}
 

@@ -13,6 +13,7 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/icons"
+	"markstack/internal/imagecodec"
 	"markstack/internal/markdownmedia"
 )
 
@@ -78,36 +79,6 @@ func evictMediaThumbLRU(thumbs map[string]mediaThumbEntry, incomingBytes int) {
 		totalBytes -= thumbs[oldestKey].byteCost
 		delete(thumbs, oldestKey)
 	}
-}
-
-func downsampleMediaThumb(src gfx.Bitmap, maxDim int) gfx.Bitmap {
-	if src.Width <= maxDim && src.Height <= maxDim || src.Width <= 0 || src.Height <= 0 || len(src.Pix) < src.Height*src.Stride {
-		return src
-	}
-	var dstW, dstH int
-	if src.Width >= src.Height {
-		dstW = maxDim
-		dstH = max(1, src.Height*maxDim/src.Width)
-	} else {
-		dstH = maxDim
-		dstW = max(1, src.Width*maxDim/src.Height)
-	}
-	dst := make([]byte, dstW*dstH*4)
-	for y := range dstH {
-		sy := y * src.Height / dstH
-		rowOff := sy * src.Stride
-		for x := range dstW {
-			sx := x * src.Width / dstW
-			so := rowOff + sx*4
-			do := (y*dstW + x) * 4
-			copy(dst[do:do+4], src.Pix[so:so+4])
-		}
-	}
-	id := src.ID ^ (uint64(dstW)<<32 | uint64(dstH)<<16 | 0x5448)
-	if id == 0 {
-		id = 1
-	}
-	return gfx.Bitmap{Pix: dst, Width: dstW, Height: dstH, Stride: dstW * 4, ID: id}
 }
 
 func loadMediaThumbEntry(root, relative string) mediaThumbEntry {
@@ -279,4 +250,12 @@ func (state *model) paintMediaPreviewPane(canvas *gfx.Canvas, palette colors, bo
 		}
 		y += 18
 	}
+}
+
+func downsampleMediaThumb(src gfx.Bitmap, maxDim int) gfx.Bitmap {
+	if src.Width <= maxDim && src.Height <= maxDim {
+		return src
+	}
+	img := imagecodec.Preview{ID: src.ID, Pixels: imagecodec.Pixels{Pix: src.Pix, Width: src.Width, Height: src.Height, Stride: src.Stride}}
+	return previewBitmap(imagecodec.Thumbnail(img, maxDim))
 }

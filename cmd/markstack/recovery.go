@@ -6,7 +6,7 @@ import (
 	"sync/atomic"
 
 	"markstack/cmd/markstack/vivaapp"
-
+	"markstack/internal/editorcore"
 	"markstack/internal/recoverycoord"
 	"markstack/internal/session"
 )
@@ -147,7 +147,7 @@ func (state *model) enableRecovery(store session.RecoveryStore) error {
 			}
 		}
 	}
-	state.persistence.recovery.SetLargeDocPolicy(largeDocumentStatsThreshold, 0)
+	state.persistence.recovery.SetLargeDocPolicy(editorcore.LargeDocumentStatsThreshold, 0)
 	state.persistence.drafts.rich = &state.rich
 	state.persistence.recovery.Start(state.session.RecoverySnapshot(), store.Save, state.invalidator.Invalidate)
 	return nil
@@ -157,7 +157,7 @@ func (state *model) scheduleRecovery() {
 	if !state.persistence.recovery.Active() {
 		return
 	}
-	state.persistence.recovery.SetLargeDocPolicy(largeDocumentStatsThreshold, 0)
+	state.persistence.recovery.SetLargeDocPolicy(editorcore.LargeDocumentStatsThreshold, 0)
 	state.persistence.drafts.s = state.session
 	state.persistence.recovery.Schedule(&state.persistence.drafts, state.persistence.drafts.snapshot, emptyRecoverySnapshot)
 }
@@ -166,7 +166,7 @@ func (state *persistenceState) flushRecovery(sess *session.Session) error {
 	if !state.recovery.Active() {
 		return nil
 	}
-	state.recovery.SetLargeDocPolicy(largeDocumentStatsThreshold, 0)
+	state.recovery.SetLargeDocPolicy(editorcore.LargeDocumentStatsThreshold, 0)
 	state.drafts.s = sess
 	return state.recovery.Flush(&state.drafts, state.drafts.snapshot, emptyRecoverySnapshot)
 }
@@ -180,7 +180,7 @@ func (state *persistenceState) retryDraftBackup(sess *session.Session, wake *viv
 	if wake != nil {
 		onWake = wake.Invalidate
 	}
-	state.recovery.SetLargeDocPolicy(largeDocumentStatsThreshold, 0)
+	state.recovery.SetLargeDocPolicy(editorcore.LargeDocumentStatsThreshold, 0)
 	state.drafts.s = sess
 	return state.recovery.Retry(&state.drafts, state.drafts.snapshot, emptyRecoverySnapshot, onWake)
 }
@@ -189,7 +189,7 @@ func (state *persistenceState) stopRecovery(sess *session.Session) error {
 	if !state.recovery.Active() {
 		return nil
 	}
-	state.recovery.SetLargeDocPolicy(largeDocumentStatsThreshold, 0)
+	state.recovery.SetLargeDocPolicy(editorcore.LargeDocumentStatsThreshold, 0)
 	state.drafts.s = sess
 	return state.recovery.Stop(&state.drafts, state.drafts.snapshot, emptyRecoverySnapshot)
 }

@@ -65,7 +65,7 @@ func TestGlobalAndWorkspaceThemesPrecedenceAndRefresh(t *testing.T) {
 	if !slices.ContainsFunc(commands, func(entry paletteEntry) bool { return entry.en == "Custom Theme: Edited Theme" }) {
 		t.Fatal("the command palette did not consume the same refreshed themes")
 	}
-	state.openSettings()
+	state.openSettingsSection(settingsGeneral)
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}

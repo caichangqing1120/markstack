@@ -8,6 +8,7 @@ import (
 
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
+
 	"markstack/cmd/markstack/editoradapter"
 	"markstack/internal/editing"
 	"markstack/internal/markdownedit"
@@ -396,7 +397,7 @@ func (state *model) applyRenderedTyping(current *session.Document, before string
 		return err
 	}
 	afterSource := current.Text()
-	state.stats.applyLocalLineEdit(before, afterSource, start, end, start+len(inserted))
+	state.stats.ApplyLocalLineEdit(before, afterSource, start, end, start+len(inserted))
 	state.outlinePanel.applyTypingShift(before, afterSource, start, end, block.Kind == markdownedit.Heading)
 	return nil
 }
@@ -422,7 +423,7 @@ func (state *model) applyRenderedTypingPatch(current *session.Document, patch se
 	}
 	beforeSource := state.rich.source
 	afterSource := current.Text()
-	state.stats.applyLocalLineEdit(beforeSource, afterSource, patch.Start, patch.End, patch.Start+len(patch.Text))
+	state.stats.ApplyLocalLineEdit(beforeSource, afterSource, patch.Start, patch.End, patch.Start+len(patch.Text))
 	if state.rich.block.Start <= patch.Start && patch.End <= state.rich.block.End {
 		state.outlinePanel.applyTypingShift(beforeSource, afterSource, patch.Start, patch.End, state.rich.block.Kind == markdownedit.Heading)
 	}

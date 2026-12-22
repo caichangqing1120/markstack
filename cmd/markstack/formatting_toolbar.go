@@ -229,12 +229,12 @@ func (state *model) cachedToolbarFormatState() (int, activeFormatState) {
 			}
 		}
 	} else {
-		state.stats.updateSummary(source)
+		state.stats.Update(source)
 		probeRune := current.Editor.Caret()
 		if edSel.Start != edSel.End {
 			probeRune = (edSel.Start + edSel.End) / 2
 		}
-		caretByte = state.stats.byteAt(probeRune)
+		caretByte = state.stats.ByteAt(probeRune)
 		start, end := formatLineStart(source, caretByte), formatLineEnd(source, caretByte)
 		if start <= end && end <= len(source) {
 			_, prefix, _ := splitFormatPrefix(source[start:end])
@@ -287,11 +287,6 @@ func (state *model) cachedToolbarFormatState() (int, activeFormatState) {
 		active:       out,
 	}
 	return heading, out
-}
-
-func (state *model) detectActiveFormats() activeFormatState {
-	_, active := state.cachedToolbarFormatState()
-	return active
 }
 
 func (state *model) paintFormattingToolbar(canvas *gfx.Canvas, palette colors, bounds ui.Rect) {

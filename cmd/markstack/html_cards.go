@@ -486,7 +486,7 @@ func (state *model) resolveTransclusionCard(current *workspace.Snapshot, docPath
 	fullPath := filepath.Join(root, filepath.FromSlash(resolvedRel))
 	var open bool
 	for _, tab := range state.session.Tabs {
-		if tab != nil && tab.Path != "" && evalPathClean(tab.Path) == evalPathClean(fullPath) {
+		if tab != nil && tab.Path != "" && workspace.CleanResolvedPath(tab.Path) == workspace.CleanResolvedPath(fullPath) {
 			body, open = tab.Editor.CommittedString(), true
 			break
 		}
@@ -607,8 +607,4 @@ func (cards *cardViewState) pruneCodeGroupTabs(docID int, document *markdown.Doc
 			delete(cards.codeGroupTabs, key)
 		}
 	}
-}
-
-func (state *model) openTranscludedTarget(target, section string) {
-	state.followMarkdownLink(wikiLinkDestString(target, section))
 }

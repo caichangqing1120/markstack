@@ -22,6 +22,7 @@ import (
 	"markstack/internal/aiclient"
 	"markstack/internal/buildinfo"
 	"markstack/internal/chromestate"
+	"markstack/internal/desktopintegration"
 	"markstack/internal/editorcore"
 	"markstack/internal/i18n"
 	"markstack/internal/mcpserver"
@@ -119,14 +120,14 @@ type model struct {
 	workspaceSearch      workspaceSearchState
 	persistence          persistenceState
 	outlinePanel         outlinePanel
-	stats                documentStats
-	selectionStats       documentStats
+	stats                editorcore.DocumentStats
+	selectionStats       editorcore.DocumentStats
 	writing              writingMotion
 	sourceShift          float32
 	sourceScrollbarDrag  bool
 	focusRuns            []components.CodeEditorRun
 	anchor               scrollMotion
-	localLinks           localMarkdownLinks
+	localLinks           workspace.LinkIndex
 	previewLinkHits      []markdownLinkHit
 	linkPress            string
 	navHistory           navHistoryState
@@ -440,7 +441,7 @@ func newConfig(state *model) vivaapp.Config {
 		var res gfx.EventResult
 		if state.tree.itemMenu.open {
 			ret := state.tree.itemMenu.returnFocus
-			dismissFileContextMenu(state)
+			state.tree.dismissMenu()
 			res.Repaint = true
 			res.Focus = ret
 		}
@@ -543,7 +544,7 @@ func runMain() error {
 	state.runtime.desktop.deferWorkspaceScan = desktopMode
 	state.runtime.desktop.deferCredentials = desktopMode
 	if os.Getenv("VIVA_HEADLESS") != "1" && os.Getenv("MARKSTACK_MULTI_INSTANCE") != "1" {
-		absCLIArgs := resolveAbsoluteCLIArgs(cliArgs)
+		absCLIArgs := desktopintegration.ResolveAbsoluteCLIArgs(cliArgs)
 		claim, primary, siErr := singleinstance.SingleInstanceWithOptions("cn.markstack.desktop", absCLIArgs, func(args []string) {
 			forwarded := append([]string(nil), args...)
 			target := activeWindowModel(state)
@@ -575,7 +576,7 @@ func runMain() error {
 	}()
 	firstRun := false
 	if preferencesEnabled() {
-		if store, err := defaultPreferencesStore(); err != nil {
+		if store, err := session.DefaultPreferencesStore(); err != nil {
 			state.message = state.local("设置不可用：", "Settings unavailable: ") + err.Error()
 			log.Print(state.message)
 		} else {
@@ -628,7 +629,7 @@ func runMain() error {
 		}
 	}
 	if sessionManifestEnabled() {
-		restoreSession := len(cliArgs) == 0 || !cliArgsHasDirectory(cliArgs) || len(state.session.RecoverySnapshot().Drafts) > 0
+		restoreSession := len(cliArgs) == 0 || !desktopintegration.HasDirectoryArg(cliArgs) || len(state.session.RecoverySnapshot().Drafts) > 0
 		if store, err := defaultSessionStore(); err != nil {
 			state.message = state.local("会话快照不可用：", "Session snapshot unavailable: ") + err.Error()
 			log.Print(state.message)
@@ -638,7 +639,7 @@ func runMain() error {
 		}
 	}
 	if preferencesEnabled() && os.Getenv("VIVA_HEADLESS") != "1" {
-		if store, err := defaultPreferencesStore(); err == nil {
+		if store, err := session.DefaultPreferencesStore(); err == nil {
 			if cfgDir, dirErr := store.Directory(); dirErr == nil {
 				state.aux.initRuntime(cfgDir, len(state.session.RecoverySnapshot().Drafts))
 			}

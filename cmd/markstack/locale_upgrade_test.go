@@ -83,7 +83,7 @@ func localeSettingsFixture(t *testing.T) (*model, *app.Driver, session.Preferenc
 	if err := state.enablePreferences(store); err != nil {
 		t.Fatal(err)
 	}
-	state.openSettings()
+	state.openSettingsSection(settingsGeneral)
 	if err := driver.Resize(740, 500); err != nil {
 		t.Fatal(err)
 	}

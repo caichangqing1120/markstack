@@ -6,20 +6,23 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
+
+	"markstack/internal/editorcore"
+	"markstack/internal/workspace"
 )
 
 func TestH78LocalLinkSplicePreservesSuffixOffsets(t *testing.T) {
-	var links localMarkdownLinks
+	var links workspace.LinkIndex
 	before := "[one](a.md)\nplain\n[two](b.md)\n"
-	links.update(before)
+	links.Update(before)
 	after := strings.Replace(before, "plain", "changed", 1)
-	if !links.spliceBlockLinks(before, after, 12, 17, 2) {
+	if !links.SpliceBlockLinks(before, after, 12, 17, 2) {
 		t.Fatal("expected block splice")
 	}
-	if got := links.at(strings.Index(after, "[two]")); got == "" {
+	if got := links.At(strings.Index(after, "[two]")); got == "" {
 		t.Fatal("suffix link lost")
 	}
-	if links.spliceBlockLinks(before, after, 12, 17, 2) {
+	if links.SpliceBlockLinks(before, after, 12, 17, 2) {
 		t.Fatal("stale source reused")
 	}
 }
@@ -60,8 +63,8 @@ func TestH79OutlineShiftAfterNonHeadingEdit(t *testing.T) {
 }
 
 func TestH78ThresholdIs32KiB(t *testing.T) {
-	if localIncrementalThreshold != 32<<10 {
-		t.Fatalf("threshold=%d", localIncrementalThreshold)
+	if editorcore.LocalIncrementalThreshold != 32<<10 {
+		t.Fatalf("threshold=%d", editorcore.LocalIncrementalThreshold)
 	}
 }
 
@@ -117,7 +120,7 @@ func TestH78RenderedStyledParagraphIncrementalSplice(t *testing.T) {
 		if s.outlinePanel.source != final {
 			t.Fatalf("outline not shifted in place after %q", part)
 		}
-		if s.localLinks.at(strings.Index(final, "[后文]")) != "after.md" {
+		if s.localLinks.At(strings.Index(final, "[后文]")) != "after.md" {
 			t.Fatalf("suffix link offset lost after %q", part)
 		}
 		if last != nil && &s.parsed.Blocks[1] != last {
@@ -150,9 +153,9 @@ func TestH78RenderedStyledParagraphIncrementalSplice(t *testing.T) {
 		t.Fatalf("edit destroyed inline source: %q", final)
 	}
 	// Stats must match a fresh whole-document computation.
-	var fresh documentStats
-	fresh.update(final)
-	if fresh.characters != s.stats.characters || fresh.lines != s.stats.lines || fresh.cjk != s.stats.cjk || fresh.wordCount != s.stats.wordCount {
+	var fresh editorcore.DocumentStats
+	fresh.Update(final)
+	if fresh.Characters != s.stats.Characters || fresh.Lines != s.stats.Lines || fresh.Cjk != s.stats.Cjk || fresh.WordCount != s.stats.WordCount {
 		t.Fatalf("stats drift: incremental=%+v fresh=%+v", s.stats, fresh)
 	}
 	if s.outlinePanel.entries[1].start != strings.Index(final, "## 标题乙") {
@@ -266,7 +269,7 @@ func TestH78StyledSpanCountChangeRebuildsBlockAndRebindsFormulas(t *testing.T) {
 	if s.parsed.Blocks[3].Start != strings.Index(final, "## 标题乙") {
 		t.Fatalf("suffix block offset drift: %d", s.parsed.Blocks[3].Start)
 	}
-	if s.localLinks.at(strings.Index(final, "[后文]")) != "after.md" {
+	if s.localLinks.At(strings.Index(final, "[后文]")) != "after.md" {
 		t.Fatal("suffix link offset lost")
 	}
 	dh := s.preview.blocks[1].height - beforeHeight

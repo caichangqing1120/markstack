@@ -1,4 +1,4 @@
-package main
+package publication
 
 import (
 	"bytes"
@@ -15,7 +15,6 @@ import (
 
 	"markstack/internal/exporthtml"
 	"markstack/internal/imagecodec"
-	"markstack/internal/publication"
 )
 
 func h98FileLoader(root string) func(string) ([]byte, error) {
@@ -114,20 +113,20 @@ func TestH98PublicationImageQuotaSixImageOrderEquivalence(t *testing.T) {
 
 	// Full publication build: the retention budget must not degrade F.
 	h100InstallCounters(t)
-	r := h100Request(root, docPath, nil, source, publication.PDF, "")
-	out, err := r.render(context.Background())
+	r := h100Request(root, docPath, nil, source, PDF, "")
+	out, err := r.Render(context.Background())
 	if err != nil {
 		t.Fatalf("publication render: %v", err)
 	}
-	if out.irCache != nil {
-		t.Fatalf("over-budget six-image render froze a cache: %+v", out.irCache)
+	if out.IRCache != nil {
+		t.Fatalf("over-budget six-image render froze a cache: %+v", out.IRCache)
 	}
-	for _, issue := range out.issues {
+	for _, issue := range out.Issues {
 		if issue.Kind == "image" || issue.Kind == "missing" {
 			t.Fatalf("six-image render reported spurious issue: %+v", issue)
 		}
 	}
-	h100AssertImageMultiset(t, "six-image order", out.images, images[0], images[1], images[2], images[5])
+	h100AssertImageMultiset(t, "six-image order", out.Images, images[0], images[1], images[2], images[5])
 
 	// ErrTooLarge boundary stays identical when the accepted images plus body
 	// push the serialized output past the 32 MiB quota.
@@ -137,8 +136,8 @@ func TestH98PublicationImageQuotaSixImageOrderEquivalence(t *testing.T) {
 	if !errors.Is(legacyErr, exporthtml.ErrTooLarge) {
 		t.Fatalf("legacy over-quota err = %v, want ErrTooLarge", legacyErr)
 	}
-	overReq := h100Request(root, docPath, nil, overSource, publication.PDF, "")
-	if _, irErr := overReq.render(context.Background()); !errors.Is(irErr, exporthtml.ErrTooLarge) {
+	overReq := h100Request(root, docPath, nil, overSource, PDF, "")
+	if _, irErr := overReq.Render(context.Background()); !errors.Is(irErr, exporthtml.ErrTooLarge) {
 		t.Fatalf("IR over-quota err = %v, want ErrTooLarge", irErr)
 	}
 	if _, compileErr := exporthtml.CompileMarkdownForPDF([]byte(overSource), load, true, exporthtml.CompileOptions{ImageBudget: newPublicationImageBudget()}); !errors.Is(compileErr, exporthtml.ErrTooLarge) {
@@ -206,20 +205,20 @@ func TestH98PublicationImageQuotaWebPAndSVGBilling(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			h100InstallCounters(t)
 			h100SetImageBudget(t, tc.limit)
-			r := h100Request(root, docPath, nil, source, publication.PDF, "")
-			out, err := r.render(context.Background())
+			r := h100Request(root, docPath, nil, source, PDF, "")
+			out, err := r.Render(context.Background())
 			if err != nil {
 				t.Fatalf("render: %v", err)
 			}
-			if out.irCache != nil {
-				t.Fatalf("over-budget render froze a cache: %+v", out.irCache)
+			if out.IRCache != nil {
+				t.Fatalf("over-budget render froze a cache: %+v", out.IRCache)
 			}
-			for _, issue := range out.issues {
+			for _, issue := range out.Issues {
 				if issue.Kind == "image" || issue.Kind == "missing" {
 					t.Fatalf("reported spurious image issue: %+v", issue)
 				}
 			}
-			h100AssertImageMultiset(t, tc.name, out.images, svgPNG, webpPNG)
+			h100AssertImageMultiset(t, tc.name, out.Images, svgPNG, webpPNG)
 		})
 	}
 }

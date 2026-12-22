@@ -1,4 +1,4 @@
-package main
+package publication
 
 import (
 	"archive/zip"
@@ -11,10 +11,9 @@ import (
 	"testing"
 
 	"markstack/assets"
-	"markstack/internal/publication"
 )
 
-func h100PresentLocal(cache *publicationIRCache) int {
+func h100PresentLocal(cache *IRCache) int {
 	present := 0
 	for _, dep := range cache.localDeps {
 		if dep.present {
@@ -38,22 +37,22 @@ func TestH100PublicationIRCacheRealtimeFont(t *testing.T) {
 	h100Write(t, fontPath, fonts[0])
 	t.Setenv("MARKSTACK_PDF_FONT", fontPath)
 	calls, totalBytes, probes := h100InstallCounters(t)
-	r := h100Request(root, docPath, nil, doc, publication.PDF, "")
-	out, err := r.render(context.Background())
+	r := h100Request(root, docPath, nil, doc, PDF, "")
+	out, err := r.Render(context.Background())
 	if err != nil {
 		t.Fatalf("first render: %v", err)
 	}
-	if out.irCache == nil || *calls == 0 {
-		t.Fatalf("first render did not build cache: calls=%d cache=%v", *calls, out.irCache)
+	if out.IRCache == nil || *calls == 0 {
+		t.Fatalf("first render did not build cache: calls=%d cache=%v", *calls, out.IRCache)
 	}
-	r.irCache = out.irCache
-	presentLocal := h100PresentLocal(r.irCache)
+	r.IRCache = out.IRCache
+	presentLocal := h100PresentLocal(r.IRCache)
 	if presentLocal < 1 {
-		t.Fatalf("expected local image dep, got %+v", r.irCache.localDeps)
+		t.Fatalf("expected local image dep, got %+v", r.IRCache.localDeps)
 	}
 	*calls, *totalBytes, *probes = 0, 0, 0
-	r.options.Paper = "Letter"
-	before, err := r.render(context.Background())
+	r.Options.Paper = "Letter"
+	before, err := r.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,14 +62,14 @@ func TestH100PublicationIRCacheRealtimeFont(t *testing.T) {
 	// Modify the font file; the next layout must use the new font even on cache hit.
 	h100Write(t, fontPath, fonts[1])
 	*calls, *totalBytes, *probes = 0, 0, 0
-	after, err := r.render(context.Background())
+	after, err := r.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if *calls != 0 || *totalBytes != 0 || *probes != presentLocal {
 		t.Fatalf("font change read image content: calls=%d bytes=%d probes=%d want %d", *calls, *totalBytes, *probes, presentLocal)
 	}
-	if after.irCache != before.irCache || bytes.Equal(after.data, before.data) {
+	if after.IRCache != before.IRCache || bytes.Equal(after.Data, before.Data) {
 		t.Fatal("font file modification did not affect the next layout output")
 	}
 }
@@ -131,39 +130,39 @@ func TestH100PublicationIRCacheRealtimeDOCXTemplate(t *testing.T) {
 	templatePath := filepath.Join(root, "template.docx")
 	h100Write(t, templatePath, h100DOCXTemplate(t, "Template Font A"))
 	calls, totalBytes, probes := h100InstallCounters(t)
-	r := h100Request(root, docPath, nil, doc, publication.DOCX, "")
-	r.profile.File = templatePath
-	out, err := r.render(context.Background())
+	r := h100Request(root, docPath, nil, doc, DOCX, "")
+	r.Profile.File = templatePath
+	out, err := r.Render(context.Background())
 	if err != nil {
 		t.Fatalf("first render: %v", err)
 	}
-	if out.irCache == nil || *calls == 0 {
-		t.Fatalf("first render did not build cache: calls=%d cache=%v", *calls, out.irCache)
+	if out.IRCache == nil || *calls == 0 {
+		t.Fatalf("first render did not build cache: calls=%d cache=%v", *calls, out.IRCache)
 	}
-	if !strings.Contains(h100DOCXStyles(t, out.data), "Template Font A") {
+	if !strings.Contains(h100DOCXStyles(t, out.Data), "Template Font A") {
 		t.Fatal("first DOCX output did not use template A")
 	}
-	r.irCache = out.irCache
-	presentLocal := h100PresentLocal(r.irCache)
+	r.IRCache = out.IRCache
+	presentLocal := h100PresentLocal(r.IRCache)
 	*calls, *totalBytes, *probes = 0, 0, 0
-	hit, err := r.render(context.Background())
+	hit, err := r.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if *calls != 0 || *totalBytes != 0 || *probes != presentLocal || hit.irCache != r.irCache {
+	if *calls != 0 || *totalBytes != 0 || *probes != presentLocal || hit.IRCache != r.IRCache {
 		t.Fatalf("docx cache hit read image content: calls=%d bytes=%d probes=%d want %d", *calls, *totalBytes, *probes, presentLocal)
 	}
 	h100Write(t, templatePath, h100DOCXTemplate(t, "Template Font B"))
 	*calls, *totalBytes, *probes = 0, 0, 0
-	changed, err := r.render(context.Background())
+	changed, err := r.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if *calls != 0 || *totalBytes != 0 || *probes != presentLocal {
 		t.Fatalf("docx template change read image content: calls=%d bytes=%d probes=%d want %d", *calls, *totalBytes, *probes, presentLocal)
 	}
-	styles := h100DOCXStyles(t, changed.data)
-	if !strings.Contains(styles, "Template Font B") || strings.Contains(styles, "Template Font A") || bytes.Equal(changed.data, hit.data) {
+	styles := h100DOCXStyles(t, changed.Data)
+	if !strings.Contains(styles, "Template Font B") || strings.Contains(styles, "Template Font A") || bytes.Equal(changed.Data, hit.Data) {
 		t.Fatal("DOCX template modification did not affect the next output")
 	}
 }

@@ -49,13 +49,13 @@ func repairRange(r *publicationResult, issue publication.Issue) (int, int) {
 	var first, last int
 	switch issue.Kind {
 	case "diagram-text":
-		item := r.diagrams[issue.Block]
+		item := r.Diagrams[issue.Block]
 		first, last = item.First, item.Last
 	case "wide-table":
-		item := r.proof.Tables[issue.Block]
+		item := r.Proof.Tables[issue.Block]
 		first, last = item.FirstPage, item.LastPage
 	}
-	if first > 0 && last >= first && last <= len(r.proof.Pages) {
+	if first > 0 && last >= first && last <= len(r.Proof.Pages) {
 		return first - 1, last - 1
 	}
 	page := repairPage(r, issue)

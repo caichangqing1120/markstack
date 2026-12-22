@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/vivaui/viva/markdown"
+
+	"markstack/internal/editorcore"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownsyntax"
 	"markstack/internal/mathrender"
@@ -258,7 +260,7 @@ func (state *model) parseMarkdownProjectionWithBlocks(source string) []markdowne
 		parseFreshMarkdown(&state.parsed, source)
 		state.preview.formulas, state.preview.displayMath = nil, nil
 		state.refreshHeadingPreview(source)
-		if (state.mode == splitMode || state.mode == renderedMode) && len(source) >= localIncrementalThreshold {
+		if (state.mode == splitMode || state.mode == renderedMode) && len(source) >= editorcore.LocalIncrementalThreshold {
 			d := state.session.Current()
 			if d != nil && !d.ReadOnly() && !d.Composing() && source == d.CommittedText() {
 				if previous == nil || state.preview.documentID != d.ID || !bytesEqualString(previous.Source, source) {

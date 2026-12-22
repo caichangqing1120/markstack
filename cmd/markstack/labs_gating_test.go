@@ -14,6 +14,7 @@ import (
 
 	"markstack/internal/aiclient"
 	"markstack/internal/session"
+	"markstack/internal/workspace"
 )
 
 func menuContainsTitle(menus []app.Menu, needle string) bool {
@@ -47,7 +48,7 @@ func paletteContainsTitle(commands []paletteEntry, needle string) bool {
 }
 
 func TestLabsGatingDefaultOffAndOptInOn(t *testing.T) {
-	root := evalPathClean(t.TempDir())
+	root := workspace.CleanResolvedPath(t.TempDir())
 	noteA := filepath.Join(root, "alpha.md")
 	noteB := filepath.Join(root, "beta.md")
 	csvPath := filepath.Join(root, "data.csv")
@@ -211,7 +212,7 @@ func TestLabsGatingDefaultOffAndOptInOn(t *testing.T) {
 }
 
 func TestH71LabsManuscriptAuditLifecycleAndUI(t *testing.T) {
-	root := evalPathClean(t.TempDir())
+	root := workspace.CleanResolvedPath(t.TempDir())
 	ch1 := filepath.Join(root, "01-intro.md")
 	ch2 := filepath.Join(root, "02-design.md")
 	if err := os.WriteFile(ch1, []byte("# 第一章\n\n## 系统架构\n\n介绍 GitHub 协作与 [[missing-note]] 以及 [坏链](nope.md)。\n"), 0o600); err != nil {

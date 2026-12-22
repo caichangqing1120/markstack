@@ -14,10 +14,11 @@ import (
 	"markstack/internal/imagehost"
 	"markstack/internal/session"
 	"markstack/internal/syncbackup"
+	"markstack/internal/workspace"
 )
 
 func TestSettingsSyncEncryptedBackupAndWebDAVRoundTrip(t *testing.T) {
-	root := evalPathClean(t.TempDir())
+	root := workspace.CleanResolvedPath(t.TempDir())
 	notePath := filepath.Join(root, "sync-note.md")
 	if err := os.WriteFile(notePath, []byte("# Encrypted Sync Note\n"), 0644); err != nil {
 		t.Fatal(err)
@@ -153,7 +154,7 @@ func TestSettingsSyncEncryptedBackupAndWebDAVRoundTrip(t *testing.T) {
 }
 
 func TestSettingsSyncRestoresAIImageHostSurvivesCloseAndAutoSyncs(t *testing.T) {
-	root := evalPathClean(t.TempDir())
+	root := workspace.CleanResolvedPath(t.TempDir())
 	if err := os.WriteFile(filepath.Join(root, "doc.md"), []byte("# Doc\n"), 0644); err != nil {
 		t.Fatal(err)
 	}

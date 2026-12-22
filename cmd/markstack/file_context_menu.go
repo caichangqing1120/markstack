@@ -110,10 +110,6 @@ func resolveVisibleTreeNode(visible []workspace.Node, target gfx.ID) (workspace.
 	return workspace.Node{}, false
 }
 
-func dismissFileContextMenu(state *model) {
-	state.tree.itemMenu = fileContextMenuState{}
-}
-
 func dismissOtherPopoversForFileContext(state *model) {
 	state.chrome.fileMenuOpen = false
 	state.chrome.fileMenuSub = components.SubmenuState{}
@@ -163,7 +159,7 @@ func handleFileContextPointer(state *model, event gfx.PointerEvent) gfx.EventRes
 	}
 	pt := ui.Point{X: event.X, Y: event.Y}
 	if state.tree.itemMenu.open && contains(state.tree.itemMenu.menuRect, pt) {
-		dismissFileContextMenu(state)
+		state.tree.dismissMenu()
 		state.invalidator.Invalidate()
 		return gfx.EventResult{Handled: true, Repaint: true}
 	}
@@ -232,7 +228,7 @@ func handleFileContextPointer(state *model, event gfx.PointerEvent) gfx.EventRes
 	}
 	if !next.open {
 		if state.tree.itemMenu.open {
-			dismissFileContextMenu(state)
+			state.tree.dismissMenu()
 			state.invalidator.Invalidate()
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
@@ -279,7 +275,7 @@ func handleFileContextKey(state *model, event gfx.KeyEvent) gfx.EventResult {
 	}
 	if !event.Release && event.Key == gfx.KeyEscape {
 		ret := state.tree.itemMenu.returnFocus
-		dismissFileContextMenu(state)
+		state.tree.dismissMenu()
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: ret}
 	}
 	if !event.Release && event.Modifiers&^gfx.ModifierShift == 0 {
@@ -382,7 +378,7 @@ func paintFileContextMenu(state *model, canvas *gfx.Canvas, theme ui.Theme, view
 	}
 	entries := buildFileContextEntries(state)
 	if len(entries) == 0 {
-		dismissFileContextMenu(state)
+		state.tree.dismissMenu()
 		return
 	}
 	_, palette := state.look()
@@ -406,7 +402,7 @@ func paintFileContextMenu(state *model, canvas *gfx.Canvas, theme ui.Theme, view
 	defer menu.End()
 	if canvas.Clicked(fileCtxBackdropID) {
 		ret := state.tree.itemMenu.returnFocus
-		dismissFileContextMenu(state)
+		state.tree.dismissMenu()
 		if !ret.IsZero() {
 			state.focusRequest = ret
 		}
@@ -425,7 +421,7 @@ func paintFileContextMenu(state *model, canvas *gfx.Canvas, theme ui.Theme, view
 		addMenuEntryWithKbd(&menu, canvas, entry, palette, &kbdSlots)
 		if !entry.option.Disabled && canvas.Clicked(entry.option.ID) && entry.action != nil {
 			act := entry.action
-			dismissFileContextMenu(state)
+			state.tree.dismissMenu()
 			act()
 		}
 	}
@@ -502,4 +498,8 @@ func paintTabRenameModal(state *model, canvas *gfx.Canvas, theme ui.Theme, palet
 	canvas.SetInitialFocus(fileRenameInputID)
 	canvas.SetEscapeTarget(fileRenameCancelID)
 	canvas.TrapFocus(fileRenameScope)
+}
+
+func (tree *fileTreeController) dismissMenu() {
+	tree.itemMenu = fileContextMenuState{}
 }

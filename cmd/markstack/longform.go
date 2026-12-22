@@ -13,6 +13,7 @@ import (
 	"github.com/vivaui/viva/text"
 
 	"markstack/cmd/markstack/editoradapter"
+	"markstack/internal/editorcore"
 	"markstack/internal/markdownedit/command"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
@@ -349,7 +350,7 @@ func captureLongDocument(s *model, d *session.Document) {
 	if panel.documentID != d.ID || panel.source != view.source {
 		if s.preview.layoutKey.source == view.source && len(s.parsed.Blocks) > 0 {
 			panel.indexParsed(d.ID, view.source, &s.parsed)
-		} else if len(view.source) < largeDocumentStatsThreshold {
+		} else if len(view.source) < editorcore.LargeDocumentStatsThreshold {
 			panel.index(d.ID, view.source)
 		}
 	}

@@ -402,14 +402,6 @@ func (state *model) applyBoldBlock() {
 	state.applyWholeBlockStyle("**")
 }
 
-func (state *model) applyItalicBlock() {
-	state.applyWholeBlockStyle("*")
-}
-
-func (state *model) applyStrikeBlock() {
-	state.applyWholeBlockStyle("~~")
-}
-
 func (state *model) applyWholeBlockStyle(marker string) {
 	if state.refuseComposingFormat() {
 		return

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"markstack/internal/syncbackup"
+	"markstack/internal/workspace"
 )
 
 func syncSafetyModel(t *testing.T) *model {
@@ -19,7 +20,7 @@ func syncSafetyModel(t *testing.T) *model {
 	}
 	state := newModel()
 	t.Cleanup(state.shutdownBackground)
-	state.session.Root = evalPathClean(t.TempDir())
+	state.session.Root = workspace.CleanResolvedPath(t.TempDir())
 	return state
 }
 
@@ -83,7 +84,7 @@ func TestSyncDiscardsResultsForChangedWorkspaceOrTarget(t *testing.T) {
 			state.sync.cfg.GitRepoURL = "https://example.com/first.git"
 			key := syncOperationKey(state)
 			if change == "workspace" {
-				if !switchWorkspaceRoot(state, evalPathClean(t.TempDir())) {
+				if !switchWorkspaceRoot(state, workspace.CleanResolvedPath(t.TempDir())) {
 					t.Fatal("workspace switch failed")
 				}
 			} else if change == "target" {
@@ -166,7 +167,7 @@ func TestSyncBaselinesAreIsolatedByWorkspaceAndRemote(t *testing.T) {
 	state.sync.cfg.GitRepoURL = "https://example.com/a.git"
 	rootA := state.session.Root
 	syncBaseline(state)["workspace/note.md"] = "A"
-	state.session.Root = evalPathClean(t.TempDir())
+	state.session.Root = workspace.CleanResolvedPath(t.TempDir())
 	if len(syncBaseline(state)) != 0 {
 		t.Fatal("new workspace inherited another workspace's baseline")
 	}

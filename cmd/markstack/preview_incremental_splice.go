@@ -4,10 +4,9 @@ import (
 	"slices"
 
 	"github.com/vivaui/viva/markdown"
+
 	"markstack/internal/markdownedit"
 )
-
-const localIncrementalThreshold = 32 << 10
 
 func snapshotBlockAt(snapshot *markdownedit.Snapshot, start, end int) (int, markdownedit.Block, bool) {
 	if snapshot == nil {

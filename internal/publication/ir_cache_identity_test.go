@@ -1,4 +1,4 @@
-package main
+package publication
 
 import (
 	"context"
@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"markstack/internal/publication"
+	"markstack/internal/imagecodec"
 )
 
 // h100EqualSizePNGs pads two different PNGs with trailing bytes after IEND so
@@ -27,7 +27,7 @@ func h100EqualSizePNGs(t *testing.T, a, b []byte) ([]byte, []byte) {
 	}
 	a, b = pad(a), pad(b)
 	for label, data := range map[string][]byte{"a": a, "b": b} {
-		if _, err := decodeRichImage(data); err != nil {
+		if _, err := imagecodec.DecodePreview(data); err != nil {
 			t.Fatalf("padded image %s failed to decode: %v", label, err)
 		}
 	}
@@ -72,32 +72,32 @@ func TestH100PublicationIRCacheIdentitySameSizeSameMtimeReplacement(t *testing.T
 	}
 	calls, totalBytes, probes := h100InstallCounters(t)
 
-	controlA, err := h100Request(root, docPath, nil, doc, publication.PDF, "").render(context.Background())
+	controlA, err := h100Request(root, docPath, nil, doc, PDF, "").Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if controlA.irCache == nil {
+	if controlA.IRCache == nil {
 		t.Fatal("control A render did not build cache")
 	}
 	h100ReplaceAtomic(t, imagePath, imgB, fixed)
-	controlB, err := h100Request(root, docPath, nil, doc, publication.PDF, "").render(context.Background())
+	controlB, err := h100Request(root, docPath, nil, doc, PDF, "").Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if controlB.irCache == nil {
+	if controlB.IRCache == nil {
 		t.Fatal("control B render did not build cache")
 	}
 	h100ReplaceAtomic(t, imagePath, imgA, fixed)
 
-	r := h100Request(root, docPath, nil, doc, publication.PDF, "")
-	first, err := r.render(context.Background())
+	r := h100Request(root, docPath, nil, doc, PDF, "")
+	first, err := r.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.irCache == nil || len(first.irCache.localDeps) != 1 || !first.irCache.localDeps[0].present {
-		t.Fatalf("first render did not cache present dependency: %+v", first.irCache)
+	if first.IRCache == nil || len(first.IRCache.localDeps) != 1 || !first.IRCache.localDeps[0].present {
+		t.Fatalf("first render did not cache present dependency: %+v", first.IRCache)
 	}
-	dep := first.irCache.localDeps[0]
+	dep := first.IRCache.localDeps[0]
 	statA, err := os.Stat(imagePath)
 	if err != nil {
 		t.Fatal(err)
@@ -107,14 +107,14 @@ func TestH100PublicationIRCacheIdentitySameSizeSameMtimeReplacement(t *testing.T
 	}
 
 	// Cache hit: zero content reads and exactly one zero-byte probe.
-	r.irCache = first.irCache
+	r.IRCache = first.IRCache
 	*calls, *totalBytes, *probes = 0, 0, 0
-	hit, err := r.render(context.Background())
+	hit, err := r.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if *calls != 0 || *totalBytes != 0 || *probes != 1 || hit.irCache != first.irCache {
-		t.Fatalf("hit I/O: calls=%d bytes=%d probes=%d reused=%v", *calls, *totalBytes, *probes, hit.irCache == first.irCache)
+	if *calls != 0 || *totalBytes != 0 || *probes != 1 || hit.IRCache != first.IRCache {
+		t.Fatalf("hit I/O: calls=%d bytes=%d probes=%d reused=%v", *calls, *totalBytes, *probes, hit.IRCache == first.IRCache)
 	}
 	h100AssertImage(t, "identity hit", hit, imgA)
 
@@ -131,30 +131,30 @@ func TestH100PublicationIRCacheIdentitySameSizeSameMtimeReplacement(t *testing.T
 		t.Fatal("atomic replacement reused the original file identity; test cannot detect identity regression")
 	}
 	*calls, *totalBytes, *probes = 0, 0, 0
-	updated, err := r.render(context.Background())
+	updated, err := r.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if *calls != 1 || *totalBytes != len(imgB) {
 		t.Fatalf("same-size same-mtime replacement was not re-read: calls=%d bytes=%d want %d", *calls, *totalBytes, len(imgB))
 	}
-	if updated.irCache == nil || updated.irCache == first.irCache {
-		t.Fatalf("replacement did not rebuild cache: %v", updated.irCache)
+	if updated.IRCache == nil || updated.IRCache == first.IRCache {
+		t.Fatalf("replacement did not rebuild cache: %v", updated.IRCache)
 	}
-	if updated.irCache.localDeps[0].info == nil || !os.SameFile(updated.irCache.localDeps[0].info, statB) {
-		t.Fatalf("rebuilt cache did not bind new identity: %+v", updated.irCache.localDeps[0])
+	if updated.IRCache.localDeps[0].info == nil || !os.SameFile(updated.IRCache.localDeps[0].info, statB) {
+		t.Fatalf("rebuilt cache did not bind new identity: %+v", updated.IRCache.localDeps[0])
 	}
 	h100AssertImage(t, "replacement render", updated, imgB)
 	h100AssertProofMatches(t, "replacement render", updated, controlB)
 
-	r.irCache = updated.irCache
+	r.IRCache = updated.IRCache
 	*calls, *totalBytes, *probes = 0, 0, 0
-	finalHit, err := r.render(context.Background())
+	finalHit, err := r.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if *calls != 0 || *totalBytes != 0 || *probes != 1 || finalHit.irCache != updated.irCache {
-		t.Fatalf("post-replacement hit I/O: calls=%d bytes=%d probes=%d reused=%v", *calls, *totalBytes, *probes, finalHit.irCache == updated.irCache)
+	if *calls != 0 || *totalBytes != 0 || *probes != 1 || finalHit.IRCache != updated.IRCache {
+		t.Fatalf("post-replacement hit I/O: calls=%d bytes=%d probes=%d reused=%v", *calls, *totalBytes, *probes, finalHit.IRCache == updated.IRCache)
 	}
 	h100AssertImage(t, "post-replacement hit", finalHit, imgB)
 }
@@ -207,7 +207,7 @@ func TestH100PublicationIRCacheIdentityInPlaceOverwriteABA(t *testing.T) {
 	}
 	calls, totalBytes, probes := h100InstallCounters(t)
 
-	controlA, err := h100Request(root, docPath, nil, doc, publication.PDF, "").render(context.Background())
+	controlA, err := h100Request(root, docPath, nil, doc, PDF, "").Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,12 +219,12 @@ func TestH100PublicationIRCacheIdentityInPlaceOverwriteABA(t *testing.T) {
 	if !os.SameFile(statA, statB) {
 		t.Fatal("in-place overwrite changed file identity; test cannot detect in-place regression")
 	}
-	controlB, err := h100Request(root, docPath, nil, doc, publication.PDF, "").render(context.Background())
+	controlB, err := h100Request(root, docPath, nil, doc, PDF, "").Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	h100OverwriteInPlace(t, imagePath, imgA, fixedA)
-	if controlA.irCache == nil || controlB.irCache == nil {
+	if controlA.IRCache == nil || controlB.IRCache == nil {
 		t.Fatal("control renders did not build caches")
 	}
 
@@ -238,9 +238,9 @@ func TestH100PublicationIRCacheIdentityInPlaceOverwriteABA(t *testing.T) {
 	testAfterImageLoadHook = func() {
 		h100OverwriteInPlace(t, imagePath, imgA, fixedA)
 	}
-	r := h100Request(root, docPath, nil, doc, publication.PDF, "")
+	r := h100Request(root, docPath, nil, doc, PDF, "")
 	*calls, *totalBytes = 0, 0
-	out, err := r.render(context.Background())
+	out, err := r.Render(context.Background())
 	testReadLocalImageHook = nil
 	testAfterImageLoadHook = nil
 	if err != nil {
@@ -251,39 +251,39 @@ func TestH100PublicationIRCacheIdentityInPlaceOverwriteABA(t *testing.T) {
 	}
 	h100AssertImage(t, "in-place current round", out, imgB)
 	h100AssertProofMatches(t, "in-place current round", out, controlB)
-	if out.irCache != nil {
+	if out.IRCache != nil {
 		t.Fatal("in-place overwrite and restore published a cache bound to the overwritten bytes")
 	}
 
 	// Next round re-reads A and freezes a cache bound to A's metadata.
-	r.irCache = out.irCache
+	r.IRCache = out.IRCache
 	*calls, *totalBytes = 0, 0
-	out, err = r.render(context.Background())
+	out, err = r.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if *calls != 1 || *totalBytes != len(imgA) || out.irCache == nil {
-		t.Fatalf("in-place next round reads = %d calls / %d bytes / cache=%v", *calls, *totalBytes, out.irCache)
+	if *calls != 1 || *totalBytes != len(imgA) || out.IRCache == nil {
+		t.Fatalf("in-place next round reads = %d calls / %d bytes / cache=%v", *calls, *totalBytes, out.IRCache)
 	}
 	statA, err = os.Stat(imagePath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep := out.irCache.localDeps[0]
+	dep := out.IRCache.localDeps[0]
 	if dep.info == nil || !os.SameFile(dep.info, statA) || dep.size != int64(len(imgA)) || dep.modTimeNano != fixedA.UnixNano() {
 		t.Fatalf("in-place rebuilt cache metadata mismatch: %+v", dep)
 	}
 	h100AssertImage(t, "in-place next round", out, imgA)
 	h100AssertProofMatches(t, "in-place next round", out, controlA)
 
-	r.irCache = out.irCache
+	r.IRCache = out.IRCache
 	*calls, *totalBytes, *probes = 0, 0, 0
-	hit, err := r.render(context.Background())
+	hit, err := r.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if *calls != 0 || *totalBytes != 0 || *probes != 1 || hit.irCache != out.irCache {
-		t.Fatalf("in-place hit I/O: calls=%d bytes=%d probes=%d reused=%v", *calls, *totalBytes, *probes, hit.irCache == out.irCache)
+	if *calls != 0 || *totalBytes != 0 || *probes != 1 || hit.IRCache != out.IRCache {
+		t.Fatalf("in-place hit I/O: calls=%d bytes=%d probes=%d reused=%v", *calls, *totalBytes, *probes, hit.IRCache == out.IRCache)
 	}
 	h100AssertImage(t, "in-place hit", hit, imgA)
 }
@@ -310,17 +310,17 @@ func TestH100PublicationIRCacheIdentityBuildSwitchABA(t *testing.T) {
 	}
 	calls, totalBytes, probes := h100InstallCounters(t)
 
-	controlA, err := h100Request(root, docPath, nil, doc, publication.PDF, "").render(context.Background())
+	controlA, err := h100Request(root, docPath, nil, doc, PDF, "").Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	h100ReplaceAtomic(t, imagePath, imgB, fixed)
-	controlB, err := h100Request(root, docPath, nil, doc, publication.PDF, "").render(context.Background())
+	controlB, err := h100Request(root, docPath, nil, doc, PDF, "").Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	h100ReplaceAtomic(t, imagePath, imgA, fixed)
-	if controlA.irCache == nil || controlB.irCache == nil {
+	if controlA.IRCache == nil || controlB.IRCache == nil {
 		t.Fatal("control renders did not build caches")
 	}
 
@@ -345,9 +345,9 @@ func TestH100PublicationIRCacheIdentityBuildSwitchABA(t *testing.T) {
 	if err := os.Chtimes(swapPath, fixed, fixed); err != nil {
 		t.Fatal(err)
 	}
-	r := h100Request(root, docPath, nil, doc, publication.PDF, "")
+	r := h100Request(root, docPath, nil, doc, PDF, "")
 	*calls, *totalBytes = 0, 0
-	out, err := r.render(context.Background())
+	out, err := r.Render(context.Background())
 	testReadLocalImageHook = nil
 	testAfterImageLoadHook = nil
 	if err != nil {
@@ -358,25 +358,25 @@ func TestH100PublicationIRCacheIdentityBuildSwitchABA(t *testing.T) {
 	}
 	h100AssertImage(t, "ABA current round", out, imgB)
 	h100AssertProofMatches(t, "ABA current round", out, controlB)
-	if out.irCache != nil {
+	if out.IRCache != nil {
 		t.Fatal("A->B->A build switch published a cache bound to the wrong file identity")
 	}
 
 	// Next round reads A again and freezes a cache bound to A's identity.
-	r.irCache = out.irCache
+	r.IRCache = out.IRCache
 	*calls, *totalBytes = 0, 0
-	out, err = r.render(context.Background())
+	out, err = r.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if *calls != 1 || *totalBytes != len(imgA) || out.irCache == nil {
-		t.Fatalf("ABA next round reads = %d calls / %d bytes / cache=%v", *calls, *totalBytes, out.irCache)
+	if *calls != 1 || *totalBytes != len(imgA) || out.IRCache == nil {
+		t.Fatalf("ABA next round reads = %d calls / %d bytes / cache=%v", *calls, *totalBytes, out.IRCache)
 	}
 	statA, err := os.Stat(imagePath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dep := out.irCache.localDeps[0]; dep.info == nil || !os.SameFile(dep.info, statA) {
+	if dep := out.IRCache.localDeps[0]; dep.info == nil || !os.SameFile(dep.info, statA) {
 		t.Fatalf("ABA rebuilt cache identity mismatch: %+v", dep)
 	}
 	h100AssertImage(t, "ABA next round", out, imgA)

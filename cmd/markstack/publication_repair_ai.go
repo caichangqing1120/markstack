@@ -59,9 +59,9 @@ func (review *publicationRepair) requestPlan(s *model, p *publicationPanel) {
 	review.provider = s.aiCtrl().activeAIProviderTitle()
 	changes := slices.Clone(review.changes)
 	lengths := make(map[int]int)
-	for _, issue := range p.result.issues {
-		if issue.Kind == "wide-code" && !issue.Generated && issue.Start >= 0 && issue.Start < issue.End && issue.End <= len(p.request.source) {
-			line := p.request.source[issue.Start:issue.End]
+	for _, issue := range p.result.Issues {
+		if issue.Kind == "wide-code" && !issue.Generated && issue.Start >= 0 && issue.Start < issue.End && issue.End <= len(p.request.Source) {
+			line := p.request.Source[issue.Start:issue.End]
 			lengths[issue.Block] = max(lengths[issue.Block], issue.LongestLine, utf8.RuneCountInString(line))
 		}
 	}
@@ -70,11 +70,11 @@ func (review *publicationRepair) requestPlan(s *model, p *publicationPanel) {
 		item := repairPromptItem{ID: i + 1, Kind: change.issue.Kind, Count: change.count, Page: change.issue.Page, Actions: change.actions()}
 		switch item.Kind {
 		case "wide-table":
-			item.Columns = p.result.proof.Tables[change.issue.Block].Columns
+			item.Columns = p.result.Proof.Tables[change.issue.Block].Columns
 		case "diagram-text":
 			item.DiagramPt = change.issue.DiagramPt
-			if item.Page > 0 && item.Page <= len(p.result.proof.Pages) {
-				for _, op := range p.result.proof.Pages[item.Page-1] {
+			if item.Page > 0 && item.Page <= len(p.result.Proof.Pages) {
+				for _, op := range p.result.Proof.Pages[item.Page-1] {
 					if op.Block == change.issue.Block && op.Scene != nil {
 						item.DiagramWidth, item.DiagramHeight = int(op.Scene.Width), int(op.Scene.Height)
 						break
@@ -84,8 +84,8 @@ func (review *publicationRepair) requestPlan(s *model, p *publicationPanel) {
 		case "wide-code":
 			item.LongestLine = lengths[change.issue.Block]
 		case "orphan-line":
-			item.LinesOnPage = proofBlockLines(&p.result, change.issue.Block, item.Page-1)
-			item.LinesOnNext = proofBlockLines(&p.result, change.issue.Block, item.Page)
+			item.LinesOnPage = p.result.BlockLines(change.issue.Block, item.Page-1)
+			item.LinesOnNext = p.result.BlockLines(change.issue.Block, item.Page)
 		case "glyph":
 			item.Codepoint = fmt.Sprintf("U+%04X", change.issue.Number)
 		}

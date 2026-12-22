@@ -11,6 +11,7 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+
 	"markstack/internal/exporthtml"
 	"markstack/internal/exportpdf"
 	"markstack/internal/publication"
@@ -23,7 +24,7 @@ func TestPublicationRepairRechecksActualPDF(t *testing.T) {
 	src := "# 快捷键\n\n按 ⌃ 键。\n\n~~~go\n" + code + "\n" + code + "\n~~~\n\n- [ ] 待确认\n"
 	doc := s.session.Current()
 	doc.Replace(src)
-	r, err := newPublicationRequest(s, defaultPublicationSettings(s.preferences), false)
+	r, err := newPublicationRequest(s, publication.DefaultSettings(s.preferences), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +34,7 @@ func TestPublicationRepairRechecksActualPDF(t *testing.T) {
 	}
 	count := map[string]int{}
 	var block int
-	for _, issue := range before.issues {
+	for _, issue := range before.Issues {
 		count[issue.Kind]++
 		if issue.Kind == "wide-code" {
 			block = issue.Block
@@ -43,15 +44,15 @@ func TestPublicationRepairRechecksActualPDF(t *testing.T) {
 		}
 	}
 	if count["wide-code"] != 2 || count["glyph"] != 1 || block == 0 {
-		t.Fatalf("unexpected issues %+v", before.issues)
+		t.Fatalf("unexpected issues %+v", before.Issues)
 	}
-	r.repairs = exportpdf.Repairs{Blocks: map[int]exportpdf.BlockRepair{block: {CodeColumns: 72}}, KeyLabels: map[rune]bool{'⌃': true}}
+	r.Repairs = exportpdf.Repairs{Blocks: map[int]exportpdf.BlockRepair{block: {CodeColumns: 72}}, KeyLabels: map[rune]bool{'⌃': true}}
 	after, err := r.render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(after.issues) != 1 || after.issues[0].Kind != "task" || bytes.Equal(before.data, after.data) || doc.Text() != src {
-		t.Fatalf("wrong recheck: %+v", after.issues)
+	if len(after.Issues) != 1 || after.Issues[0].Kind != "task" || bytes.Equal(before.Data, after.Data) || doc.Text() != src {
+		t.Fatalf("wrong recheck: %+v", after.Issues)
 	}
 }
 
@@ -76,13 +77,13 @@ func TestPublicationRepairBatchIsReviewedAndUndoable(t *testing.T) {
 	if len(p.repair.changes) != 2 || doc.Text() != src || doc.Dirty() {
 		t.Fatal("review changed draft or targeted code")
 	}
-	if len(p.repair.trial.result.issues) != 1 {
-		t.Fatalf("candidate issues %+v", p.repair.trial.result.issues)
+	if len(p.repair.trial.result.Issues) != 1 {
+		t.Fatalf("candidate issues %+v", p.repair.trial.result.Issues)
 	}
-	candidate := p.repair.trial.result.data
+	candidate := p.repair.trial.result.Data
 	p.acceptRepairs(s)
 	want := strings.NewReplacer("，，第二", "，第二", "处。。", "处。").Replace(src)
-	if doc.Text() != want || !bytes.Equal(candidate, p.result.data) || p.repair != nil || p.verify(s) != nil {
+	if doc.Text() != want || !bytes.Equal(candidate, p.result.Data) || p.repair != nil || p.verify(s) != nil {
 		t.Fatalf("applied unexpected text %q %v", doc.Text(), p.err)
 	}
 	output := filepath.Join(t.TempDir(), "校样.pdf")
@@ -118,20 +119,20 @@ func TestPublicationRepairFromPreflight(t *testing.T) {
 			clickID(t, d, publicationOpenID)
 			p := &s.panels.publication
 			pumpAIUntil(t, d, func() bool { return p.open && p.scan.ready == nil })
-			if len(p.result.issues) != 6 {
-				t.Fatalf("checks %+v", p.result.issues)
+			if len(p.result.Issues) != 6 {
+				t.Fatalf("checks %+v", p.result.Issues)
 			}
 			clickID(t, d, publicationRepairStart)
 			pumpAIUntil(t, d, func() bool { return p.repair != nil && p.repair.ready() })
-			if len(p.repair.changes) != 4 || len(p.repair.trial.result.issues) != 0 {
-				t.Fatalf("fixes=%d remaining=%+v", len(p.repair.changes), p.repair.trial.result.issues)
+			if len(p.repair.changes) != 4 || len(p.repair.trial.result.Issues) != 0 {
+				t.Fatalf("fixes=%d remaining=%+v", len(p.repair.changes), p.repair.trial.result.Issues)
 			}
 			if _, ok := findHitBounds(d, publicationSave); ok {
 				t.Fatal("export exposed during review")
 			}
 			clickID(t, d, publicationRepairSelect.At(0))
 			pumpAIUntil(t, d, p.repair.ready)
-			if len(p.repair.trial.result.issues) != 1 || doc.Text() != src {
+			if len(p.repair.trial.result.Issues) != 1 || doc.Text() != src {
 				t.Fatal("toggle affected the draft or did not recheck")
 			}
 			clickID(t, d, publicationRepairViews.At(1))
@@ -151,17 +152,17 @@ func TestPublicationRepairFromPreflight(t *testing.T) {
 			clickID(t, d, publicationRepairStart)
 			pumpAIUntil(t, d, func() bool { return p.repair != nil && p.repair.ready() })
 			clickID(t, d, publicationRepairApply)
-			if p.repair != nil || !strings.Contains(doc.Text(), "正文，保留。") || len(p.result.issues) != 0 {
+			if p.repair != nil || !strings.Contains(doc.Text(), "正文，保留。") || len(p.result.Issues) != 0 {
 				t.Fatal("not applied", p.message)
 			}
 			clickID(t, d, publicationTools.At(10))
 			pumpAIUntil(t, d, func() bool { return p.scan.ready == nil })
-			if p.applied == nil || len(p.result.issues) != 0 {
+			if p.applied == nil || len(p.result.Issues) != 0 {
 				t.Fatal("refresh discarded the accepted layout or the undo action")
 			}
 			clickID(t, d, publicationRepairUndo)
 			pumpAIUntil(t, d, func() bool { return p.scan.ready == nil })
-			if doc.Text() != src || len(p.result.issues) != 6 {
+			if doc.Text() != src || len(p.result.Issues) != 6 {
 				t.Fatal("undo did not restore proof and source")
 			}
 			clickID(t, d, publicationClose)
@@ -221,7 +222,7 @@ func TestPublicationRepairReflowsFollowingPages(t *testing.T) {
 	p := &s.panels.publication
 	pumpAIUntil(t, d, func() bool { return p.scan.ready == nil })
 	if len(p.repairChoices(s)) == 0 {
-		t.Fatalf("expected a split paragraph, got %+v", p.result.issues)
+		t.Fatalf("expected a split paragraph, got %+v", p.result.Issues)
 	}
 	p.beginRepair(s, false)
 	pumpAIUntil(t, d, func() bool { return p.repair != nil && p.repair.ready() })
@@ -236,7 +237,7 @@ func TestPublicationRepairReflowsFollowingPages(t *testing.T) {
 			t.Fatal("newly discovered layout was applied before confirmation")
 		}
 	}
-	for i := 0; i < 3 && len(review.trial.result.issues) > 0; i++ {
+	for i := 0; i < 3 && len(review.trial.result.Issues) > 0; i++ {
 		for j, change := range review.changes {
 			if change.added {
 				review.changes[j].selected = true
@@ -245,11 +246,11 @@ func TestPublicationRepairReflowsFollowingPages(t *testing.T) {
 		review.reflow(s, p.request)
 		pumpAIUntil(t, d, review.ready)
 	}
-	if issues := review.trial.result.issues; len(issues) > 0 {
+	if issues := review.trial.result.Issues; len(issues) > 0 {
 		t.Fatalf("reflow stranded additional lines: %+v", issues)
 	}
 	p.acceptRepairs(s)
-	if p.applied == nil || p.request.source != src {
+	if p.applied == nil || p.request.Source != src {
 		t.Fatal("layout changed the original")
 	}
 	if err := d.Pump(); err != nil {
@@ -257,7 +258,7 @@ func TestPublicationRepairReflowsFollowingPages(t *testing.T) {
 	}
 	clickID(t, d, publicationTools.At(2))
 	pumpAIUntil(t, d, func() bool { return p.scan.ready == nil })
-	if p.applied != nil || len(p.request.repairs.Blocks) != 0 || p.options.Paper == "A4" {
+	if p.applied != nil || len(p.request.Repairs.Blocks) != 0 || p.options.Paper == "A4" {
 		t.Error("different paper retained the previous pagination fixes")
 	}
 }
@@ -266,15 +267,15 @@ func TestPublicationRecheckFollowsHeadingsBeyondFindingLimit(t *testing.T) {
 	var result publicationResult
 	var source strings.Builder
 	for i := 0; i <= publication.MaxIssues+1; i++ {
-		result.starts = append(result.starts, source.Len())
+		result.Starts = append(result.Starts, source.Len())
 		source.WriteString("## Heading\n")
-		result.proof.Pages = append(result.proof.Pages, []exportpdf.ProofItem{{Block: i + 1, Heading: true, Text: "Heading"}})
+		result.Proof.Pages = append(result.Proof.Pages, []exportpdf.ProofItem{{Block: i + 1, Heading: true, Text: "Heading"}})
 	}
-	result.pageFindings(source.String())
-	if len(result.issues) != publication.MaxIssues || result.findingCount() != publication.MaxIssues+1 {
+	result.PageFindings(source.String())
+	if len(result.Issues) != publication.MaxIssues || result.FindingCount() != publication.MaxIssues+1 {
 		t.Fatal("the list limit obscured remaining findings")
 	}
-	if !result.stranded[publication.MaxIssues+1] {
+	if !result.Stranded[publication.MaxIssues+1] {
 		t.Fatal("the last unresolved title disappeared when earlier problems filled the list")
 	}
 }
@@ -290,7 +291,7 @@ func TestPublicationRepairRechecksPaginationAfterMovingFigures(t *testing.T) {
 	// Moving the first figure leaves the last line of this paragraph alone.
 	src += "~~~\n\n" + strings.Repeat("Text line\n", 9) + "\n## Second\n\n~~~mermaid\nsequenceDiagram\n" + strings.Repeat("A->>B: message\n", 30) + "~~~\n"
 	s.session.Current().Replace(src)
-	r, err := newPublicationRequest(s, defaultPublicationSettings(s.preferences), false)
+	r, err := newPublicationRequest(s, publication.DefaultSettings(s.preferences), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -298,8 +299,8 @@ func TestPublicationRepairRechecksPaginationAfterMovingFigures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if before.stranded[2] || before.stranded[5] {
-		t.Fatalf("the initial proof should keep both figures with their headings: %v", before.issues)
+	if before.Stranded[2] || before.Stranded[5] {
+		t.Fatalf("the initial proof should keep both figures with their headings: %v", before.Issues)
 	}
 	// Force the original two decisions to exercise rechecking without relying
 	// on initial orphan detection to overlook the figures.
@@ -325,26 +326,26 @@ func TestPublicationRepairDropsIneffectiveBreak(t *testing.T) {
 	s.preferences.HidePDFTOC = true
 	const src = "Intro，，then。。\n\n## Section\n\n# Forced chapter\n\nText"
 	s.session.Current().Replace(src)
-	opts := defaultPublicationSettings(s.preferences)
+	opts := publication.DefaultSettings(s.preferences)
 	r, err := newPublicationRequest(s, opts, false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.profile.BreakH1 = true
+	r.Profile.BreakH1 = true
 	p := &s.panels.publication
 	p.open, p.options = true, opts
 	p.start(s, r)
 	pumpAIUntil(t, d, func() bool { return p.scan.ready == nil })
-	if len(p.result.issues) != 3 || len(p.result.proof.Pages) != 2 {
-		t.Fatalf("unexpected initial proof: %v", p.result.issues)
+	if len(p.result.Issues) != 3 || len(p.result.Proof.Pages) != 2 {
+		t.Fatalf("unexpected initial proof: %v", p.result.Issues)
 	}
 	p.beginRepair(s, false)
 	pumpAIUntil(t, d, func() bool { return p.repair != nil && p.repair.ready() })
 	clickID(t, d, publicationRepairSelect.At(1))
 	pumpAIUntil(t, d, p.repair.ready)
 	trial := p.repair.trial
-	if len(trial.result.proof.Pages) != 2 || len(trial.result.issues) != 2 || trial.layout.Blocks[2].BreakBefore || len(trial.patches) != 1 || trial.passes != 2 {
-		t.Errorf("a failed break changed pagination or lost the source fix: pages=%d issues=%v", len(trial.result.proof.Pages), trial.result.issues)
+	if len(trial.result.Proof.Pages) != 2 || len(trial.result.Issues) != 2 || trial.layout.Blocks[2].BreakBefore || len(trial.patches) != 1 || trial.passes != 2 {
+		t.Errorf("a failed break changed pagination or lost the source fix: pages=%d issues=%v", len(trial.result.Proof.Pages), trial.result.Issues)
 	}
 	if !hasText(d, "Section") || !hasText(d, "需手动调整") || !hasText(d, "应用有效项 · 1") {
 		t.Error("review does not identify the unresolved heading and effective selection")
@@ -384,7 +385,7 @@ func TestPublicationRepairDropsIneffectiveBreak(t *testing.T) {
 		t.Fatal("manual adjustment was retried")
 	}
 	clickID(t, d, publicationRepairApply)
-	if len(p.repairChoices(s)) != 0 || !p.applied.unresolved[2] || len(p.result.issues) != 1 {
+	if len(p.repairChoices(s)) != 0 || !p.applied.unresolved[2] || len(p.result.Issues) != 1 {
 		t.Fatal("second round lost the previous manual adjustment")
 	}
 	if !hasText(d, "需手动调整") {
@@ -410,10 +411,10 @@ func TestPublicationRepairOnlyInstallsVerifiedLayout(t *testing.T) {
 		t.Fatalf("unexpected review: %+v, %d passes", trial.unresolved, trial.passes)
 	}
 	p.acceptRepairs(s)
-	if p.applied == nil || p.request.repairs.Blocks[1] != (exportpdf.BlockRepair{}) || p.request.repairs.BalanceParagraphs {
-		t.Fatalf("unverified layout escaped into the PDF: %+v", p.request.repairs)
+	if p.applied == nil || p.request.Repairs.Blocks[1] != (exportpdf.BlockRepair{}) || p.request.Repairs.BalanceParagraphs {
+		t.Fatalf("unverified layout escaped into the PDF: %+v", p.request.Repairs)
 	}
-	if s.session.Current().Text() != strings.Replace(src, "，，", "，", 1) || !bytes.Equal(trial.result.data, p.result.data) {
+	if s.session.Current().Text() != strings.Replace(src, "，，", "，", 1) || !bytes.Equal(trial.result.Data, p.result.Data) {
 		t.Fatal("accepted output diverged from review")
 	}
 }
@@ -432,7 +433,7 @@ func TestPublicationRepairCascadingFailuresPreserveVerifiedBlock(t *testing.T) {
 	}
 	for pass := 1; pass <= 3; pass++ {
 		trial.passes = pass
-		trial.result.stranded = map[int]bool{1: true, 2: pass >= 2}
+		trial.result.Stranded = map[int]bool{1: true, 2: pass >= 2}
 		if retry := trial.checkPagination(changes, nil); retry != (pass < 3) {
 			t.Fatalf("pass %d retry=%v", pass, retry)
 		}
@@ -440,7 +441,7 @@ func TestPublicationRepairCascadingFailuresPreserveVerifiedBlock(t *testing.T) {
 	if len(trial.unresolved) != 2 || trial.unresolved[3] || !trial.layout.Blocks[3].BreakBefore || len(trial.layout.Blocks) != 1 || trial.needsRecheck {
 		t.Fatalf("wrong decisions after three passes: %+v, manual=%v", trial.layout, trial.unresolved)
 	}
-	trial.result.stranded[3] = true
+	trial.result.Stranded[3] = true
 	if trial.checkPagination(changes, nil) || !trial.needsRecheck {
 		t.Fatal("a new failure on the last pass must require review before applying")
 	}
@@ -448,9 +449,10 @@ func TestPublicationRepairCascadingFailuresPreserveVerifiedBlock(t *testing.T) {
 
 func TestPublicationRepairUnseenBlockIsNotVerified(t *testing.T) {
 	page := []exportpdf.ProofItem{{Block: 1, Text: "One", Y: 25}, {Block: 1, Text: "Two", Y: 31}}
-	result := publicationResult{starts: []int{0, 9}, proof: exportpdf.Proof{Truncated: true, TotalPages: 3, Pages: [][]exportpdf.ProofItem{page, page[:1]}}}
-	result.pageFindings("One\nTwo\n\n## Heading")
-	if len(result.issues) != 0 {
+	result := publicationResult{}
+	result.ProofFindings = publication.ProofFindings{Starts: []int{0, 9}, Proof: exportpdf.Proof{Truncated: true, TotalPages: 3, Pages: [][]exportpdf.ProofItem{page, page[:1]}}}
+	result.PageFindings("One\nTwo\n\n## Heading")
+	if len(result.Issues) != 0 {
 		t.Fatal("a partial page cannot establish a single trailing line")
 	}
 	change := repairChange{issue: publication.Issue{Kind: "orphan-heading", Block: 2, Page: 1}, selected: true}
@@ -458,10 +460,10 @@ func TestPublicationRepairUnseenBlockIsNotVerified(t *testing.T) {
 	if repairPage(&result, change.issue) >= 0 || review.effectiveCount() != 0 {
 		t.Fatal("a heading beyond the display list was reported as resolved")
 	}
-	result.proof.Pages[1] = []exportpdf.ProofItem{{Block: 2, Text: "Heading", Heading: true}}
-	result.pageFindings("One\nTwo\n\n## Heading")
+	result.Proof.Pages[1] = []exportpdf.ProofItem{{Block: 2, Text: "Heading", Heading: true}}
+	result.PageFindings("One\nTwo\n\n## Heading")
 	review.trial.result = result
-	if result.verifiedThrough != 1 || review.effectiveCount() != 0 {
+	if result.VerifiedThrough != 1 || review.effectiveCount() != 0 {
 		t.Fatal("a title at the truncated boundary lacks evidence of its following content")
 	}
 }
@@ -471,12 +473,12 @@ func TestPublicationRepairKeepsPageWhenActiveFindingIsUnverified(t *testing.T) {
 	defer s.shutdownBackground()
 	s.mode = editMode
 	s.session.Current().Replace("Intro，，\n\n## Heading")
-	r, err := newPublicationRequest(s, defaultPublicationSettings(s.preferences), false)
+	r, err := newPublicationRequest(s, publication.DefaultSettings(s.preferences), false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	p := &s.panels.publication
-	p.open, p.request, p.options, p.page = true, r, r.options, 1
+	p.open, p.request, p.options, p.page = true, r, r.Options, 1
 	p.result, err = r.render(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -489,7 +491,7 @@ func TestPublicationRepairKeepsPageWhenActiveFindingIsUnverified(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	trial.result.proof = exportpdf.Proof{TotalPages: 3, Truncated: true, Pages: make([][]exportpdf.ProofItem, 2)}
+	trial.result.Proof = exportpdf.Proof{TotalPages: 3, Truncated: true, Pages: make([][]exportpdf.ProofItem, 2)}
 	changes = append(changes, repairChange{issue: publication.Issue{Kind: "orphan-heading", Block: 2}, selected: true})
 	trial.layout.Blocks[2] = exportpdf.BlockRepair{BreakBefore: true}
 	if !trial.checkPagination(changes, nil) || !trial.unverified[2] || !trial.unresolved[2] || len(trial.layout.Blocks) != 0 {
@@ -500,7 +502,7 @@ func TestPublicationRepairKeepsPageWhenActiveFindingIsUnverified(t *testing.T) {
 	}
 	p.repair = &publicationRepair{changes: changes, trial: trial, active: 1}
 	p.acceptRepairs(s)
-	if p.applied == nil || p.page != 1 || len(p.request.repairs.Blocks) != 0 || s.session.Current().Text() != "Intro，\n\n## Heading" {
+	if p.applied == nil || p.page != 1 || len(p.request.Repairs.Blocks) != 0 || s.session.Current().Text() != "Intro，\n\n## Heading" {
 		t.Errorf("lost the reading position or verified edit, page=%d", p.page)
 	}
 }
@@ -552,7 +554,7 @@ func TestPublicationRepairLayoutUndoAfterSourceRoundTrip(t *testing.T) {
 	}
 	p.undoRepairs(s)
 	pumpAIUntil(t, d, func() bool { return p.scan.ready == nil })
-	if p.applied != nil || doc.Text() != src || len(p.request.repairs.Blocks) != 0 {
+	if p.applied != nil || doc.Text() != src || len(p.request.Repairs.Blocks) != 0 {
 		t.Fatal("layout undo was rejected or changed the source")
 	}
 }
@@ -564,7 +566,7 @@ func TestPrintPreviewKeepsDiagramWithHeading(t *testing.T) {
 	const intro = "Intro\n\n## First\n\n~~~mermaid\nflowchart TD\nA --> B\n~~~\n\n"
 	src := intro + "## Second\n\n~~~mermaid\nsequenceDiagram\n" + strings.Repeat("A->>B: message\n", 30) + "~~~\n"
 	s.session.Current().Replace(src)
-	r, err := newPublicationRequest(s, defaultPublicationSettings(s.preferences), false)
+	r, err := newPublicationRequest(s, publication.DefaultSettings(s.preferences), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -587,7 +589,7 @@ func TestPrintPreviewKeepsDiagramWithHeading(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for name, data := range map[string][]byte{"print": pdf, "preview": proof.data, "export": direct} {
+		for name, data := range map[string][]byte{"print": pdf, "preview": proof.Data, "export": direct} {
 			pages := inspectExportedPDF(t, data).pageTexts
 			if len(pages) != 2 || !strings.Contains(strings.Join(pages[0], ""), "First") || !strings.Contains(strings.Join(pages[1], ""), "Second") || !strings.Contains(strings.Join(pages[1], ""), "message") {
 				t.Errorf("%s stranded the second heading or moved a small figure needlessly", name)
@@ -601,18 +603,18 @@ func TestPrintPreviewKeepsDiagramWithHeading(t *testing.T) {
 }
 
 func TestPublicationRequestSameLayoutIncludesRenderedInputs(t *testing.T) {
-	base := publicationRequest{source: "same", title: "title", options: publicationSettings{Target: publication.PDF, Paper: "A4", Preset: "standard", Mode: 0}}
-	if !base.sameLayout(publicationRequest{source: "same", title: "title", options: base.options, repairs: exportpdf.Repairs{Blocks: map[int]exportpdf.BlockRepair{1: {Balance: true}}}}) {
+	base := publication.Build{Source: "same", Title: "title", Options: publication.Settings{Target: publication.PDF, Paper: "A4", Preset: "standard", Mode: 0}}
+	if !base.SameLayout(publication.Build{Source: "same", Title: "title", Options: base.Options, Repairs: exportpdf.Repairs{Blocks: map[int]exportpdf.BlockRepair{1: {Balance: true}}}}) {
 		t.Fatal("a fresh request should accept the previously applied candidate")
 	}
 	changed := base
-	changed.title = "changed"
-	if base.sameLayout(changed) {
+	changed.Title = "changed"
+	if base.SameLayout(changed) {
 		t.Fatal("title change reused the previous proof")
 	}
 	changed = base
-	changed.html.Theme = &exporthtml.ThemeSnapshot{Paper: 1}
-	if base.sameLayout(changed) {
+	changed.HTML.Theme = &exporthtml.ThemeSnapshot{Paper: 1}
+	if base.SameLayout(changed) {
 		t.Fatal("HTML output change reused the previous proof")
 	}
 }

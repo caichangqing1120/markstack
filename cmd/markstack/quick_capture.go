@@ -13,6 +13,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editorcore"
 	"markstack/internal/session"
@@ -125,7 +126,7 @@ func (state *model) commitQuickCapture(openAfter bool) bool {
 	if state.session.Root != "" {
 		rel := session.DailyNoteRelativePath(now)
 		fullPath := filepath.Join(state.session.Root, rel)
-		if openIdx, openDoc := state.findOpenTabByPath(fullPath); openDoc != nil && !openDoc.ReadOnly() {
+		if openIdx, openDoc := state.session.FindOpenTabByPath(fullPath); openDoc != nil && !openDoc.ReadOnly() {
 			wasClean := !openDoc.Dirty()
 			committed := openDoc.Editor.CommittedString()
 			nl := openDoc.Newline()
@@ -155,7 +156,7 @@ func (state *model) commitQuickCapture(openAfter bool) bool {
 					_ = wsRoot.Mkdir(session.DailyNotesDir, 0755)
 					_ = wsRoot.Close()
 				}
-				initial := state.renderDailyNoteInitialBody(now)
+				initial := session.DailyNoteBody(state.session.Root, state.settingsStore, now, state.effectiveLocale().Chinese())
 				if !strings.HasSuffix(initial, "\n") {
 					initial += "\n"
 				}
@@ -222,16 +223,6 @@ func (state *model) commitQuickCapture(openAfter bool) bool {
 	state.message = message
 	state.showToast(message, message)
 	return true
-}
-
-func (state *model) findOpenTabByPath(fullPath string) (int, *session.Document) {
-	clean := filepath.Clean(fullPath)
-	for i, doc := range state.session.Tabs {
-		if doc.Path != "" && filepath.Clean(doc.Path) == clean {
-			return i, doc
-		}
-	}
-	return -1, nil
 }
 
 func (state *model) onQuickCaptureKey(event gfx.KeyEvent) gfx.EventResult {

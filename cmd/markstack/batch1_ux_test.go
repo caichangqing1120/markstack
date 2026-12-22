@@ -761,7 +761,7 @@ func TestH24KeybindingThreePresetsAndLegacyPreferencesRoundTrip(t *testing.T) {
 // parent-closes-first safety, VaultDaemon release, and tags.scan.stop() exit.
 func TestH28MultiWindowCloseDetachReparentAndTagsScanStop(t *testing.T) {
 	t.Run("middle child close detaches, zeroes tail slot, and reparents live grandchild", func(t *testing.T) {
-		rootA := evalPathClean(t.TempDir())
+		rootA := workspace.CleanResolvedPath(t.TempDir())
 		t.Cleanup(func() { workspace.CloseVaultDaemon(rootA) })
 		if _, err := workspace.GetVaultDaemon(rootA); err != nil {
 			t.Fatal(err)
@@ -1055,9 +1055,9 @@ func TestH29EllipsizeStyleSelectedWordCountAndDocInfoCardCache(t *testing.T) {
 			{"empty selection", "hello", 2, 2, 0},
 		}
 		for _, tc := range cases {
-			var stats documentStats
-			stats.updateSummary(tc.source)
-			got := stats.selected(tc.start, tc.end)
+			var stats editorcore.DocumentStats
+			stats.Update(tc.source)
+			got := stats.Selected(tc.start, tc.end)
 			wantRef := refSelected(tc.source, tc.start, tc.end)
 			if got != tc.want || got != wantRef {
 				t.Fatalf("%s: got %d, want %d (ref %d)", tc.name, got, tc.want, wantRef)
@@ -1066,11 +1066,11 @@ func TestH29EllipsizeStyleSelectedWordCountAndDocInfoCardCache(t *testing.T) {
 
 		// Exhaustive byte-pair differential on mixed Unicode string.
 		mixed := "中can't l’amour cafe\u0301 well-known 123\r\nㄅ。"
-		var stats documentStats
-		stats.updateSummary(mixed)
+		var stats editorcore.DocumentStats
+		stats.Update(mixed)
 		for a := 0; a <= len(mixed); a++ {
 			for b := a; b <= len(mixed); b++ {
-				if got, want := stats.selected(a, b), refSelected(mixed, a, b); got != want {
+				if got, want := stats.Selected(a, b), refSelected(mixed, a, b); got != want {
 					t.Fatalf("selected(%d, %d) on %q = %d, want %d", a, b, mixed, got, want)
 				}
 			}
@@ -1079,7 +1079,7 @@ func TestH29EllipsizeStyleSelectedWordCountAndDocInfoCardCache(t *testing.T) {
 		// Verify zero allocations.
 		wantMixed := refSelected(mixed, 1, len(mixed)-1)
 		if allocs := testing.AllocsPerRun(100, func() {
-			if stats.selected(1, len(mixed)-1) != wantMixed {
+			if stats.Selected(1, len(mixed)-1) != wantMixed {
 				panic("mismatch")
 			}
 		}); allocs != 0 {
@@ -1115,7 +1115,7 @@ func TestH29EllipsizeStyleSelectedWordCountAndDocInfoCardCache(t *testing.T) {
 				sourceSelection: markdownedit.TextSelection(tc.start, tc.end),
 				visible:         tc.source[tc.start:tc.end],
 			}
-			state.stats.updateSummary(tc.source)
+			state.stats.Update(tc.source)
 			if got := state.selectedWordCount(&state.stats); got != tc.want {
 				t.Fatalf("%s: selectedWordCount(rendered active selection) = %d, want %d (visible=%q)", tc.name, got, tc.want, state.selection.visible)
 			}
@@ -1162,23 +1162,23 @@ func TestH29EllipsizeStyleSelectedWordCountAndDocInfoCardCache(t *testing.T) {
 		}
 
 		// Large-document applyLocalLineEdit must invalidate docInfoValid immediately.
-		prefix := strings.Repeat("正文段 ", largeDocumentStatsThreshold/8) + "\n\n"
+		prefix := strings.Repeat("正文段 ", editorcore.LargeDocumentStatsThreshold/8) + "\n\n"
 		initial := prefix + "tail"
-		var stats documentStats
-		ns1, p1 := stats.ensureDocInfo(initial)
-		if !stats.docInfoValid || p1 != 2 {
-			t.Fatalf("initial ensureDocInfo = (%d, %d) valid=%v", ns1, p1, stats.docInfoValid)
+		var stats editorcore.DocumentStats
+		ns1, p1 := stats.EnsureDocInfo(initial)
+		if !stats.DocInfoValid || p1 != 2 {
+			t.Fatalf("initial ensureDocInfo = (%d, %d) valid=%v", ns1, p1, stats.DocInfoValid)
 		}
 		updated := prefix + "tailXYZ"
-		if !stats.applyLocalLineEdit(initial, updated, len(prefix), len(initial), len(updated)) {
+		if !stats.ApplyLocalLineEdit(initial, updated, len(prefix), len(initial), len(updated)) {
 			t.Fatal("expected applyLocalLineEdit to succeed on large document")
 		}
-		if stats.docInfoValid {
+		if stats.DocInfoValid {
 			t.Fatal("applyLocalLineEdit failed to invalidate docInfoValid")
 		}
-		ns2, p2 := stats.ensureDocInfo(updated)
+		ns2, p2 := stats.EnsureDocInfo(updated)
 		wantNS2, wantP2 := refDocInfo(updated)
-		if ns2 != wantNS2 || p2 != wantP2 || !stats.docInfoValid {
+		if ns2 != wantNS2 || p2 != wantP2 || !stats.DocInfoValid {
 			t.Fatalf("after local edit ensureDocInfo = (%d, %d), want (%d, %d)", ns2, p2, wantNS2, wantP2)
 		}
 
@@ -1191,32 +1191,32 @@ func TestH29EllipsizeStyleSelectedWordCountAndDocInfoCardCache(t *testing.T) {
 		if err := driver.Pump(); err != nil {
 			t.Fatal(err)
 		}
-		if state.stats.docInfoParagraphs != 2 {
-			t.Fatalf("DocInfoCard paragraphs=%d, want 2", state.stats.docInfoParagraphs)
+		if state.stats.DocInfoParagraphs != 2 {
+			t.Fatalf("DocInfoCard paragraphs=%d, want 2", state.stats.DocInfoParagraphs)
 		}
 		doc.Replace("First\n   \nSecond")
 		state.invalidator.Invalidate()
 		if err := driver.Pump(); err != nil {
 			t.Fatal(err)
 		}
-		if state.stats.docInfoParagraphs != 1 {
-			t.Fatalf("DocInfoCard pseudo-blank paragraphs=%d, want 1", state.stats.docInfoParagraphs)
+		if state.stats.DocInfoParagraphs != 1 {
+			t.Fatalf("DocInfoCard pseudo-blank paragraphs=%d, want 1", state.stats.DocInfoParagraphs)
 		}
 		doc.Editor.Undo()
 		state.invalidator.Invalidate()
 		if err := driver.Pump(); err != nil {
 			t.Fatal(err)
 		}
-		if state.stats.docInfoParagraphs != 2 {
-			t.Fatalf("DocInfoCard after Undo paragraphs=%d, want 2", state.stats.docInfoParagraphs)
+		if state.stats.DocInfoParagraphs != 2 {
+			t.Fatalf("DocInfoCard after Undo paragraphs=%d, want 2", state.stats.DocInfoParagraphs)
 		}
 		doc.Editor.Redo()
 		state.invalidator.Invalidate()
 		if err := driver.Pump(); err != nil {
 			t.Fatal(err)
 		}
-		if state.stats.docInfoParagraphs != 1 {
-			t.Fatalf("DocInfoCard after Redo paragraphs=%d, want 1", state.stats.docInfoParagraphs)
+		if state.stats.DocInfoParagraphs != 1 {
+			t.Fatalf("DocInfoCard after Redo paragraphs=%d, want 1", state.stats.DocInfoParagraphs)
 		}
 	})
 }

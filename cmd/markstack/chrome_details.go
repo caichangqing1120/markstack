@@ -145,8 +145,8 @@ func syncQuietChromeForTyping(state *model, canvas *gfx.Canvas) {
 	if canvas.Focused().IsZero() {
 		return
 	}
-	if current.Dirty() && state.stats.lines > 0 && state.chrome.view.TabLastActive == state.session.Active {
-		if committed := current.CommittedText(); committed != state.stats.source {
+	if current.Dirty() && state.stats.Lines > 0 && state.chrome.view.TabLastActive == state.session.Active {
+		if committed := current.CommittedText(); committed != state.stats.Source {
 			state.chrome.view.QuietChrome = true
 		}
 	}

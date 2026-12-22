@@ -7,10 +7,12 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
+
+	"markstack/internal/workspace"
 )
 
 func TestWikiLinkCJKTriggerAndCreateNewNote(t *testing.T) {
-	root := evalPathClean(t.TempDir())
+	root := workspace.CleanResolvedPath(t.TempDir())
 	noteA := filepath.Join(root, "主笔记.md")
 	noteB := filepath.Join(root, "架构设计.md")
 	if err := os.WriteFile(noteA, []byte("这里引用文字"), 0644); err != nil {

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"markstack/internal/publication"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -85,7 +86,7 @@ func applyTabRename(state *model) {
 		}
 		recentErr = state.persistence.recents.RewritePaths(state.persistence.recentStore, oldPath, newPath)
 		state.navHistory.rename(oldPath, newPath)
-		movePublicationSettings(state, oldPath, newPath, nil)
+		publication.MoveProfiles(state.settingsStore, oldPath, newPath, nil)
 		_ = state.persistence.snapshots.MigrateBucket(oldPath, newPath)
 		if beforeDocPath != "" && beforeDocPath != oldPath && beforeDocPath != newPath {
 			_ = state.persistence.snapshots.MigrateBucket(beforeDocPath, newPath)

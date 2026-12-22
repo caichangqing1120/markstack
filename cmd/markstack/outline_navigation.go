@@ -10,6 +10,7 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/internal/editorcore"
 	"markstack/internal/icons"
 	"markstack/internal/workspace"
@@ -146,7 +147,7 @@ func paintRecentParagraphs(s *model, c *gfx.Canvas, p colors, bounds ui.Rect, v 
 		if label == "" {
 			label = s.local("空行", "Empty line")
 		}
-		line := s.stats.lineAt(at) + 1
+		line := s.stats.LineAt(at) + 1
 		caption := fmt.Sprintf("%d   %s", line, label)
 		id := outlineRecentRows.At(i)
 		if c.Hovered() == id || c.FocusVisible() == id {

@@ -2,14 +2,9 @@ package main
 
 import (
 	"crypto/sha256"
-	"errors"
 	"image"
-	"net/url"
 	"os"
-	"path"
-	"path/filepath"
 	"sort"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -21,7 +16,6 @@ import (
 	"markstack/internal/markdownsyntax"
 	"markstack/internal/mediadecode"
 	"markstack/internal/session"
-	"markstack/internal/workspace"
 )
 
 type cachedDecodedImage struct {
@@ -211,7 +205,7 @@ func (state *model) markdownPreviewImagesForSource(current *session.Document, so
 	}
 	for _, candidate := range markdownmedia.StandaloneImages([]byte(source)) {
 		if index := findBlock(candidate.Start, candidate.End); index >= 0 {
-			if bitmap, ok := load(candidate.Destination); ok || isRemoteImage(candidate.Destination) || state.preview.asyncImages() {
+			if bitmap, ok := load(candidate.Destination); ok || markdownmedia.IsRemoteImage(candidate.Destination) || state.preview.asyncImages() {
 				image := markdownPreviewImage{bitmap: bitmap, alt: candidate.Alt}
 				if !ok {
 					image.remoteLabel = remoteImageLabel(state, candidate.Destination)
@@ -236,7 +230,7 @@ func (state *model) markdownPreviewImagesForSource(current *session.Document, so
 			continue
 		}
 		if src, alt, wPx, wPct, align, ok := markdownsyntax.ParseHTMLImgBlock(source[blk.Start:blk.End]); ok {
-			if bitmap, loadedOK := load(src); loadedOK || isRemoteImage(src) || state.preview.asyncImages() {
+			if bitmap, loadedOK := load(src); loadedOK || markdownmedia.IsRemoteImage(src) || state.preview.asyncImages() {
 				var reference markdownmedia.ImageReference
 				for _, candidate := range references {
 					if candidate.Start >= blk.Start && candidate.End <= blk.End && candidate.Destination == src {
@@ -280,7 +274,7 @@ func (state *model) markdownPreviewImagesForSource(current *session.Document, so
 				if bitmap, ok := load(part.Destination); ok {
 					image.bitmap = bitmap
 					parts = append(parts, inlinePreviewPart{markdownPreviewImage: image})
-				} else if isRemoteImage(part.Destination) {
+				} else if markdownmedia.IsRemoteImage(part.Destination) {
 					image.remoteLabel = remoteImageLabel(state, part.Destination)
 					if part.Alt != "" {
 						image.remoteLabel = part.Alt + " · " + image.remoteLabel
@@ -305,7 +299,7 @@ func previewImageBitmap(state *model, current *session.Document, destination str
 	if current == nil {
 		return gfx.Bitmap{}, false
 	}
-	if isRemoteImage(destination) {
+	if markdownmedia.IsRemoteImage(destination) {
 		bitmap, _ := remotePreviewImage(state, destination)
 		return bitmap, bitmap.Width > 0
 	}
@@ -376,108 +370,5 @@ func readDocumentOrVaultAssetWithPath(state *model, current *session.Document, d
 	if current == nil {
 		return nil, "", os.ErrNotExist
 	}
-	return readDocumentImageAt(state.session.Root, current.Path, current.SavedLocation(), destination, state.imageHost.cfg.Local.AuthorizedRoots)
-}
-
-// URI decoding happens before the root-bounded reader, never instead of its
-// containment checks. An encoded parent traversal cannot gain new authority.
-func readDocumentImageAt(root, documentPath, savedLocation, destination string, roots []string) ([]byte, string, error) {
-	data, resolved, _, err := readDocumentImageAtWithInfo(root, documentPath, savedLocation, destination, roots)
-	return data, resolved, err
-}
-
-func readDocumentImageAtWithInfo(root, documentPath, savedLocation, destination string, roots []string) ([]byte, string, os.FileInfo, error) {
-	return (assetAccess{root: root, path: documentPath, saved: savedLocation, roots: roots}).resolveImageWithInfo(destination, false)
-}
-
-func (access assetAccess) resolveImage(destination string, probe bool) ([]byte, string, error) {
-	data, resolved, _, err := access.resolveImageWithInfo(destination, probe)
-	return data, resolved, err
-}
-
-func (access assetAccess) resolveImageWithInfo(destination string, probe bool) ([]byte, string, os.FileInfo, error) {
-	if workspace.IsFileURI(destination) {
-		if probe {
-			resolved, info, err := workspace.ProbeFileImageWithPathInfo(access.path, access.saved, destination, access.roots)
-			return nil, resolved, info, err
-		}
-		return workspace.ReadFileImageWithInfo(access.path, access.saved, destination, access.roots)
-	}
-	destination = markdownmedia.LocalImageKey(destination)
-	read := func(candidate string) ([]byte, string, os.FileInfo, error) {
-		data, resolved, info, err := access.documentOrVaultAssetWithInfo(candidate, probe)
-		if errors.Is(err, workspace.ErrOutsideWorkspace) && len(access.roots) > 0 {
-			if probe {
-				resolved, info, probeErr := workspace.ProbeAuthorizedAssetWithPathInfo(access.path, access.saved, candidate, access.roots)
-				return nil, resolved, info, probeErr
-			}
-			return workspace.ReadAuthorizedAssetWithInfo(access.path, access.saved, candidate, access.roots)
-		}
-		return data, resolved, info, err
-	}
-	data, resolved, info, err := read(destination)
-	if err == nil {
-		return data, resolved, info, nil
-	}
-	decoded, decodeErr := url.PathUnescape(destination)
-	for strings.HasPrefix(decoded, "./") {
-		decoded = strings.TrimPrefix(decoded, "./")
-	}
-	rawParents := destination
-	decodedParents := decoded
-	for strings.HasPrefix(rawParents, "../") && strings.HasPrefix(decodedParents, "../") {
-		rawParents = strings.TrimPrefix(rawParents, "../")
-		decodedParents = strings.TrimPrefix(decodedParents, "../")
-	}
-	if decodeErr == nil && decoded != destination && path.Clean(decoded) == decoded && !strings.HasPrefix(decodedParents, "../") {
-		return read(decoded)
-	}
-	return data, resolved, info, err
-}
-
-func (access assetAccess) documentOrVaultAssetWithInfo(destination string, probe bool) ([]byte, string, os.FileInfo, error) {
-	root, documentPath, savedLocation := access.root, access.path, access.saved
-	if documentPath == "" {
-		return nil, "", nil, os.ErrNotExist
-	}
-	load := func(relative string) ([]byte, string, os.FileInfo, error) {
-		if probe {
-			resolved, info, err := workspace.ProbeAssetWithPathInfo(root, documentPath, savedLocation, relative)
-			return nil, resolved, info, err
-		}
-		return workspace.ReadAssetWithInfo(root, documentPath, savedLocation, relative)
-	}
-	data, resolved, info, err := load(destination)
-	if err == nil {
-		return data, resolved, info, nil
-	}
-	if root == "" {
-		return nil, "", nil, err
-	}
-	boundary, fromRel := workspace.DocumentReferenceRoot(root, documentPath)
-	if boundary != root {
-		return nil, "", nil, err
-	}
-	resolvedRel, ok := workspace.ResolveWikiLinkTarget(root, fromRel, destination)
-	if !ok || resolvedRel == "" {
-		return nil, "", nil, err
-	}
-	absTarget := filepath.Join(root, filepath.FromSlash(resolvedRel))
-	relFromDoc, relTargetErr := filepath.Rel(filepath.Dir(documentPath), absTarget)
-	if relTargetErr != nil {
-		return nil, "", nil, err
-	}
-	data, resolved, info, readErr := load(filepath.ToSlash(relFromDoc))
-	if readErr != nil {
-		return nil, "", nil, readErr
-	}
-	if resolved == "" {
-		resolved = absTarget
-	}
-	return data, resolved, info, nil
-}
-
-func (state *model) readDocumentOrVaultAsset(current *session.Document, destination string) ([]byte, error) {
-	data, _, err := readDocumentOrVaultAssetWithPath(state, current, destination)
-	return data, err
+	return markdownmedia.ReadImageAt(state.session.Root, current.Path, current.SavedLocation(), destination, state.imageHost.cfg.Local.AuthorizedRoots)
 }

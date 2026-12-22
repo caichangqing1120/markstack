@@ -15,6 +15,7 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/update"
+
 	"markstack/internal/session"
 	"markstack/internal/updatecoord"
 	"markstack/internal/updater"
@@ -653,7 +654,7 @@ func TestM6DriverUpdateSourceSelectionAndFallbackStatus(t *testing.T) {
 	}
 
 	// 1. Searching "CNB" in Settings Search navigates directly to About & Updates.
-	state.openSettings()
+	state.openSettingsSection(settingsGeneral)
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}

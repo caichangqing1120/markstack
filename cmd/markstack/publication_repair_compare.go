@@ -15,7 +15,7 @@ import (
 // The same paragraph can land on a different sheet after reflow. Follow its
 // proof ID rather than comparing unrelated text at the old page number.
 func repairPage(result *publicationResult, issue publication.Issue) int {
-	pages := result.proof.Pages
+	pages := result.Proof.Pages
 	if len(pages) == 0 {
 		return -1
 	}
@@ -118,7 +118,7 @@ func (review *publicationRepair) paintComparison(s *model, p *publicationPanel, 
 }
 
 func (p *publicationPanel) paintComparisonPage(s *model, c *gfx.Canvas, pal colors, box ui.Rect, result *publicationResult, index, block int, caption string, tint ui.Color) {
-	proof := &result.proof
+	proof := &result.Proof
 	if index < 0 || index >= len(proof.Pages) || proof.Width <= 0 || proof.Height <= 0 {
 		return
 	}
@@ -202,10 +202,10 @@ func (review *publicationRepair) excerpts(s *model, p *publicationPanel, change 
 	}
 	switch issue.Kind {
 	case "diagram-text":
-		return p.result.diagrams[issue.Block].Outcome(s.effectiveLocale()), review.trial.result.diagrams[issue.Block].Outcome(s.effectiveLocale())
+		return p.result.Diagrams[issue.Block].Outcome(s.effectiveLocale()), review.trial.result.Diagrams[issue.Block].Outcome(s.effectiveLocale())
 	case "wide-table":
 		format := s.local("%d 列 · 每列 %.1f mm", "%d columns · %.1f mm each")
-		old, newTable := p.result.proof.Tables[issue.Block], review.trial.result.proof.Tables[issue.Block]
+		old, newTable := p.result.Proof.Tables[issue.Block], review.trial.result.Proof.Tables[issue.Block]
 		return fmt.Sprintf(format, old.Columns, old.ColumnWidth), fmt.Sprintf(format, newTable.Columns, newTable.ColumnWidth)
 	case "punctuation":
 		start := issue.Start
@@ -215,7 +215,7 @@ func (review *publicationRepair) excerpts(s *model, p *publicationPanel, change 
 			}
 			start += len(patch.Text) - (patch.End - patch.Start)
 		}
-		return excerptAt(p.request.source, issue.Start, issue.End), excerptAt(review.trial.source, start, start+len(issue.Replacement))
+		return excerptAt(p.request.Source, issue.Start, issue.End), excerptAt(review.trial.source, start, start+len(issue.Replacement))
 	case "glyph":
 		return fmt.Sprintf(s.local("%c  ·  字体缺少 U+%04X", "%c  ·  Missing U+%04X"), issue.Number, issue.Number), fmt.Sprintf(s.local("PDF 中显示为 %s", "Shown as %s in PDF"), exportpdf.KeyLabel(rune(issue.Number)))
 	case "wide-code":
@@ -223,32 +223,6 @@ func (review *publicationRepair) excerpts(s *model, p *publicationPanel, change 
 	case "orphan-heading":
 		return fmt.Sprintf(s.local("第 %d 页末仅有标题", "Heading at foot of page %d"), oldPage+1), fmt.Sprintf(s.local("标题与后续内容同在第 %d 页", "Heading and content together on page %d"), newPage+1)
 	default:
-		return blockLineSummary(s, &p.result, issue.Block, oldPage), blockLineSummary(s, &review.trial.result, issue.Block, newPage)
+		return p.result.BlockLineSummary(s.effectiveLocale(), issue.Block, oldPage), review.trial.result.BlockLineSummary(s.effectiveLocale(), issue.Block, newPage)
 	}
-}
-
-func proofBlockLines(r *publicationResult, block, index int) int {
-	if index < 0 || index >= len(r.proof.Pages) {
-		return 0
-	}
-	lines := make(map[int]bool)
-	for _, op := range r.proof.Pages[index] {
-		if op.Block == block && !op.Running && (op.Text != "" || op.Image != "" || op.Scene != nil) {
-			lines[int(op.Y*2)] = true
-		}
-	}
-	return len(lines)
-}
-
-func blockLineSummary(s *model, r *publicationResult, block, index int) string {
-	var counts []string
-	for i := index; i < min(index+2, len(r.proof.Pages)); i++ {
-		lines := proofBlockLines(r, block, i)
-		if lines == 1 {
-			counts = append(counts, fmt.Sprintf(s.local("第 %d 页 1 行", "Page %d · 1 line"), i+1))
-		} else if lines > 1 {
-			counts = append(counts, fmt.Sprintf(s.local("第 %d 页 %d 行", "Page %d · %d lines"), i+1, lines))
-		}
-	}
-	return strings.Join(counts, "  /  ")
 }

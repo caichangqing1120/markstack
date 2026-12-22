@@ -28,6 +28,7 @@ import (
 	"markstack/internal/mcpserver"
 	"markstack/internal/session"
 	"markstack/internal/syncbackup"
+	"markstack/internal/workspace"
 )
 
 func openV05HeadlessSession(t *testing.T, width, height int) (*model, *headless.Session, *app.Driver, string) {
@@ -99,7 +100,7 @@ func snapshotContainsText(hs *headless.Session, needle string) bool {
 func TestV05HeadlessOptimizationsAndSystems(t *testing.T) {
 	t.Run("5MiB_Keystroke_Latency_ZeroFullCopy_And_Lossless_BOM_CRLF", func(t *testing.T) {
 		state, hs, driver, _ := openV05HeadlessSession(t, 1280, 820)
-		wsRoot := evalPathClean(t.TempDir())
+		wsRoot := workspace.CleanResolvedPath(t.TempDir())
 
 		// Build a ~5.2 MiB Markdown file with UTF-8 BOM and Windows CRLF line endings.
 		var sb strings.Builder
@@ -233,7 +234,7 @@ func TestV05HeadlessOptimizationsAndSystems(t *testing.T) {
 		defer s3Srv.Close()
 
 		state, hs, driver, privDir := openV05HeadlessSession(t, 1280, 820)
-		wsRoot := evalPathClean(t.TempDir())
+		wsRoot := workspace.CleanResolvedPath(t.TempDir())
 		notesDir := filepath.Join(wsRoot, "notes")
 		assetsDir := filepath.Join(wsRoot, "assets")
 		if err := os.MkdirAll(notesDir, 0o755); err != nil {
@@ -364,7 +365,7 @@ func TestV05HeadlessOptimizationsAndSystems(t *testing.T) {
 
 		// Round 3: Launch a SECOND headless MarkStack session (Device B) syncing against the same S3 server!
 		stateB, _, driverB, _ := openV05HeadlessSession(t, 1024, 700)
-		wsB := evalPathClean(t.TempDir())
+		wsB := workspace.CleanResolvedPath(t.TempDir())
 		m5OpenWorkspace(t, driverB, wsB)
 		cfgB := baseCfg
 		cfgB.DeviceID = "dev-workstation"
@@ -457,7 +458,7 @@ func TestV05HeadlessOptimizationsAndSystems(t *testing.T) {
 
 	t.Run("Live_Workspace_Filesystem_Watcher_And_FullWorkspace_MCP_Gate", func(t *testing.T) {
 		state, hs, driver, privDir := openV05HeadlessSession(t, 1280, 820)
-		wsRoot := evalPathClean(t.TempDir())
+		wsRoot := workspace.CleanResolvedPath(t.TempDir())
 		targetPath := filepath.Join(wsRoot, "architecture.md")
 		inactivePath := filepath.Join(wsRoot, "inactive-spec.md")
 		if err := os.WriteFile(targetPath, []byte("# Architecture\n\nCore specification.\n"), 0o644); err != nil {
@@ -703,7 +704,7 @@ func TestV05HeadlessUIAndVisualAudit(t *testing.T) {
 	state.aux.dailyNoteClock = time.Date(2026, 12, 5, 9, 30, 0, 0, time.Local)
 	state.preferences.Language = "zh-CN"
 
-	wsRoot := evalPathClean(t.TempDir())
+	wsRoot := workspace.CleanResolvedPath(t.TempDir())
 	for rel, content := range map[string]string{
 		".markstack/templates/daily.md": "---\ntitle: \"{{title}}\"\ntags: [daily, journal]\n---\n\n# {{date}} ({{weekday}})\n\n- [ ] 晨间复盘\n",
 		".markstack/templates/adr.md":   "---\ntitle: \"ADR: {{title}}\"\ntags: [architecture, adr]\n---\n\n# 架构决策记录 ({{date}})\n\n## 背景与决策\n\n采用本地优先 + 分块加密同步架构。\n",

@@ -14,6 +14,7 @@ import (
 	"markstack/internal/aicontext"
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
+	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
 
@@ -264,7 +265,7 @@ func (p paletteController) commands() []paletteEntry {
 			run:      func() { reg.setReadingTheme(ct.Key) },
 		})
 	}
-	for _, tpl := range state.workspaceCustomTemplates() {
+	for _, tpl := range session.CustomTemplates(state.session.Root) {
 		tCopy := tpl
 		commands = append(commands, paletteEntry{
 			zh:       "从模板新建：" + tCopy.Name,
@@ -503,7 +504,7 @@ func (p paletteController) open(files bool, focus gfx.ID) gfx.EventResult {
 	}
 	state.chrome.headingMenuOpen = false
 	dismissOtherPopoversForFileContext(state)
-	dismissFileContextMenu(state)
+	state.tree.dismissMenu()
 	panel := commandPalette{query: text.NewEditor(""), files: files, returnFocus: focus}
 	if files {
 		panel.mode = paletteModeFiles

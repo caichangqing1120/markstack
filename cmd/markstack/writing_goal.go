@@ -2,15 +2,11 @@ package main
 
 import (
 	"fmt"
-	"path/filepath"
 	"strconv"
-	"sync"
 	"time"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
-
-	"markstack/internal/session"
 )
 
 var (
@@ -20,67 +16,7 @@ var (
 	focusTimerToggleID     = controlTree.ID(page, "focus-timer-toggle")
 	focusTimerResetID      = controlTree.ID(page, "focus-timer-reset")
 	writingGoalPresets     = [...]int{0, 500, 1000, 2000, 5000}
-
-	dailyProgressMu    sync.Mutex
-	dailyProgressCache = map[string]*dailyProgressEntry{}
 )
-
-type dailyProgressEntry struct {
-	disk   session.DailyProgressState
-	memory session.DailyProgressState
-}
-
-func formatSignedWordDelta(delta int) string {
-	if delta > 0 {
-		return "+" + strconv.Itoa(delta)
-	}
-	return strconv.Itoa(delta)
-}
-
-func dailyProgressStorePath(settingsStore *session.PreferencesStore) string {
-	if settingsStore != nil && settingsStore.Path != "" {
-		return filepath.Join(filepath.Dir(settingsStore.Path), session.DailyProgressFileName)
-	}
-	if store, err := defaultPreferencesStore(); err == nil && store.Path != "" {
-		return filepath.Join(filepath.Dir(store.Path), session.DailyProgressFileName)
-	}
-	return ""
-}
-
-func observeDailyProgress(settingsStore *session.PreferencesStore, current *session.Document, proseWords int, now time.Time) int {
-	if current == nil {
-		return 0
-	}
-	storePath := dailyProgressStorePath(settingsStore)
-	cacheKey := storePath
-	if cacheKey == "" {
-		cacheKey = "<memory>"
-	}
-	dailyProgressMu.Lock()
-	defer dailyProgressMu.Unlock()
-
-	entry := dailyProgressCache[cacheKey]
-	if entry == nil {
-		entry = &dailyProgressEntry{}
-		if storePath != "" {
-			if loaded, err := (session.DailyProgressStore{Path: storePath}).Load(); err == nil {
-				entry.disk = loaded
-			}
-		}
-		dailyProgressCache[cacheKey] = entry
-	}
-	if current.Path != "" {
-		docKey := session.DailyDocKey(current.Path)
-		docNet, _, changed := entry.disk.Observe(docKey, proseWords, now)
-		if changed && storePath != "" {
-			_ = (session.DailyProgressStore{Path: storePath}).Save(entry.disk)
-		}
-		return docNet
-	}
-	memKey := "untitled:" + strconv.Itoa(current.ID)
-	docNet, _, _ := entry.memory.Observe(memKey, proseWords, now)
-	return docNet
-}
 
 const defaultFocusTimerSeconds = 25 * 60
 

@@ -65,7 +65,7 @@ func finishWorkspaceSwitch(state *model, previousRoot string, openSidebar bool) 
 	if openSidebar {
 		state.sidebar = true
 	}
-	dismissFileContextMenu(state)
+	state.tree.dismissMenu()
 	state.cancelFileAction()
 	state.tree.selection = ""
 	state.workspaceSearch.cancelWorkspaceSearch()
@@ -128,7 +128,7 @@ func closeWorkspace(state *model) bool {
 	if !changed {
 		return false
 	}
-	dismissFileContextMenu(state)
+	state.tree.dismissMenu()
 	state.cancelFileAction()
 	state.tree.selection = ""
 	state.tree.collapsed = make(map[string]bool)

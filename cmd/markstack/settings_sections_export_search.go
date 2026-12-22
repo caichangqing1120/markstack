@@ -421,7 +421,7 @@ func (view settingsView) paintPDFExport(bounds ui.Rect) {
 
 	bounds.Y += view.groupHeight(2, 0) + view.groupGap()
 	subRowH := view.subRowH()
-	hasWorkspaceTpl, hasGlobalTpl := activeDailyTemplateState(view.state)
+	hasWorkspaceTpl, hasGlobalTpl := session.DailyTemplateState(view.state.session.Root, view.state.settingsStore)
 	dailyCard := view.groupSized(bounds, local("今日日记模板", "Daily Note Template"), 3*subRowH)
 	btnPairW := min(float32(204), dailyCard.Width*0.46)
 	paintTemplateRow := func(y float32, divider bool, title, sub string, editID, resetID gfx.ID, canEdit, hasCustom, global bool) {

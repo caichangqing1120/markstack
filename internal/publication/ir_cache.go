@@ -1,14 +1,12 @@
-package main
+package publication
 
 import (
 	"os"
 	"path/filepath"
 
-	"github.com/vivaui/viva/gfx"
-
 	"markstack/internal/docir"
 	"markstack/internal/i18n"
-	"markstack/internal/publication"
+	"markstack/internal/imagecodec"
 )
 
 // Test hooks let cache tests inject a deterministic barrier between build
@@ -59,19 +57,19 @@ type remoteImageDep struct {
 	digest        string
 }
 
-type publicationIRCache struct {
+type IRCache struct {
 	key             publicationIRKey
 	cacheable       bool
 	authorizedRoots []string
 	localDeps       []localImageDep
 	remoteDeps      []remoteImageDep
-	linkDeps        []publication.LocalLinkDep
-	baseCheckIssues []publication.Issue
+	linkDeps        []LocalLinkDep
+	baseCheckIssues []Issue
 	preparedSrc     []byte
 	loadBytes       map[string][]byte
 	retainedBytes   int
 	masterDoc       *docir.Document
-	previewImages   map[string]gfx.Bitmap
+	previewImages   map[string]imagecodec.Preview
 }
 
 type loadedBuildImage struct {
@@ -99,9 +97,9 @@ type loadedRemoteImage struct {
 	unretained bool
 }
 
-func (r publicationRequest) sampleLocalImage(dest string) (localImageDep, bool) {
+func (r Build) sampleLocalImage(dest string) (localImageDep, bool) {
 	dep := localImageDep{dest: dest}
-	_, resolved, info, err := r.access.resolveImageWithInfo(dest, true)
+	_, resolved, info, err := r.Access.ResolveImageWithInfo(dest, true)
 	if err != nil {
 		return dep, true
 	}
@@ -119,16 +117,16 @@ func (r publicationRequest) sampleLocalImage(dest string) (localImageDep, bool) 
 	return dep, true
 }
 
-func (r publicationRequest) sampleRemoteImage(dest string) (remoteImageDep, bool) {
+func (r Build) sampleRemoteImage(dest string) (remoteImageDep, bool) {
 	dep := remoteImageDep{url: dest}
-	if r.cached == nil {
+	if r.Cached == nil {
 		return dep, true
 	}
 	dep.cachedEnabled = true
-	if r.remoteMeta == nil {
+	if r.RemoteMeta == nil {
 		return dep, false
 	}
-	digest, size, ok := r.remoteMeta(dest)
+	digest, size, ok := r.RemoteMeta(dest)
 	dep.ok, dep.size, dep.digest = ok, size, digest
 	return dep, true
 }

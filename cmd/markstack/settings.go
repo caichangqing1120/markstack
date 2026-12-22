@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"os"
-	"path/filepath"
 
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
@@ -301,23 +300,8 @@ func (state *model) applyNativeAppearance() {
 	vivaapp.SetNativeAppearance(appearance)
 }
 
-func defaultPreferencesStore() (session.PreferencesStore, error) {
-	if path := os.Getenv("MARKSTACK_SETTINGS_PATH"); path != "" {
-		return session.PreferencesStore{Path: path}, nil
-	}
-	root, err := os.UserConfigDir()
-	if err != nil {
-		return session.PreferencesStore{}, err
-	}
-	return session.PreferencesStore{Path: filepath.Join(root, "MarkStack", "settings.json")}, nil
-}
-
 func preferencesEnabled() bool {
 	return os.Getenv("VIVA_HEADLESS") != "1" || os.Getenv("MARKSTACK_SETTINGS_PATH") != ""
-}
-
-func (state *model) openSettings() {
-	state.openSettingsSection(settingsGeneral)
 }
 
 func (state *model) openSettingsSection(section settingsSection) {
@@ -331,7 +315,7 @@ func (state *model) openSettingsSection(section settingsSection) {
 	}
 	state.aiCtrl().closeAISwitcher(false)
 	dismissOtherPopoversForFileContext(state)
-	dismissFileContextMenu(state)
+	state.tree.dismissMenu()
 	state.persistence.recentOpen = false
 	state.selectSettingsSection(section)
 	state.settingsOpen = true

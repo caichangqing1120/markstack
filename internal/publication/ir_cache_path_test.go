@@ -1,12 +1,10 @@
-package main
+package publication
 
 import (
 	"context"
 	"image/color"
 	"path/filepath"
 	"testing"
-
-	"markstack/internal/publication"
 )
 
 // TestH100PublicationIRCacheMixedRelativeImageSpellings guards the single-read
@@ -25,30 +23,30 @@ func TestH100PublicationIRCacheMixedRelativeImageSpellings(t *testing.T) {
 	h100Write(t, imagePath, imgA)
 	calls, totalBytes, probes := h100InstallCounters(t)
 
-	controlA, err := h100Request(root, docPath, nil, doc, publication.PDF, "").render(context.Background())
+	controlA, err := h100Request(root, docPath, nil, doc, PDF, "").Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if controlA.irCache == nil {
+	if controlA.IRCache == nil {
 		t.Fatal("control A render did not build cache")
 	}
 	h100Write(t, imagePath, imgB)
-	controlB, err := h100Request(root, docPath, nil, doc, publication.PDF, "").render(context.Background())
+	controlB, err := h100Request(root, docPath, nil, doc, PDF, "").Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if controlB.irCache == nil {
+	if controlB.IRCache == nil {
 		t.Fatal("control B render did not build cache")
 	}
 	h100Write(t, imagePath, imgA)
 
 	// Swap to B after check read A, before prepare and compile run.
-	r := h100Request(root, docPath, nil, doc, publication.PDF, "")
+	r := h100Request(root, docPath, nil, doc, PDF, "")
 	testAfterCheckImageHook = func() {
 		h100Write(t, imagePath, imgB)
 	}
 	*calls, *totalBytes = 0, 0
-	out, err := r.render(context.Background())
+	out, err := r.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,15 +55,15 @@ func TestH100PublicationIRCacheMixedRelativeImageSpellings(t *testing.T) {
 	}
 	h100AssertImage(t, "mixed spellings current round", out, imgA)
 	h100AssertProofMatches(t, "mixed spellings current round", out, controlA)
-	if out.irCache != nil {
+	if out.IRCache != nil {
 		t.Fatal("TOCTOU change after check still froze cache for mixed spellings")
 	}
 	testAfterCheckImageHook = nil
 
 	// Next round must read B once and freeze a single canonical dependency.
-	r.irCache = out.irCache
+	r.IRCache = out.IRCache
 	*calls, *totalBytes = 0, 0
-	out, err = r.render(context.Background())
+	out, err = r.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,18 +72,18 @@ func TestH100PublicationIRCacheMixedRelativeImageSpellings(t *testing.T) {
 	}
 	h100AssertImage(t, "mixed spellings next round", out, imgB)
 	h100AssertProofMatches(t, "mixed spellings next round", out, controlB)
-	if out.irCache == nil || len(out.irCache.localDeps) != 1 || out.irCache.localDeps[0].size != int64(len(imgB)) {
-		t.Fatalf("mixed spellings did not freeze one canonical dependency: %+v", out.irCache)
+	if out.IRCache == nil || len(out.IRCache.localDeps) != 1 || out.IRCache.localDeps[0].size != int64(len(imgB)) {
+		t.Fatalf("mixed spellings did not freeze one canonical dependency: %+v", out.IRCache)
 	}
 
 	// Cache hit reuses the frozen bytes with zero image content reads and one probe.
-	r.irCache = out.irCache
+	r.IRCache = out.IRCache
 	*calls, *totalBytes, *probes = 0, 0, 0
-	hit, err := r.render(context.Background())
+	hit, err := r.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if *calls != 0 || *totalBytes != 0 || *probes != 1 || hit.irCache != r.irCache {
-		t.Fatalf("mixed spellings cache hit: calls=%d bytes=%d probes=%d reused=%v", *calls, *totalBytes, *probes, hit.irCache == r.irCache)
+	if *calls != 0 || *totalBytes != 0 || *probes != 1 || hit.IRCache != r.IRCache {
+		t.Fatalf("mixed spellings cache hit: calls=%d bytes=%d probes=%d reused=%v", *calls, *totalBytes, *probes, hit.IRCache == r.IRCache)
 	}
 }

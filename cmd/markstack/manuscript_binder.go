@@ -19,6 +19,7 @@ import (
 	"markstack/internal/exportpdf"
 	"markstack/internal/exporttemplate"
 	"markstack/internal/i18n"
+	"markstack/internal/publication"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -130,9 +131,9 @@ func (snap manuscriptExportSnapshot) execute(ctx context.Context) directExportOu
 			}
 		} else {
 			var font []byte
-			font, err = loadPDFFontFromPath(snap.fontEnvPath)
+			font, err = publication.LoadPDFFontFromPath(snap.fontEnvPath)
 			if err == nil {
-				pdfOpts, _ := buildPDFExportOptionsWithEnv(
+				pdfOpts, _ := publication.BuildPDFExportOptionsWithEnv(
 					snap.prefs,
 					snap.bookTitle,
 					true,
@@ -206,38 +207,6 @@ func (state *model) ensureManuscriptTitle() *text.Editor {
 		state.panels.manuscriptBinder.title = text.NewEditor(defaultTitle)
 	}
 	return state.panels.manuscriptBinder.title
-}
-
-func (state *model) expandWorkspaceBibTeXForExport(doc *session.Document, raw []byte) []byte {
-	return expandWorkspaceBibTeXWithPreset(state, doc, raw, state.preferences.PDFPreset)
-}
-
-func expandWorkspaceBibTeXWithPreset(state *model, doc *session.Document, raw []byte, preset string) []byte {
-	if state.session.Root == "" || doc == nil || doc.Kind != workspace.MarkdownKind || !strings.Contains(string(raw), "[@") {
-		return raw
-	}
-	root, _ := workspace.DocumentReferenceRoot(state.session.Root, doc.Path)
-	if root != state.session.Root {
-		return raw
-	}
-	entries, err := workspace.LoadWorkspaceBibTeX(root)
-	if err != nil || len(entries) == 0 {
-		return raw
-	}
-	style := "default"
-	lang := editorcore.DetectDocumentLanguage(string(raw))
-	if preset == "academic" {
-		if lang == "zh" {
-			style = "gbt7714"
-		} else {
-			style = "apa"
-		}
-	}
-	heading := state.local("参考文献", "References")
-	if lang == "en" {
-		heading = "References"
-	}
-	return workspace.ExpandCitationsWithStyle(raw, entries, heading, style)
 }
 
 func (mb *manuscriptBinderState) selectedStats() (count, totalWords, totalCJK, readingMins int) {
@@ -584,10 +553,6 @@ func (state *studioPanelsState) includedBinderCount() int {
 		}
 	}
 	return n
-}
-
-func (state *model) loadWorkspaceRootAsset(relative string) ([]byte, error) {
-	return loadWorkspaceRootAssetFromRoot(state.session.Root, relative)
 }
 
 func (state *model) exportManuscriptWithPicker(asDOCX bool, pick func(vivaapp.SaveFileOptions) (string, error)) error {

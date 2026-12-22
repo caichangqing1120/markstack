@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/markdown"
+
 	"markstack/internal/markdownedit"
 )
 
@@ -15,15 +16,15 @@ func TestProjectionPreservesFrontMatterSourceLinks(t *testing.T) {
 			input := bom + strings.ReplaceAll("---\ncaption: '[header](other.md)'\n---\n\n> [!NOTE]\n> [inside](other.md)\n", "\n", newline)
 			var state model
 			blocks := state.parseMarkdownProjectionWithBlocks(input)
-			state.localLinks.update(input)
-			state.localLinks.project(&state.parsed)
+			state.localLinks.Update(input)
+			projectMarkdownLinks(&state.localLinks, &state.parsed)
 			if len(blocks) != 2 || blocks[0].Kind != markdownedit.FrontMatter || blocks[1].Kind != markdownedit.Callout {
 				t.Fatalf("card blocks changed: %+v", blocks)
 			}
 			for _, label := range []string{"header", "inside"} {
 				at := strings.Index(input, label)
-				if state.localLinks.at(at) != "other.md" {
-					t.Fatalf("source link %s lost: %+v", label, state.localLinks.links)
+				if state.localLinks.At(at) != "other.md" {
+					t.Fatalf("source link %s lost: %+v", label, state.localLinks.Links)
 				}
 			}
 			inlines := state.parseMarkdownInlines(input)
@@ -85,8 +86,8 @@ func TestProjectionPreservesRawGFMLinksInTechnicalSyntax(t *testing.T) {
 	} {
 		var state model
 		state.parseMarkdownProjectionWithBlocks(input)
-		state.localLinks.update(input)
-		if state.localLinks.at(strings.Index(input, "label")) != "other.md" {
+		state.localLinks.Update(input)
+		if state.localLinks.At(strings.Index(input, "label")) != "other.md" {
 			t.Fatalf("raw GFM source link was hidden by technical syntax: %q", input)
 		}
 		for _, in := range state.parseMarkdownInlines(input) {

@@ -15,9 +15,9 @@ import (
 func collectAuthorizedImageAssets(state *model, files map[string][]byte) error {
 	root, roots := state.session.Root, state.imageHost.cfg.Local.AuthorizedRoots
 	return assetledger.CollectAuthorizedAssets(files, assetledger.AuthorizedBackupOptions{
-		Root: root, AuthorizedRoots: roots, IsRemote: isRemoteImage,
+		Root: root, AuthorizedRoots: roots, IsRemote: markdownmedia.IsRemoteImage,
 		ReadImage: func(documentPath, savedLocation, destination string, authorized []string) ([]byte, string, error) {
-			return readDocumentImageAt(root, documentPath, savedLocation, destination, authorized)
+			return markdownmedia.ReadImageAt(root, documentPath, savedLocation, destination, authorized)
 		},
 	})
 }

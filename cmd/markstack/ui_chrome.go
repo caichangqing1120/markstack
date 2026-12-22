@@ -10,6 +10,7 @@ import (
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/internal/editorcore"
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
@@ -179,7 +180,7 @@ func syncDocumentOutlines(state *model) ([]outlineEntry, int) {
 		committed := current.CommittedText()
 		// Avoid O(N) full-document re-indexing on every keystroke for huge (>=256 KiB) documents
 		// while actively typing in a non-heading block or quiet chrome; refresh once typing settles.
-		if len(committed) >= largeDocumentStatsThreshold && state.outlinePanel.documentID == current.ID && len(state.outlinePanel.entries) > 0 && state.outlinePanel.source != committed {
+		if len(committed) >= editorcore.LargeDocumentStatsThreshold && state.outlinePanel.documentID == current.ID && len(state.outlinePanel.entries) > 0 && state.outlinePanel.source != committed {
 			if state.chrome.view.QuietChrome || (state.mode == renderedMode && state.rich.active && state.rich.block.Kind != markdownedit.Heading) {
 				entries := state.outlinePanel.entries
 				if !state.outline {
@@ -435,7 +436,7 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 		if canvas.Clicked(statusStatsID) {
 			wasOpen := state.chrome.statsOpen
 			dismissOtherPopoversForFileContext(state)
-			dismissFileContextMenu(state)
+			state.tree.dismissMenu()
 			state.chrome.statsOpen = !wasOpen
 		}
 
@@ -559,7 +560,7 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 		if canvas.Clicked(statusTOCToggleID) {
 			wasPopOpen := state.chrome.inPaperTOCPopover
 			dismissOtherPopoversForFileContext(state)
-			dismissFileContextMenu(state)
+			state.tree.dismissMenu()
 			entries, _ := syncDocumentOutlines(state)
 			canInlineNow := current.Kind == workspace.MarkdownKind && !state.outline &&
 				state.mode != splitMode && !state.panels.refPane.open &&

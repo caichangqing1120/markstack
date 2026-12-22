@@ -1,4 +1,4 @@
-package main
+package publication
 
 import (
 	"context"
@@ -9,7 +9,8 @@ import (
 	"testing"
 
 	"markstack/internal/docir"
-	"markstack/internal/publication"
+	"markstack/internal/imagecodec"
+	"markstack/internal/markdownmedia"
 )
 
 func h100SetImageBudget(t *testing.T, limit int) {
@@ -29,46 +30,44 @@ func h100SizedPNG(t *testing.T, c color.RGBA, w, h, size int) []byte {
 	}
 	out := make([]byte, size)
 	copy(out, data)
-	if _, err := decodeRichImage(out); err != nil {
+	if _, err := imagecodec.DecodePreview(out); err != nil {
 		t.Fatalf("padded png failed to decode: %v", err)
 	}
 	return out
 }
 
 func TestPublicationImageBudgetDeduplicatesSharedSlices(t *testing.T) {
-	budget := &publicationImageBudget{limit: 10, charged: make(map[*byte]int)}
+	budget := markdownmedia.NewImageBudget(10)
 	shared := make([]byte, 6)
-	if !budget.charge(shared) || budget.used != 6 {
-		t.Fatalf("first charge used = %d, want 6", budget.used)
+	if !budget.Charge(shared) || budget.Used() != 6 {
+		t.Fatalf("first charge used = %d, want 6", budget.Used())
 	}
-	if !budget.charge(shared) || budget.used != 6 {
-		t.Fatalf("repeated charge used = %d, want 6", budget.used)
+	if !budget.Charge(shared) || budget.Used() != 6 {
+		t.Fatalf("repeated charge used = %d, want 6", budget.Used())
 	}
-	if !budget.charge(shared[:4]) || budget.used != 6 {
-		t.Fatalf("shared subslice charge used = %d, want 6", budget.used)
+	if !budget.Charge(shared[:4]) || budget.Used() != 6 {
+		t.Fatalf("shared subslice charge used = %d, want 6", budget.Used())
 	}
 	other := make([]byte, 4)
-	if !budget.charge(other) || budget.used != 10 {
-		t.Fatalf("distinct charge used = %d, want 10", budget.used)
+	if !budget.Charge(other) || budget.Used() != 10 {
+		t.Fatalf("distinct charge used = %d, want 10", budget.Used())
 	}
-	if budget.charge([]byte{1}) {
+	if budget.Charge([]byte{1}) {
 		t.Fatal("over-budget slice was accepted")
 	}
-	if !budget.exceeded || budget.used != 10 {
-		t.Fatalf("over-budget state exceeded=%v used=%d", budget.exceeded, budget.used)
+	if !budget.Exceeded() || budget.Used() != 10 {
+		t.Fatalf("over-budget state exceeded=%v used=%d", budget.Exceeded(), budget.Used())
 	}
-	if !budget.charge(nil) || budget.used != 10 {
-		t.Fatalf("empty slice changed budget: used=%d", budget.used)
+	if !budget.Charge(nil) || budget.Used() != 10 {
+		t.Fatalf("empty slice changed budget: used=%d", budget.Used())
 	}
 	load := map[string][]byte{"a": shared, "b": shared}
 	assets := map[string]docir.ImageAsset{"1": {Data: shared}, "2": {Data: other}}
-	if got := publicationRetainedBytes(load, assets); got != 10 {
+	if got := markdownmedia.RetainedBytes(load, assets); got != 10 {
 		t.Fatalf("retained bytes = %d, want 10", got)
 	}
-	marked := newPublicationImageBudget()
-	marked.limit = 1
-	marked.charged = make(map[*byte]int)
-	if marked.charge([]byte{1, 2}) || !marked.exceeded {
+	marked := markdownmedia.NewImageBudget(1)
+	if marked.Charge([]byte{1, 2}) || !marked.Exceeded() {
 		t.Fatal("over-limit charge did not record degradation")
 	}
 }
@@ -82,29 +81,29 @@ func TestH100PublicationIRCacheImageBudgetDuplicateReferences(t *testing.T) {
 	h100Write(t, filepath.Join(root, "assets", "a.png"), img)
 	calls, totalBytes, probes := h100InstallCounters(t)
 	h100SetImageBudget(t, len(img))
-	r := h100Request(root, docPath, nil, doc, publication.PDF, "")
-	out, err := r.render(context.Background())
+	r := h100Request(root, docPath, nil, doc, PDF, "")
+	out, err := r.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if *calls != 1 || *totalBytes != len(img) {
 		t.Fatalf("duplicate references reads = %d calls / %d bytes, want 1 / %d", *calls, *totalBytes, len(img))
 	}
-	if out.irCache == nil || !out.irCache.cacheable || out.irCache.retainedBytes != len(img) {
-		t.Fatalf("duplicate references cache = %+v, want retained %d", out.irCache, len(img))
+	if out.IRCache == nil || !out.IRCache.cacheable || out.IRCache.retainedBytes != len(img) {
+		t.Fatalf("duplicate references cache = %+v, want retained %d", out.IRCache, len(img))
 	}
-	if len(out.irCache.masterDoc.Images) != 1 {
-		t.Fatalf("duplicate references assets = %d, want 1", len(out.irCache.masterDoc.Images))
+	if len(out.IRCache.masterDoc.Images) != 1 {
+		t.Fatalf("duplicate references assets = %d, want 1", len(out.IRCache.masterDoc.Images))
 	}
 	h100AssertImage(t, "duplicate references", out, img)
-	r.irCache = out.irCache
+	r.IRCache = out.IRCache
 	*calls, *totalBytes, *probes = 0, 0, 0
-	hit, err := r.render(context.Background())
+	hit, err := r.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if *calls != 0 || *totalBytes != 0 || *probes != 1 || hit.irCache != r.irCache {
-		t.Fatalf("duplicate references hit: calls=%d bytes=%d probes=%d reused=%v", *calls, *totalBytes, *probes, hit.irCache == r.irCache)
+	if *calls != 0 || *totalBytes != 0 || *probes != 1 || hit.IRCache != r.IRCache {
+		t.Fatalf("duplicate references hit: calls=%d bytes=%d probes=%d reused=%v", *calls, *totalBytes, *probes, hit.IRCache == r.IRCache)
 	}
 }
 
@@ -117,19 +116,19 @@ func TestH100PublicationIRCacheImageBudgetAliasSharedBytes(t *testing.T) {
 	h100Write(t, filepath.Join(root, "assets", "a.png"), img)
 	calls, totalBytes, _ := h100InstallCounters(t)
 	h100SetImageBudget(t, len(img))
-	r := h100Request(root, docPath, nil, doc, publication.PDF, "")
-	out, err := r.render(context.Background())
+	r := h100Request(root, docPath, nil, doc, PDF, "")
+	out, err := r.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if *calls != 1 || *totalBytes != len(img) {
 		t.Fatalf("alias shared reads = %d calls / %d bytes, want 1 / %d", *calls, *totalBytes, len(img))
 	}
-	if out.irCache == nil || out.irCache.retainedBytes != len(img) {
-		t.Fatalf("alias shared cache = %+v, want retained %d", out.irCache, len(img))
+	if out.IRCache == nil || out.IRCache.retainedBytes != len(img) {
+		t.Fatalf("alias shared cache = %+v, want retained %d", out.IRCache, len(img))
 	}
-	if len(out.irCache.masterDoc.Images) != 2 {
-		t.Fatalf("alias shared assets = %d, want 2 spellings sharing one payload", len(out.irCache.masterDoc.Images))
+	if len(out.IRCache.masterDoc.Images) != 2 {
+		t.Fatalf("alias shared assets = %d, want 2 spellings sharing one payload", len(out.IRCache.masterDoc.Images))
 	}
 	h100AssertImage(t, "alias shared bytes", out, img)
 }
@@ -155,30 +154,30 @@ func TestH100PublicationIRCacheImageBudgetCapsCacheWithoutChangingSelection(t *t
 	}
 	budget := sizes[0] + sizes[1]
 	h100Write(t, docPath, []byte(doc.String()))
-	for _, target := range []publication.Target{publication.PDF, publication.DOCX} {
-		t.Run(publication.TargetIRKind(target), func(t *testing.T) {
+	for _, target := range []Target{PDF, DOCX} {
+		t.Run(TargetIRKind(target), func(t *testing.T) {
 			calls, totalBytes, _ := h100InstallCounters(t)
 			h100SetImageBudget(t, budget)
 			r := h100Request(root, docPath, nil, doc.String(), target, "")
-			out, err := r.render(context.Background())
+			out, err := r.Render(context.Background())
 			if err != nil {
 				t.Fatal(err)
 			}
 			if *calls < len(images) || *totalBytes < total {
-				t.Fatalf("%s reads = %d calls / %d bytes, want at least %d / %d", publication.TargetIRKind(target), *calls, *totalBytes, len(images), total)
+				t.Fatalf("%s reads = %d calls / %d bytes, want at least %d / %d", TargetIRKind(target), *calls, *totalBytes, len(images), total)
 			}
 			if *calls > 3*len(images) {
-				t.Fatalf("%s reads = %d calls, want bounded re-reads for over-budget images", publication.TargetIRKind(target), *calls)
+				t.Fatalf("%s reads = %d calls, want bounded re-reads for over-budget images", TargetIRKind(target), *calls)
 			}
-			if out.irCache != nil {
-				t.Fatalf("%s over-budget render froze a cache: %+v", publication.TargetIRKind(target), out.irCache)
+			if out.IRCache != nil {
+				t.Fatalf("%s over-budget render froze a cache: %+v", TargetIRKind(target), out.IRCache)
 			}
-			for _, issue := range out.issues {
+			for _, issue := range out.Issues {
 				if issue.Kind == "image" || issue.Kind == "missing" {
-					t.Fatalf("%s reported spurious image issue for over-budget image: %+v", publication.TargetIRKind(target), issue)
+					t.Fatalf("%s reported spurious image issue for over-budget image: %+v", TargetIRKind(target), issue)
 				}
 			}
-			h100AssertImageMultiset(t, publication.TargetIRKind(target)+" over-budget", out.images, images...)
+			h100AssertImageMultiset(t, TargetIRKind(target)+" over-budget", out.Images, images...)
 		})
 	}
 }
@@ -202,8 +201,8 @@ func TestH100PublicationIRCacheImageBudgetManyDistinctImages(t *testing.T) {
 	h100Write(t, docPath, []byte(doc.String()))
 	calls, totalBytes, _ := h100InstallCounters(t)
 	h100SetImageBudget(t, budget)
-	r := h100Request(root, docPath, nil, doc.String(), publication.PDF, "")
-	out, err := r.render(context.Background())
+	r := h100Request(root, docPath, nil, doc.String(), PDF, "")
+	out, err := r.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,10 +212,10 @@ func TestH100PublicationIRCacheImageBudgetManyDistinctImages(t *testing.T) {
 	if *calls > 3*count {
 		t.Fatalf("many distinct images reads = %d calls, want bounded re-reads", *calls)
 	}
-	if out.irCache != nil {
-		t.Fatalf("many distinct images over-budget render froze cache: %+v", out.irCache)
+	if out.IRCache != nil {
+		t.Fatalf("many distinct images over-budget render froze cache: %+v", out.IRCache)
 	}
-	h100AssertImageMultiset(t, "many distinct images", out.images, images...)
+	h100AssertImageMultiset(t, "many distinct images", out.Images, images...)
 }
 
 func TestH100PublicationIRCacheImageBudgetRemoteImages(t *testing.T) {
@@ -229,33 +228,33 @@ func TestH100PublicationIRCacheImageBudgetRemoteImages(t *testing.T) {
 	img := h100SizedPNG(t, color.RGBA{30, 30, 200, 255}, 24, 16, 1024)
 	state.set(img)
 	h100SetImageBudget(t, len(img))
-	r := h100Request(root, docPath, nil, doc, publication.PDF, "")
-	r.cached = state.cached
-	r.remoteMeta = state.remoteMeta
-	out, err := r.render(context.Background())
+	r := h100Request(root, docPath, nil, doc, PDF, "")
+	r.Cached = state.cached
+	r.RemoteMeta = state.remoteMeta
+	out, err := r.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if state.calls != 3 {
 		t.Fatalf("shared remote cache reads = %d, want 3 (one per URL)", state.calls)
 	}
-	if out.irCache == nil || out.irCache.retainedBytes != len(img) {
-		t.Fatalf("shared remote cache = %+v, want retained %d", out.irCache, len(img))
+	if out.IRCache == nil || out.IRCache.retainedBytes != len(img) {
+		t.Fatalf("shared remote cache = %+v, want retained %d", out.IRCache, len(img))
 	}
 	h100AssertImage(t, "remote shared", out, img)
 
 	// A larger budget keeps the same selection and frozen cache.
 	state.calls = 0
 	h100SetImageBudget(t, 4<<20)
-	out, err = r.render(context.Background())
+	out, err = r.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if state.calls != 3 {
 		t.Fatalf("within-budget remote cache reads = %d, want 3", state.calls)
 	}
-	if out.irCache == nil || out.irCache.retainedBytes != len(img) {
-		t.Fatalf("remote shared cache = %+v, want retained %d", out.irCache, len(img))
+	if out.IRCache == nil || out.IRCache.retainedBytes != len(img) {
+		t.Fatalf("remote shared cache = %+v, want retained %d", out.IRCache, len(img))
 	}
 	h100AssertImage(t, "remote shared", out, img)
 }
@@ -271,15 +270,15 @@ func TestH100PublicationIRCacheImageBudgetReleasesCache(t *testing.T) {
 	h100SetImageBudget(t, len(imgA))
 	smallDoc := "![a](assets/a.png)\n"
 	h100Write(t, docPath, []byte(smallDoc))
-	firstReq := h100Request(root, docPath, nil, smallDoc, publication.PDF, "")
-	first, err := firstReq.render(context.Background())
+	firstReq := h100Request(root, docPath, nil, smallDoc, PDF, "")
+	first, err := firstReq.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if first.irCache == nil || !first.irCache.cacheable || first.irCache.retainedBytes != len(imgA) {
-		t.Fatalf("within-budget render did not cache: %+v", first.irCache)
+	if first.IRCache == nil || !first.IRCache.cacheable || first.IRCache.retainedBytes != len(imgA) {
+		t.Fatalf("within-budget render did not cache: %+v", first.IRCache)
 	}
-	if first.irCache.loadBytes != nil {
+	if first.IRCache.loadBytes != nil {
 		t.Fatal("PDF cache retained a redundant loadBytes table")
 	}
 
@@ -288,40 +287,40 @@ func TestH100PublicationIRCacheImageBudgetReleasesCache(t *testing.T) {
 	// rendering every image the export quota accepts.
 	bigDoc := "![a](assets/a.png)\n\n![b](assets/b.png)\n"
 	h100Write(t, docPath, []byte(bigDoc))
-	bigReq := h100Request(root, docPath, nil, bigDoc, publication.PDF, "")
-	bigReq.irCache = first.irCache
-	out, err := bigReq.render(context.Background())
+	bigReq := h100Request(root, docPath, nil, bigDoc, PDF, "")
+	bigReq.IRCache = first.IRCache
+	out, err := bigReq.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.irCache != nil {
-		t.Fatalf("over-budget rebuild froze a cache: %+v", out.irCache)
+	if out.IRCache != nil {
+		t.Fatalf("over-budget rebuild froze a cache: %+v", out.IRCache)
 	}
-	bigReq.irCache = out.irCache
-	if bigReq.irCache != nil {
+	bigReq.IRCache = out.IRCache
+	if bigReq.IRCache != nil {
 		t.Fatal("released cache was not nil")
 	}
-	h100AssertImageMultiset(t, "over-budget rebuild", out.images, imgA, imgB)
-	again, err := bigReq.render(context.Background())
+	h100AssertImageMultiset(t, "over-budget rebuild", out.Images, imgA, imgB)
+	again, err := bigReq.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again.irCache != nil {
-		t.Fatalf("second over-budget render froze a cache: %+v", again.irCache)
+	if again.IRCache != nil {
+		t.Fatalf("second over-budget render froze a cache: %+v", again.IRCache)
 	}
-	h100AssertImageMultiset(t, "second over-budget rebuild", again.images, imgA, imgB)
+	h100AssertImageMultiset(t, "second over-budget rebuild", again.Images, imgA, imgB)
 
 	// Within-budget DOCX caches keep only the frozen byte table needed by cache
 	// hits, bounded by the same retention budget.
-	docxReq := h100Request(root, docPath, nil, smallDoc, publication.DOCX, "")
-	docxOut, err := docxReq.render(context.Background())
+	docxReq := h100Request(root, docPath, nil, smallDoc, DOCX, "")
+	docxOut, err := docxReq.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if docxOut.irCache == nil || docxOut.irCache.retainedBytes != len(imgA) {
-		t.Fatalf("docx within-budget cache = %+v, want retained %d", docxOut.irCache, len(imgA))
+	if docxOut.IRCache == nil || docxOut.IRCache.retainedBytes != len(imgA) {
+		t.Fatalf("docx within-budget cache = %+v, want retained %d", docxOut.IRCache, len(imgA))
 	}
-	if got := publicationRetainedBytes(docxOut.irCache.loadBytes, nil); got > len(imgA) {
+	if got := markdownmedia.RetainedBytes(docxOut.IRCache.loadBytes, nil); got > len(imgA) {
 		t.Fatalf("docx frozen bytes = %d, want <= %d", got, len(imgA))
 	}
 }
@@ -336,17 +335,17 @@ func TestH100PublicationIRCacheImageBudgetSkipsCorruptPayload(t *testing.T) {
 	h100Write(t, filepath.Join(root, "assets", "good.png"), good)
 	h100InstallCounters(t)
 	h100SetImageBudget(t, len(good))
-	r := h100Request(root, docPath, nil, doc, publication.PDF, "")
-	out, err := r.render(context.Background())
+	r := h100Request(root, docPath, nil, doc, PDF, "")
+	out, err := r.Render(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.irCache == nil || out.irCache.retainedBytes != len(good) {
-		t.Fatalf("corrupt payload consumed budget: cache=%+v", out.irCache)
+	if out.IRCache == nil || out.IRCache.retainedBytes != len(good) {
+		t.Fatalf("corrupt payload consumed budget: cache=%+v", out.IRCache)
 	}
 	h100AssertImage(t, "valid image after corrupt payload", out, good)
 	hasIssue := false
-	for _, issue := range out.issues {
+	for _, issue := range out.Issues {
 		if issue.Kind == "image" {
 			hasIssue = true
 		}

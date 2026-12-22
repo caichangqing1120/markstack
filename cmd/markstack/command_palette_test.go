@@ -12,6 +12,7 @@ import (
 
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
+	"markstack/internal/workspace"
 )
 
 func TestParsePaletteQuery(t *testing.T) {
@@ -30,7 +31,7 @@ func TestParsePaletteQuery(t *testing.T) {
 }
 
 func TestCommandPalettePrefixSwitchingAndRichHTMLFiles(t *testing.T) {
-	root := evalPathClean(t.TempDir())
+	root := workspace.CleanResolvedPath(t.TempDir())
 	mdPath := filepath.Join(root, "guide.md")
 	mhPath := filepath.Join(root, "visual.mh")
 	if err := os.WriteFile(mdPath, []byte("# Overview\n\nBody\n\n## Architecture\n\n### Subheading\n\n#### Deep\n"), 0o600); err != nil {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/gfx"
+
 	"markstack/internal/exporthtml"
 	"markstack/internal/imagehost"
 	"markstack/internal/publication"
@@ -26,31 +27,31 @@ func TestExperiencePublicationSnapshot(t *testing.T) {
 	d.Replace(source)
 	state.mode = editMode
 	for _, target := range []publication.Target{publication.PDF, publication.DOCX, publication.HTML, publication.WeChat, publication.Zhihu} {
-		opts := defaultPublicationSettings(state.preferences)
+		opts := publication.DefaultSettings(state.preferences)
 		opts.Target = target
 		request, err := newPublicationRequest(state, opts, false)
 		if err != nil {
 			t.Fatal(err)
 		}
 		got, err := request.render(context.Background())
-		if err != nil || len(got.issues) != 1 || got.issues[0].Kind != "punctuation" {
-			t.Fatalf("%v: %v %+v", target, err, got.issues)
+		if err != nil || len(got.Issues) != 1 || got.Issues[0].Kind != "punctuation" {
+			t.Fatalf("%v: %v %+v", target, err, got.Issues)
 		}
 		switch target {
 		case publication.PDF:
-			if !bytes.HasPrefix(got.data, []byte("%PDF")) || len(got.proof.Pages) == 0 {
+			if !bytes.HasPrefix(got.Data, []byte("%PDF")) || len(got.Proof.Pages) == 0 {
 				t.Fatal("missing pages")
 			}
 		case publication.DOCX:
-			if !bytes.HasPrefix(got.data, []byte("PK")) {
+			if !bytes.HasPrefix(got.Data, []byte("PK")) {
 				t.Fatal("invalid docx")
 			}
 		case publication.HTML:
-			if !bytes.Contains(got.data, []byte("Hello world.")) {
+			if !bytes.Contains(got.Data, []byte("Hello world.")) {
 				t.Fatal("invalid html")
 			}
 		default:
-			if !strings.Contains(got.clip.HTML, "Hello world.") {
+			if !strings.Contains(got.Clip.HTML, "Hello world.") {
 				t.Fatal("missing clipboard HTML")
 			}
 		}
@@ -109,14 +110,14 @@ func TestExperiencePublicationChoices(t *testing.T) {
 		t.Fatal(state.message)
 	}
 	d := state.session.Current()
-	opts := defaultPublicationSettings(state.preferences)
+	opts := publication.DefaultSettings(state.preferences)
 	opts.Target = publication.WeChat
 	opts.Paper = "A5"
 	opts.PDFTemplate = "report"
-	if err := savePublicationSettings(state, d, opts); err != nil {
+	if err := publication.SaveProfile(state.settingsStore, d, opts); err != nil {
 		t.Fatal(err)
 	}
-	got := loadPublicationSettings(state, d)
+	got := publication.LoadProfile(state.settingsStore, state.preferences, d)
 	if got.Target != publication.WeChat || got.Paper != "A5" || got.PDFTemplate != "" {
 		t.Fatalf("restore/broken preset %+v", got)
 	}
@@ -155,31 +156,31 @@ func TestExperiencePublicationUploads(t *testing.T) {
 		}
 		return "https://cdn.example/" + name, nil
 	}
-	opts := defaultPublicationSettings(state.preferences)
+	opts := publication.DefaultSettings(state.preferences)
 	opts.Target = publication.WeChat
 	request, err := newPublicationRequest(state, opts, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	baseline, err := request.render(context.Background())
-	if err != nil || calls != 0 || len(baseline.clip.LocalImagesPending) != 3 {
-		t.Fatalf("unexpected preview %v %d %v", err, calls, baseline.clip.LocalImagesPending)
+	if err != nil || calls != 0 || len(baseline.Clip.LocalImagesPending) != 3 {
+		t.Fatalf("unexpected preview %v %d %v", err, calls, baseline.Clip.LocalImagesPending)
 	}
 	driver.SetClipboard("private")
-	receipt := newUploadReceipt(state)
-	first, err := request.uploadImages(context.Background(), receipt, baseline.upload)
+	receipt := publication.NewUploadReceipt(state.imageHost.cfg, state.imageHost.upload)
+	first, err := request.UploadImages(context.Background(), receipt, baseline.Upload)
 	if !errors.Is(err, imagehost.ErrStatus) || calls != 2 || len(first.LocalImagesPending) != 1 {
 		t.Fatalf("first result %v calls %d pending %q", err, calls, first.LocalImagesPending)
 	}
 	if !strings.Contains(state.imageHostErrorText(err), "401") {
 		t.Fatal("missing host status", err)
 	}
-	baseline.clip = first
-	baseline.updatePending()
-	if len(baseline.issues) != 1 || baseline.issues[0].Start != strings.Index(source, "![bad]") {
-		t.Fatalf("partial success kept stale issues %+v", baseline.issues)
+	baseline.Clip = first
+	baseline.UpdatePending()
+	if len(baseline.Issues) != 1 || baseline.Issues[0].Start != strings.Index(source, "![bad]") {
+		t.Fatalf("partial success kept stale issues %+v", baseline.Issues)
 	}
-	second, err := request.uploadImages(context.Background(), receipt, baseline.upload)
+	second, err := request.UploadImages(context.Background(), receipt, baseline.Upload)
 	if err != nil || calls != 3 || len(second.LocalImagesPending) != 0 || strings.Count(second.HTML, "https://cdn.example/") != 3 {
 		t.Fatalf("retry err=%v calls=%d pending=%v", err, calls, second.LocalImagesPending)
 	}
@@ -198,8 +199,8 @@ func TestExperiencePublicationPanel(t *testing.T) {
 	clickID(t, driver, publicationOpenID)
 	p := &state.panels.publication
 	pumpAIUntil(t, driver, func() bool { return p.open && p.scan.ready == nil })
-	if p.err != nil || len(p.result.issues) == 0 {
-		t.Fatalf("preview %v %+v", p.err, p.result.issues)
+	if p.err != nil || len(p.result.Issues) == 0 {
+		t.Fatalf("preview %v %+v", p.err, p.result.Issues)
 	}
 	clickID(t, driver, publicationTargets.At(2))
 	pumpAIUntil(t, driver, func() bool { return p.scan.ready == nil })
@@ -212,7 +213,7 @@ func TestExperiencePublicationPanel(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(out)
-	if err != nil || !bytes.Equal(got, p.result.data) {
+	if err != nil || !bytes.Equal(got, p.result.Data) {
 		t.Fatal("output differs from preview")
 	}
 	if err := p.save(state, func(app.SaveFileOptions) (string, error) { d.Replace("new revision"); return out, nil }); !errors.Is(err, workspace.ErrConflict) {
@@ -231,17 +232,17 @@ func TestExperiencePublicationChannels(t *testing.T) {
 	if err := driver.SelectText(0, 9); err != nil {
 		t.Fatal(err)
 	}
-	opts := defaultPublicationSettings(state.preferences)
+	opts := publication.DefaultSettings(state.preferences)
 	opts.Target = publication.Zhihu
 	req, err := newPublicationRequest(state, opts, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 	r, err := req.render(context.Background())
-	if err != nil || !strings.Contains(r.clip.PlainText, "only this") || strings.Contains(r.clip.PlainText, "more") {
-		t.Fatalf("selection %v %s", err, r.clip.PlainText)
+	if err != nil || !strings.Contains(r.Clip.PlainText, "only this") || strings.Contains(r.Clip.PlainText, "more") {
+		t.Fatalf("selection %v %s", err, r.Clip.PlainText)
 	}
-	if !finishPublishCopy(state, exporthtml.PublishZhihu, r.clip, nil) {
+	if !finishPublishCopy(state, exporthtml.PublishZhihu, r.Clip, nil) {
 		t.Fatal(state.message)
 	}
 }
@@ -267,8 +268,8 @@ func TestExperiencePublicationWindowAndReturn(t *testing.T) {
 		}
 	}
 	ready()
-	if len(p.result.proof.Pages) < 3 || p.issueBounds.Height < 36 {
-		t.Fatalf("page count=%d checks=%v", len(p.result.proof.Pages), p.issueBounds)
+	if len(p.result.Proof.Pages) < 3 || p.issueBounds.Height < 36 {
+		t.Fatalf("page count=%d checks=%v", len(p.result.Proof.Pages), p.issueBounds)
 	}
 	clickID(t, d, publicationTools.At(5))
 	clickID(t, d, publicationTools.At(21))

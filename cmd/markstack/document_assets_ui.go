@@ -154,7 +154,7 @@ func paintDocumentAssets(state *model, canvas *gfx.Canvas, palette colors, box u
 		}
 		return nil
 	})
-	button(9, state.local("重选图片", "Choose image"), 22, 222, 128, empty || isRemoteImage(a.refs[a.index].Destination) || locked, func() error {
+	button(9, state.local("重选图片", "Choose image"), 22, 222, 128, empty || markdownmedia.IsRemoteImage(a.refs[a.index].Destination) || locked, func() error {
 		files, err := vivaapp.OpenFiles(vivaapp.OpenFileOptions{Title: state.local("重选图片", "Choose image")})
 		if err != nil || len(files) != 1 {
 			return err
@@ -169,10 +169,10 @@ func paintDocumentAssets(state *model, canvas *gfx.Canvas, palette colors, box u
 		access := a.currentAccess(state)
 		picks := map[string]string{}
 		for _, r := range a.refs {
-			if isRemoteImage(r.Destination) {
+			if markdownmedia.IsRemoteImage(r.Destination) {
 				continue
 			}
-			if _, _, _, err := access.read(r.Destination); err == nil {
+			if _, _, _, err := access.Read(r.Destination); err == nil {
 				continue
 			}
 			decoded, err := url.PathUnescape(r.Destination)
@@ -184,7 +184,7 @@ func paintDocumentAssets(state *model, canvas *gfx.Canvas, palette colors, box u
 				continue
 			}
 			picked := filepath.Join(directory, name)
-			if _, _, _, err := readMarkdownImageAsset(picked); err == nil {
+			if _, _, _, err := markdownmedia.ReadImageAsset(picked); err == nil {
 				picks[r.Destination] = picked
 			}
 		}

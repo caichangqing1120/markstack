@@ -9,6 +9,7 @@ import (
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/internal/publication"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 	"markstack/internal/workspace/treeindex"
@@ -164,7 +165,7 @@ func (state *model) applyFileAction() {
 			recentErr = state.persistence.recents.RewritePaths(state.persistence.recentStore, oldPath, resultPath)
 			state.navHistory.rename(oldPath, resultPath)
 			state.persistence.sessionWriter.markDirty()
-			movePublicationSettings(state, oldPath, resultPath, beforeNodes)
+			publication.MoveProfiles(state.settingsStore, oldPath, resultPath, beforeNodes)
 			migrateSnapshotBuckets(state.persistence.snapshots, oldPath, resultPath, beforeNodes)
 			if state.panels.localHistory.open && workspace.HasPathPrefix(state.panels.localHistory.filePath, oldPath) {
 				state.panels.localHistory.filePath = workspace.RebasePath(state.panels.localHistory.filePath, oldPath, resultPath)

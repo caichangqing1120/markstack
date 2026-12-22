@@ -27,9 +27,9 @@ func (state *model) paintSource(canvas *gfx.Canvas, theme ui.Theme, palette colo
 	selection := current.Editor.Selection()
 	byteAt := current.Editor.ByteOffset
 	if current.Kind == workspace.MarkdownKind && !current.ReadOnly() && !current.Composing() {
-		state.stats.updateSummary(value)
-		if state.stats.offsetsValid {
-			byteAt = state.stats.byteAt
+		state.stats.Update(value)
+		if state.stats.OffsetsValid {
+			byteAt = state.stats.ByteAt
 		}
 	}
 	label := state.local("Markdown 源码编辑器", "Markdown source editor")
@@ -87,19 +87,19 @@ func (state *model) paintSource(canvas *gfx.Canvas, theme ui.Theme, palette colo
 		applySourceFolds(state, &snapshot)
 		snapshot.Decorations = buildSourceSpellDecorations(state, value)
 		if state.writing.sentence && !current.Composing() {
-			state.stats.updateSummary(value)
-			row := state.stats.lineAt(snapshot.Caret)
-			lineStart, lineEnd := state.stats.lineStarts[row], len(value)
-			if row+1 < len(state.stats.lineStarts) {
-				lineEnd = state.stats.lineStarts[row+1]
+			state.stats.Update(value)
+			row := state.stats.LineAt(snapshot.Caret)
+			lineStart, lineEnd := state.stats.LineStarts[row], len(value)
+			if row+1 < len(state.stats.LineStarts) {
+				lineEnd = state.stats.LineStarts[row+1]
 			}
 			start, end := sentenceRange(value[lineStart:lineEnd], snapshot.Caret-lineStart)
 			start, end = start+lineStart, end+lineStart
 			snapshot.HighlightLine = func(_ string, index int, line string, runs []components.CodeEditorRun) []components.CodeEditorRun {
-				if index < 0 || index >= len(state.stats.lineStarts) {
+				if index < 0 || index >= len(state.stats.LineStarts) {
 					return markdownSourceRuns(line, palette, runs)
 				}
-				at := state.stats.lineStarts[index]
+				at := state.stats.LineStarts[index]
 				return sentenceSourceRuns(state, line, palette, runs, start-at, end-at)
 			}
 		} else if state.preferences.FocusMode && !current.Composing() {

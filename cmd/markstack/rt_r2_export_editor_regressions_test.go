@@ -568,7 +568,7 @@ func TestR2P1_4_EscapeMarkdownRelPathSpecialDelimitersAndLiteralCJK(t *testing.T
 		{"../子目录/C# 进阶(2)?.md", "../子目录/C%23%20进阶%282%29%3F.md"},
 	}
 	for _, tc := range cases {
-		if got := escapeMarkdownRelPath(tc.in); got != tc.want {
+		if got := workspace.EscapeMarkdownRelPath(tc.in); got != tc.want {
 			t.Fatalf("escapeMarkdownRelPath(%q) = %q, want %q", tc.in, got, tc.want)
 		}
 	}
@@ -603,14 +603,14 @@ func TestR2P1_4_EscapeMarkdownRelPathSpecialDelimitersAndLiteralCJK(t *testing.T
 		if strings.Contains(newBaseName, "第一章") && !strings.Contains(rewritten, "第一章%20绪论.md") {
 			t.Fatalf("CJK characters were mangled by percent-encoding: %q", rewritten)
 		}
-		var links localMarkdownLinks
-		links.update(rewritten)
-		if len(links.links) != 1 {
-			t.Fatalf("rename to %q produced unparseable Markdown link %q (parsed=%d)", newBaseName, rewritten, len(links.links))
+		var links workspace.LinkIndex
+		links.Update(rewritten)
+		if len(links.Links) != 1 {
+			t.Fatalf("rename to %q produced unparseable Markdown link %q (parsed=%d)", newBaseName, rewritten, len(links.Links))
 		}
-		parsedURL, local := markdownLinkURL(links.links[0].destination)
+		parsedURL, local := workspace.MarkdownLinkURL(links.Links[0].Destination)
 		if !local || filepath.Clean(filepath.Join(dir, filepath.FromSlash(parsedURL.Path))) != newTarget {
-			t.Fatalf("rename to %q produced destination %q resolving to %q, want %q", newBaseName, links.links[0].destination, parsedURL.Path, newTarget)
+			t.Fatalf("rename to %q produced destination %q resolving to %q, want %q", newBaseName, links.Links[0].Destination, parsedURL.Path, newTarget)
 		}
 	}
 }
@@ -797,7 +797,7 @@ func TestR2P1_4_WikiLinkAndRenameFallbackBeforeVaultDaemonReady(t *testing.T) {
 			{Path: filepath.Join(dir, "subdir"), Dir: true},
 			{Path: filepath.Join(dir, "ignore.txt")},
 		}
-		got := state.workspaceMarkdownRelatives()
+		got := workspace.NoteRelatives(state.session.Root, state.session.Nodes)
 		want := []string{"alpha-new.md", "beta.md"}
 		if !slices.Equal(got, want) {
 			t.Fatalf("workspaceMarkdownRelatives() = %v, want %v", got, want)

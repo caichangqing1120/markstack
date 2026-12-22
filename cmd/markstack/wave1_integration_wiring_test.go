@@ -20,7 +20,7 @@ import (
 )
 
 func TestVaultDaemonMultiWindowRefcountAndDetachedExit(t *testing.T) {
-	root := evalPathClean(t.TempDir())
+	root := workspace.CleanResolvedPath(t.TempDir())
 	if err := os.WriteFile(filepath.Join(root, "note.md"), []byte("# Note\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestRenameMigratesSnapshotBuckets(t *testing.T) {
 	snapDir := t.TempDir()
 	t.Setenv("MARKSTACK_SNAPSHOTS_DIR", snapDir)
 
-	root := evalPathClean(t.TempDir())
+	root := workspace.CleanResolvedPath(t.TempDir())
 	sub := filepath.Join(root, "chapter")
 	if err := os.MkdirAll(sub, 0o755); err != nil {
 		t.Fatal(err)

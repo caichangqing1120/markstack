@@ -17,7 +17,7 @@ import (
 
 func TestSettingsExposesShortcutsSection(t *testing.T) {
 	state, driver := testDriver(t)
-	state.openSettings()
+	state.openSettingsSection(settingsGeneral)
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,7 @@ func TestSettingsShortcutsListsEveryCategoryAndScrolls(t *testing.T) {
 	if err := driver.Resize(740, 500); err != nil {
 		t.Fatal(err)
 	}
-	state.openSettings()
+	state.openSettingsSection(settingsGeneral)
 	if err := driver.Pump(); err != nil {
 		t.Fatal(err)
 	}

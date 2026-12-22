@@ -40,3 +40,15 @@ func (p *Preferences) TabWidth() int {
 	}
 	return 4
 }
+
+// AppearanceChoice preserves the active window's fallback on legacy profiles.
+func (p *Preferences) AppearanceChoice(dark bool) string {
+	switch p.AppearanceMode {
+	case "light", "dark", "system":
+		return p.AppearanceMode
+	}
+	if dark {
+		return "dark"
+	}
+	return "light"
+}

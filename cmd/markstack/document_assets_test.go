@@ -226,7 +226,7 @@ func TestExperienceAssetRepairSaveAsCopiesOriginals(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(filepath.Dir(oldPath), "photo.png"), img, 0600); err != nil {
 		t.Fatal(err)
 	}
-	defaultLink, err := writeLocalImageAsset(oldPath, doc.SavedLocation(), img, ".png")
+	defaultLink, err := markdownmedia.WriteLocalImageAsset(oldPath, doc.SavedLocation(), img, ".png")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -282,7 +282,7 @@ func TestExperienceAssetRenameKeepsUsableLinksQuiet(t *testing.T) {
 func TestExperienceAssetRepairRestoresMissingHash(t *testing.T) {
 	state, _, path, img := imageHostPasteFixture(t)
 	doc := state.session.Current()
-	name := localImageAssetPath(img, ".png")
+	name := markdownmedia.LocalImageAssetPath(img, ".png")
 	other := filepath.Join(t.TempDir(), "original.png")
 	if err := os.WriteFile(other, img, 0600); err != nil {
 		t.Fatal(err)
@@ -350,20 +350,20 @@ func TestExperienceAssetBundleSaveAsUsesCurrentImage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	image, err := fs.ReadFile(archive, localImageAssetPath(newImg, ".png"))
+	image, err := fs.ReadFile(archive, markdownmedia.LocalImageAssetPath(newImg, ".png"))
 	if err != nil || !bytes.Equal(image, newImg) {
 		t.Fatal("bundle does not match current preview", err)
 	}
 	if err := a.prepare(state, nil, true); err != nil {
 		t.Fatal(err)
 	}
-	if len(a.changes) != 1 || a.changes[0].target != localImageAssetPath(newImg, ".png") {
+	if len(a.changes) != 1 || a.changes[0].target != markdownmedia.LocalImageAssetPath(newImg, ".png") {
 		t.Fatalf("collection differs from preview: %+v", a.changes)
 	}
 	if err := a.apply(state); err != nil {
 		t.Fatal(err)
 	}
-	got, err := os.ReadFile(filepath.Join(filepath.Dir(target), localImageAssetPath(newImg, ".png")))
+	got, err := os.ReadFile(filepath.Join(filepath.Dir(target), markdownmedia.LocalImageAssetPath(newImg, ".png")))
 	if err != nil || !bytes.Equal(got, newImg) {
 		t.Fatal("collected the old image", err)
 	}
@@ -436,7 +436,7 @@ func TestExperienceAssetRepairReconnectCorruptImage(t *testing.T) {
 		t.Fatalf("no replacement preview: %s", a.status)
 	}
 	clickID(t, driver, assetControls.At(4))
-	if !strings.Contains(d.Text(), localImageAssetPath(img, ".png")) || !d.Editor.Undo() || d.Text() != before {
+	if !strings.Contains(d.Text(), markdownmedia.LocalImageAssetPath(img, ".png")) || !d.Editor.Undo() || d.Text() != before {
 		t.Fatal("reconnect or Undo failed")
 	}
 }

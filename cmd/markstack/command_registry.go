@@ -91,19 +91,20 @@ var calloutCommandIDs = [5]commandID{
 }
 
 type commandSpec struct {
-	id        commandID
-	zh, en    string
-	paletteZh string
-	paletteEn string
-	action    keybindings.Action
-	icon      gfx.Icon
-	lab       labGate
-	keepOpen  bool
-	visible   func(commandRegistry) bool
-	enabled   func(commandRegistry) bool
-	checked   func(commandRegistry) bool
-	run       func(commandRegistry)
-	runMenu   func(commandRegistry)
+	id                 commandID
+	zh, en             string
+	paletteZh          string
+	paletteEn          string
+	action             keybindings.Action
+	icon               gfx.Icon
+	lab                labGate
+	keepOpen           bool
+	visible            func(commandRegistry) bool
+	enabled            func(commandRegistry) bool
+	checked            func(commandRegistry) bool
+	run                func(commandRegistry)
+	runMenu            func(commandRegistry)
+	restoreEditorFocus bool // Reuse the ordinary action and restore its invoking editor.
 }
 
 func (s commandSpec) paletteLabels() (zh, en string) {
@@ -307,6 +308,10 @@ func (r commandRegistry) executeFromMenu(id commandID) {
 		return
 	}
 	if spec.run != nil {
+		if spec.restoreEditorFocus {
+			r.state.runFileMenuEditingAction(func() { spec.run(r) })
+			return
+		}
 		spec.run(r)
 	}
 }

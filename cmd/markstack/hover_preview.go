@@ -103,7 +103,7 @@ func (state *model) resolveLinkPreviewContent(destination string) (title, excerp
 	if cur == nil || cur.Kind != workspace.MarkdownKind {
 		return "", "", "", false
 	}
-	parsed, local := markdownLinkURL(destination)
+	parsed, local := workspace.MarkdownLinkURL(destination)
 	if !local || parsed == nil {
 		return "", "", "", false
 	}
@@ -124,10 +124,10 @@ func (state *model) resolveLinkPreviewContent(destination string) (title, excerp
 		return "", "", "", false
 	}
 	var relPath string
-	if strings.HasPrefix(destination, wikiLinkSchemePrefix) {
+	if strings.HasPrefix(destination, workspace.WikiLinkSchemePrefix) {
 		fromRel := ""
 		if cur.Path != "" {
-			if r, err := filepath.Rel(evalPathClean(state.session.Root), evalPathClean(cur.Path)); err == nil && filepath.IsLocal(r) {
+			if r, err := filepath.Rel(workspace.CleanResolvedPath(state.session.Root), workspace.CleanResolvedPath(cur.Path)); err == nil && filepath.IsLocal(r) {
 				fromRel = filepath.ToSlash(r)
 			}
 		}
@@ -137,7 +137,7 @@ func (state *model) resolveLinkPreviewContent(destination string) (title, excerp
 		}
 		relPath = filepath.FromSlash(resolved)
 	} else {
-		r, err := relativeMarkdownPath(state.session.Root, cur.Path, parsed.Path)
+		r, err := workspace.RelativeMarkdownPath(state.session.Root, cur.Path, parsed.Path)
 		if err != nil {
 			return "", "", "", false
 		}
@@ -147,7 +147,7 @@ func (state *model) resolveLinkPreviewContent(destination string) (title, excerp
 	fullPath := filepath.Join(state.session.Root, relPath)
 	var body string
 	for _, tab := range state.session.Tabs {
-		if tab.Path != "" && evalPathClean(tab.Path) == evalPathClean(fullPath) {
+		if tab.Path != "" && workspace.CleanResolvedPath(tab.Path) == workspace.CleanResolvedPath(fullPath) {
 			body = tab.Text()
 			break
 		}

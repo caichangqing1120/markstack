@@ -2,18 +2,20 @@ package main
 
 import (
 	"fmt"
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+
 	"markstack/cmd/markstack/editoradapter"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownsyntax"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
-	"regexp"
-	"strconv"
-	"strings"
-	"unicode/utf8"
 )
 
 type formatCommand int
@@ -168,8 +170,8 @@ func (state *model) formatContext() formatContext {
 	source := current.Text()
 	context := formatContext{document: current, source: source, view: formatViewTarget{index: -1, cell: -1}}
 	context.selected = directedCodeSelection(editoradapter.Native(current.Editor))
-	if state.stats.source == source && state.stats.lines != 0 {
-		context.caret = state.stats.byteAt(current.Editor.Caret())
+	if state.stats.Source == source && state.stats.Lines != 0 {
+		context.caret = state.stats.ByteAt(current.Editor.Caret())
 	} else {
 		context.caret = byteOffsetOfRune(source, current.Editor.Caret())
 	}

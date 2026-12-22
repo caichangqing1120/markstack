@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/vivaui/viva/gfx"
+
 	"markstack/internal/publication"
 )
 
@@ -25,7 +26,7 @@ func TestPublicationRepairGroupAndReviewChanges(t *testing.T) {
 	if p.err != nil {
 		t.Fatal(p.err)
 	}
-	groups := groupedIssues(p.result.issues)
+	groups := groupedIssues(p.result.Issues)
 	if len(groups) != 2 || len(groups[0].indices) != 2 || len(p.repairChoices(s)) != 2 {
 		t.Fatalf("wrong groups: %+v", groups)
 	}
@@ -83,26 +84,26 @@ func TestPublicationRepairContinuePreservesEarlierChoicesAndUndo(t *testing.T) {
 	clickID(t, d, publicationRepairRows.At(2))
 	clickID(t, d, publicationRepairApply)
 	first := strings.Replace(src, "，，", "，", 1)
-	if doc.Text() != first || p.page != 1 || len(p.result.issues) != 1 || !p.request.repairs.Blocks[2].Balance {
-		t.Fatalf("partial acceptance lost reviewed page or changed unchecked punctuation: page=%d issues=%v", p.page, p.result.issues)
+	if doc.Text() != first || p.page != 1 || len(p.result.Issues) != 1 || !p.request.Repairs.Blocks[2].Balance {
+		t.Fatalf("partial acceptance lost reviewed page or changed unchecked punctuation: page=%d issues=%v", p.page, p.result.Issues)
 	}
 	clickID(t, d, publicationRepairStart)
 	pumpAIUntil(t, d, func() bool { return p.repair != nil && p.repair.ready() })
-	if !p.repair.trial.layout.Blocks[2].Balance || len(p.repair.trial.result.issues) != 0 || doc.Text() != first {
+	if !p.repair.trial.layout.Blocks[2].Balance || len(p.repair.trial.result.Issues) != 0 || doc.Text() != first {
 		t.Fatal("second round lost the previous layout or changed the source before review")
 	}
 	clickID(t, d, publicationRepairApply)
-	if doc.Text() != strings.Replace(first, "。。", "。", 1) || len(p.result.issues) != 0 {
+	if doc.Text() != strings.Replace(first, "。。", "。", 1) || len(p.result.Issues) != 0 {
 		t.Fatal("second round did not apply exactly once")
 	}
 	clickID(t, d, publicationRepairUndo)
 	pumpAIUntil(t, d, func() bool { return p.scan.ready == nil })
-	if doc.Text() != first || len(p.result.issues) != 1 || !p.request.repairs.Blocks[2].Balance {
+	if doc.Text() != first || len(p.result.Issues) != 1 || !p.request.Repairs.Blocks[2].Balance {
 		t.Fatal("undo discarded an earlier round")
 	}
 	clickID(t, d, publicationRepairUndo)
 	pumpAIUntil(t, d, func() bool { return p.scan.ready == nil })
-	if doc.Text() != src || p.applied != nil || len(p.result.issues) != 3 {
+	if doc.Text() != src || p.applied != nil || len(p.result.Issues) != 3 {
 		t.Fatal("undo did not restore the original proof and text")
 	}
 }
@@ -113,7 +114,7 @@ func TestPublicationRepairReadModeAndProtectedRanges(t *testing.T) {
 	doc := s.session.Current()
 	doc.Replace("正文，，\n\n`⌃`\n\n~~~\n⌃\n~~~\n")
 	s.mode = readMode
-	r, err := newPublicationRequest(s, defaultPublicationSettings(s.preferences), false)
+	r, err := newPublicationRequest(s, publication.DefaultSettings(s.preferences), false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,8 +122,8 @@ func TestPublicationRepairReadModeAndProtectedRanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &publicationPanel{request: r, result: out, options: r.options}
-	if len(out.issues) == 0 || len(p.repairChoices(s)) != 0 {
+	p := &publicationPanel{request: r, result: out, options: r.Options}
+	if len(out.Issues) == 0 || len(p.repairChoices(s)) != 0 {
 		t.Fatalf("read-only source or code offered as editable: %+v", p.repairChoices(s))
 	}
 	s.mode = editMode
@@ -131,7 +132,7 @@ func TestPublicationRepairReadModeAndProtectedRanges(t *testing.T) {
 		t.Fatal("offered source edits on a partial selection")
 	}
 	p.selection = false
-	p.result.issues = []publication.Issue{{Kind: "punctuation", Start: 6, End: 12, Replacement: "，", Generated: true}}
+	p.result.Issues = []publication.Issue{{Kind: "punctuation", Start: 6, End: 12, Replacement: "，", Generated: true}}
 	if len(p.repairChoices(s)) != 0 {
 		t.Fatal("offered generated content as a fix")
 	}

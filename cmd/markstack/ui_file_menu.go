@@ -352,9 +352,6 @@ func (m menuBarController) buildFileSubmenuEntries(trigger gfx.ID) []fileMenuEnt
 func (m menuBarController) firstFileSubmenuItemID(trigger gfx.ID) gfx.ID {
 	return gfx.ID{}
 }
-func onFileMenuPointer(state *model, event gfx.PointerEvent) gfx.EventResult {
-	return gfx.EventResult{}
-}
 func (m menuBarController) paintFileMenu(canvas *gfx.Canvas, palette colors, viewport ui.Rect) {
 	state := m.state
 	reg := m.registry()

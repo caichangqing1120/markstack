@@ -15,6 +15,7 @@ import (
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editorcore"
 	"markstack/internal/imagehost"
+	"markstack/internal/markdownmedia"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
 )
@@ -302,7 +303,7 @@ func (state *model) startImagePasteWithName(cfg imagehost.Config, document *sess
 	if ext == "" {
 		ext = ".png"
 	}
-	contentType := imageMimeForExt(ext)
+	contentType := markdownmedia.ImageMimeForExt(ext)
 	bitmap := bytes.Clone(image)
 	pending := &pendingImagePaste{
 		localCfg: cfg.Local, autoLocalFallback: cfg.AutoLocalFallback,

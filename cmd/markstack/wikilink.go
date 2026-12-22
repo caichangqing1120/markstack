@@ -3,7 +3,6 @@ package main
 import (
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -59,15 +58,6 @@ func (state *model) closeWikiLink() {
 	state.wikiLink = wikiLinkState{}
 }
 
-func (state *model) openWikiLinkPicker() {
-	state.updateWikiLinkMatches("")
-	state.wikiLink.open = len(state.wikiLink.matches) > 0
-	if cur := state.session.Current(); cur != nil {
-		state.wikiLink.docID = cur.ID
-	}
-	state.invalidator.Invalidate()
-}
-
 func (state *model) checkWikiLinkTrigger() {
 	cur := state.session.Current()
 	ed, targetMode := state.activeWikiLinkInput()
@@ -107,7 +97,7 @@ func (state *model) updateWikiLinkMatches(query string) {
 		}
 	}
 	if matches == nil {
-		all := state.workspaceMarkdownRelatives()
+		all := workspace.NoteRelatives(state.session.Root, state.session.Nodes)
 		readFile := func(rel string) ([]byte, error) {
 			if state.session.Root == "" {
 				return nil, os.ErrNotExist
@@ -121,60 +111,6 @@ func (state *model) updateWikiLinkMatches(query string) {
 	if state.wikiLink.selected >= len(matches) {
 		state.wikiLink.selected = max(0, len(matches)-1)
 	}
-}
-
-func (state *model) workspaceMarkdownRelatives() []string {
-	if state.session.Root == "" {
-		return nil
-	}
-	if daemon := workspace.PeekVaultDaemon(state.session.Root); daemon != nil {
-		if snap := daemon.Snapshot(); snap != nil && snap.Ready {
-			out := snap.NoteRelatives()
-			if len(state.session.Nodes) > 0 {
-				var seenExtra map[string]struct{}
-				added := false
-				for _, node := range state.session.Nodes {
-					if node.Dir || !workspace.IsMarkdown(node.Path) {
-						continue
-					}
-					rel, err := filepath.Rel(state.session.Root, node.Path)
-					if err != nil || !filepath.IsLocal(rel) {
-						continue
-					}
-					relSlash := filepath.ToSlash(rel)
-					if _, ok := snap.Notes[relSlash]; ok {
-						continue
-					}
-					if seenExtra == nil {
-						seenExtra = make(map[string]struct{}, 4)
-					}
-					if _, dup := seenExtra[relSlash]; dup {
-						continue
-					}
-					seenExtra[relSlash] = struct{}{}
-					out = append(out, relSlash)
-					added = true
-				}
-				if added {
-					sort.Strings(out)
-				}
-			}
-			return out
-		}
-	}
-	var out []string
-	for _, node := range state.session.Nodes {
-		if node.Dir {
-			continue
-		}
-		if workspace.IsMarkdown(node.Path) {
-			if rel, err := filepath.Rel(state.session.Root, node.Path); err == nil && filepath.IsLocal(rel) {
-				out = append(out, filepath.ToSlash(rel))
-			}
-		}
-	}
-	sort.Strings(out)
-	return out
 }
 
 func (state *model) applyWikiLinkSelection(index int) bool {
@@ -192,7 +128,7 @@ func (state *model) applyWikiLinkSelection(index int) bool {
 	}
 
 	if candidate.CreateNew && state.session.Root != "" {
-		newAbs := filepath.Join(evalPathClean(state.session.Root), filepath.FromSlash(targetRel))
+		newAbs := filepath.Join(workspace.CleanResolvedPath(state.session.Root), filepath.FromSlash(targetRel))
 		if dir := filepath.Dir(newAbs); dir != "." {
 			_ = os.MkdirAll(dir, 0750)
 		}
@@ -205,8 +141,8 @@ func (state *model) applyWikiLinkSelection(index int) bool {
 
 	linkDest := targetRel
 	if cur.Path != "" && state.session.Root != "" {
-		curDir := evalPathClean(filepath.Dir(cur.Path))
-		rootClean := evalPathClean(state.session.Root)
+		curDir := workspace.CleanResolvedPath(filepath.Dir(cur.Path))
+		rootClean := workspace.CleanResolvedPath(state.session.Root)
 		targetAbs := filepath.Join(rootClean, filepath.FromSlash(targetRel))
 		if rel, err := filepath.Rel(curDir, targetAbs); err == nil {
 			linkDest = filepath.ToSlash(rel)
@@ -231,7 +167,7 @@ func (state *model) applyWikiLinkSelection(index int) bool {
 		}
 		mdLink = "[[" + wlCore + "]]"
 	} else {
-		linkDest = escapeMarkdownRelPath(filepath.ToSlash(linkDest))
+		linkDest = workspace.EscapeMarkdownRelPath(filepath.ToSlash(linkDest))
 		if candidate.Heading != "" {
 			linkDest += "#" + workspace.HeadingAnchor(candidate.Heading)
 			title += " › " + candidate.Heading
@@ -405,11 +341,4 @@ func (state *model) paintWikiLinkPopup(canvas *gfx.Canvas, palette colors, viewp
 			canvas.AfterPaint(func() { state.applyWikiLinkSelection(idx) })
 		}
 	}
-}
-
-func evalPathClean(p string) string {
-	if resolved, err := filepath.EvalSymlinks(p); err == nil {
-		return filepath.Clean(resolved)
-	}
-	return filepath.Clean(p)
 }

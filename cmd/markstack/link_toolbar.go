@@ -147,7 +147,7 @@ func paintInlineLinkBar(state *model, canvas *gfx.Canvas, palette colors, bounds
 		btn.X = btn.Right() + 2
 		btn.Width = 30
 	}
-	_, local := markdownLinkURL(link.address)
+	_, local := workspace.MarkdownLinkURL(link.address)
 	readOnly := state.session.Current().ReadOnly()
 	add(linkFollowID, icons.ExternalLink, link.address, state.local("打开链接", "Open link"), !local && !markdownedit.SafeLinkURL(link.address) && pastedWebAddress(link.address) == "")
 	paintCopyIcon(canvas, palette, linkCopyID, state.local("复制链接地址", "Copy link address"), btn, wasCopied(state, canvas, linkCopyID, link.span.Span.Start))
@@ -259,7 +259,7 @@ func applyInlineLinkEdit(state *model, edit *linkEdit, destination string) {
 	if changed {
 		if url := pastedWebAddress(destination); url != "" {
 			destination = url
-		} else if _, local := markdownLinkURL(destination); local {
+		} else if _, local := workspace.MarkdownLinkURL(destination); local {
 			destination = escapeLinkTarget.Replace(destination)
 		} else if !markdownedit.SafeLinkURL(destination) {
 			state.message = state.local("仅支持安全的 http(s) 或 mailto 链接", "Only safe http(s) or mailto links are supported")

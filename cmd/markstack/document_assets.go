@@ -15,7 +15,6 @@ import (
 	"github.com/vivaui/viva/text"
 
 	"markstack/cmd/markstack/editoradapter"
-	"markstack/internal/imagecodec"
 	"markstack/internal/markdownmedia"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
@@ -80,11 +79,11 @@ func (a *documentAssets) inspect(state *model) {
 		return
 	}
 	r := a.refs[a.index]
-	if isRemoteImage(r.Destination) {
+	if markdownmedia.IsRemoteImage(r.Destination) {
 		a.status = state.local("远程图片，包中保留网址", "Remote image; URL retained in package")
 		return
 	}
-	_, p, _, err := a.currentAccess(state).read(r.Destination)
+	_, p, _, err := a.currentAccess(state).Read(r.Destination)
 	if err != nil {
 		a.status = markdownmedia.AssetErrorText(state.effectiveLocale(), err)
 		return
@@ -93,52 +92,20 @@ func (a *documentAssets) inspect(state *model) {
 	a.status = p
 }
 
-type assetAccess struct {
-	root, path, saved string
-	roots             []string
-}
-
-func (a *documentAssets) currentAccess(state *model) assetAccess {
-	return assetAccess{state.session.Root, a.path, a.document.SavedLocation(), append([]string(nil), state.imageHost.cfg.Local.AuthorizedRoots...)}
+func (a *documentAssets) currentAccess(state *model) markdownmedia.Access {
+	return markdownmedia.Access{Root: state.session.Root, Path: a.path, Saved: a.document.SavedLocation(), Roots: append([]string(nil), state.imageHost.cfg.Local.AuthorizedRoots...)}
 }
 
 func (a *documentAssets) loadRepair(state *model, from, picked string) ([]byte, string, error) {
 	access := a.currentAccess(state)
-	data, target, err := access.load(from, picked)
+	data, target, err := access.Load(from, picked)
 	// A Save As can leave relative references pointing to missing assets.
 	// Prefer the same bytes as the current preview, even on a name collision.
 	if err == nil || picked != "" || a.priorPath == "" || !errors.Is(err, os.ErrNotExist) {
 		return data, target, err
 	}
-	access.path, access.saved = a.priorPath, a.priorLocation
-	return access.load(from, "")
-}
-
-func (access assetAccess) read(destination string) (data []byte, resolved, ext string, err error) {
-	data, resolved, err = readDocumentImageAt(access.root, access.path, access.saved, destination, access.roots)
-	if err != nil {
-		return nil, "", "", err
-	}
-	_, format, err := imagecodec.Decode(data)
-	if err != nil {
-		return nil, "", "", err
-	}
-	return data, resolved, "." + format, nil
-}
-
-func (access assetAccess) load(from, picked string) ([]byte, string, error) {
-	var data []byte
-	var ext string
-	var err error
-	if picked != "" {
-		data, _, ext, err = readMarkdownImageAsset(picked)
-	} else {
-		data, _, ext, err = access.read(from)
-	}
-	if err != nil {
-		return nil, "", fmt.Errorf("%s: %w", from, err)
-	}
-	return data, localImageAssetPath(data, ext), nil
+	access.Path, access.Saved = a.priorPath, a.priorLocation
+	return access.Load(from, "")
 }
 
 func (a *documentAssets) prepare(state *model, picks map[string]string, all bool) error {
@@ -155,7 +122,7 @@ func (a *documentAssets) prepare(state *model, picks map[string]string, all bool
 	for _, r := range a.refs {
 		from := r.Destination
 		picked, chosen := picks[from]
-		if seen[from] || isRemoteImage(from) || !all && !chosen {
+		if seen[from] || markdownmedia.IsRemoteImage(from) || !all && !chosen {
 			continue
 		}
 		seen[from] = true
@@ -235,7 +202,7 @@ func (a *documentAssets) writeChanges(state *model, changes []assetChange, verif
 		} else if len(data) == 0 {
 			return workspace.ErrConflict
 		}
-		link, err := writeLocalImageAsset(a.path, a.document.SavedLocation(), data, filepath.Ext(c.target))
+		link, err := markdownmedia.WriteLocalImageAsset(a.path, a.document.SavedLocation(), data, filepath.Ext(c.target))
 		if err != nil {
 			return err
 		}
@@ -293,10 +260,10 @@ func (a *documentAssets) bundleWork(state *model, target string) (func(context.C
 			if err := ctx.Err(); err != nil {
 				return nil, err
 			}
-			if _, ok := links[r.Destination]; ok || isRemoteImage(r.Destination) {
+			if _, ok := links[r.Destination]; ok || markdownmedia.IsRemoteImage(r.Destination) {
 				continue
 			}
-			data, name, err := access.load(r.Destination, "")
+			data, name, err := access.Load(r.Destination, "")
 			if err != nil {
 				return nil, err
 			}
@@ -382,7 +349,7 @@ func (a *documentAssets) drainBundle(state *model) {
 	}
 	remote := 0
 	for _, ref := range a.refs {
-		if isRemoteImage(ref.Destination) {
+		if markdownmedia.IsRemoteImage(ref.Destination) {
 			remote++
 		}
 	}
@@ -401,7 +368,7 @@ func offerMovedArticleAssets(state *model, document *session.Document, priorPath
 	}
 	refs := markdownmedia.ImageReferences([]byte(source))
 	for _, ref := range refs {
-		if !isRemoteImage(ref.Destination) {
+		if !markdownmedia.IsRemoteImage(ref.Destination) {
 			openDocumentAssets(state)
 			a := state.media.manager.documentAssets
 			if priorLocation != "" {

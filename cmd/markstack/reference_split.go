@@ -81,9 +81,9 @@ func (state *model) openPathInReferencePane(absPath string) bool {
 	if absPath == "" {
 		return false
 	}
-	clean := evalPathClean(absPath)
+	clean := workspace.CleanResolvedPath(absPath)
 	for _, tab := range state.session.Tabs {
-		if tab.Path != "" && evalPathClean(tab.Path) == clean {
+		if tab.Path != "" && workspace.CleanResolvedPath(tab.Path) == clean {
 			rp := &state.panels.refPane
 			rp.open = true
 			rp.path = clean
@@ -152,7 +152,7 @@ func (state *model) paintReferencePane(canvas *gfx.Canvas, theme ui.Theme, palet
 	// Live-sync source if the referenced file is currently open in a tab.
 	if rp.path != "" {
 		for _, tab := range state.session.Tabs {
-			if tab.Path != "" && evalPathClean(tab.Path) == rp.path {
+			if tab.Path != "" && workspace.CleanResolvedPath(tab.Path) == rp.path {
 				rp.source = tab.Text()
 				break
 			}
@@ -196,7 +196,7 @@ func (state *model) paintReferencePane(canvas *gfx.Canvas, theme ui.Theme, palet
 	colW := max(80, body.Width-2*padX)
 	readSize := float32(state.preferences.ReadingSize)
 	lineH := state.preferences.BodyLineHeight(readSize)
-	expandedSrc := state.expandPathTransclusions(rp.path, rp.source)
+	expandedSrc := state.session.ExpandPathTransclusions(rp.path, rp.source)
 	fonts := state.fontLayoutIdentity(canvas)
 	if rp.layoutHash != expandedSrc || rp.layoutW != colW || rp.layoutSize != readSize || rp.layoutDark != state.dark || rp.layoutFont != state.preferences.BodyFont || rp.layoutThm != state.preferences.ReadingTheme || rp.layoutFonts != fonts || rp.preview.hooks.locale != string(state.effectiveLocale()) {
 		rp.preview.formulas, rp.preview.displayMath = parseTechnicalMarkdown(&rp.parsed, expandedSrc, true)

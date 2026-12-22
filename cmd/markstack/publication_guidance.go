@@ -32,8 +32,8 @@ func (p *publicationPanel) paintCodepointPreview(s *model, c *gfx.Canvas, pal co
 			p.message = err.Error()
 			return
 		}
-		p.applied = &appliedRepair{previous: p.applied, layout: p.request.repairs, page: p.page, scroll: p.scroll}
-		p.request.repairs.CodepointLabels = true
+		p.applied = &appliedRepair{previous: p.applied, layout: p.request.Repairs, page: p.page, scroll: p.scroll}
+		p.request.Repairs.CodepointLabels = true
 		p.start(s, p.request)
 		s.invalidator.Invalidate()
 	})
@@ -90,7 +90,7 @@ func (review *publicationRepair) paintGuidance(s *model, p *publicationPanel, c 
 	repairLabel(c, ui.Rect{X: area.X, Y: area.Y, Width: area.Width, Height: 30}, caption, pal.textSize(16), pal.ink, gfx.WeightSemibold)
 	advice := issue.Advice(s.effectiveLocale())
 	if review.comparison != nil && review.comparison.trial.outsideProof(review.changes[review.active]) ||
-		issue.Kind == "diagram-text" && p.result.proof.Truncated && p.result.diagrams[issue.Block].Pt == 0 {
+		issue.Kind == "diagram-text" && p.result.Proof.Truncated && p.result.Diagrams[issue.Block].Pt == 0 {
 		advice = local("超出预览范围，无法确认", "Beyond the preview · Unverified")
 	}
 	style := gfx.TextStyle{Size: pal.textSize(13), Color: pal.inkSecondary}
@@ -102,7 +102,7 @@ func (review *publicationRepair) paintGuidance(s *model, p *publicationPanel, c 
 	if image {
 		caption = local("文内图片", "Article images")
 	}
-	disabled := p.request.offset < 0 || issue.Start < 0 || p.request.rich
+	disabled := p.request.Offset < 0 || issue.Start < 0 || p.request.Rich
 	if image {
 		disabled = !p.canOpenImageFinding(s, issue)
 	}

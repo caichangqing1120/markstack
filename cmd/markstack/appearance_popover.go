@@ -43,19 +43,6 @@ var (
 	appearancePopoverScroll float32
 )
 
-func currentAppearanceMode(state *model) string {
-	if state != nil {
-		switch state.preferences.AppearanceMode {
-		case "light", "dark", "system":
-			return state.preferences.AppearanceMode
-		}
-		if effectiveDarkMode(state) {
-			return "dark"
-		}
-	}
-	return "light"
-}
-
 func resolveSystemDark(fallback bool) bool {
 	switch vivaapp.SystemAppearance() {
 	case vivaapp.AppearanceDark:
@@ -67,31 +54,13 @@ func resolveSystemDark(fallback bool) bool {
 	}
 }
 
-func applyAppearanceMode(state *model, next *session.Preferences, mode string) {
-	switch mode {
-	case "dark":
-		next.AppearanceMode = "dark"
-		next.Dark = true
-	case "system":
-		next.AppearanceMode = "system"
-		fallback := next.Dark
-		if state != nil {
-			fallback = state.dark
-		}
-		next.Dark = resolveSystemDark(fallback)
-	default:
-		next.AppearanceMode = "light"
-		next.Dark = false
-	}
-}
-
 func (state *model) toggleAppearancePopover(anchor ui.Rect) {
 	if state.chrome.appearanceOpen {
 		state.chrome.appearanceOpen = false
 		return
 	}
 	dismissOtherPopoversForFileContext(state)
-	dismissFileContextMenu(state)
+	state.tree.dismissMenu()
 	state.chrome.appearanceOpen = true
 	state.chrome.appearanceAnchor = anchor
 	appearancePopoverScroll = 0
@@ -167,13 +136,13 @@ func (state *model) paintAppearancePopover(canvas *gfx.Canvas, theme ui.Theme, p
 
 	// 1. 3-way Appearance Mode (Light / Dark / System)
 	sectionLabel(local("外观模式", "Appearance"))
-	paintSegmentedControl(canvas, ui.Rect{X: curX, Y: curY, Width: innerW, Height: 28}, currentAppearanceMode(state), []settingOption{
+	paintSegmentedControl(canvas, ui.Rect{X: curX, Y: curY, Width: innerW, Height: 28}, state.preferences.AppearanceChoice(state.dark), []settingOption{
 		{popLightID, "light", local("浅色", "Light"), local("浅色模式", "Light appearance")},
 		{popDarkID, "dark", local("深色", "Dark"), local("深色模式", "Dark appearance")},
 		{popSystemID, "system", local("跟随系统", "System"), local("跟随系统外观", "Follow system appearance")},
 	}, true, palette, func(value string) {
 		state.cmdReg().changeFormatPreference(func(next *session.Preferences) {
-			applyAppearanceMode(state, next, value)
+			applyAppearanceMode(next, value, state.dark)
 		})
 	})
 	curY += 36
@@ -288,5 +257,19 @@ func (state *model) paintAppearancePopover(canvas *gfx.Canvas, theme ui.Theme, p
 
 	if endScroll != nil {
 		endScroll()
+	}
+}
+
+func applyAppearanceMode(next *session.Preferences, mode string, systemFallback bool) {
+	switch mode {
+	case "dark":
+		next.AppearanceMode = "dark"
+		next.Dark = true
+	case "system":
+		next.AppearanceMode = "system"
+		next.Dark = resolveSystemDark(systemFallback)
+	default:
+		next.AppearanceMode = "light"
+		next.Dark = false
 	}
 }

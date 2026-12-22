@@ -65,7 +65,7 @@ func TestV10HeadlessEnginesAndWorkflows(t *testing.T) {
 	defer promptSSE.Close()
 
 	state, hs, driver, _ := openV05HeadlessSession(t, 1280, 820)
-	wsRoot := evalPathClean(t.TempDir())
+	wsRoot := workspace.CleanResolvedPath(t.TempDir())
 
 	// Seed notes, .bib, .csv, .markstack/prompts, .markstack/themes
 	sysSpec := "---\ntags: [draft, architecture]\n---\n\n# 系统架构总览\n\n导语说明。\n\n## 核心数据流\n\n输入事件经增量解析器直达 GPU 矢量场景树。\n\n## 附录说明\n\n其他参考。\n"
@@ -124,7 +124,7 @@ func TestV10HeadlessEnginesAndWorkflows(t *testing.T) {
 	if string(diskHubAfterRead) != hubRaw {
 		t.Fatal("transclusion rendering must never mutate underlying .md file on disk")
 	}
-	exportedHTML, err := exporthtml.RenderMarkdownWithOptions(state.expandDocumentBytesForExport(state.session.Current(), []byte(hubRaw)), nil, exporthtml.Options{})
+	exportedHTML, err := exporthtml.RenderMarkdownWithOptions(state.session.ExpandDocumentBytesForExport(state.session.Current(), []byte(hubRaw)), nil, exporthtml.Options{})
 	if err != nil || !bytes.Contains(exportedHTML, []byte("输入事件经增量解析器直达 GPU 矢量场景树")) {
 		t.Fatalf("expected HTML export to include transcluded section, err=%v", err)
 	}
@@ -259,7 +259,7 @@ func TestV10HeadlessEnginesAndWorkflows(t *testing.T) {
 		return nil
 	}
 	state.openActiveTabInNewWindow()
-	if spawnedExe == "" || len(spawnedArgs) != 1 || evalPathClean(spawnedArgs[0]) != evalPathClean(hubPath) {
+	if spawnedExe == "" || len(spawnedArgs) != 1 || workspace.CleanResolvedPath(spawnedArgs[0]) != workspace.CleanResolvedPath(hubPath) {
 		t.Fatalf("unexpected multi-window spawn: exe=%q args=%v want=%q", spawnedExe, spawnedArgs, hubPath)
 	}
 }
@@ -276,7 +276,7 @@ func TestV10HeadlessVisualSurfacesAudit(t *testing.T) {
 	}
 
 	state, hs, driver, _ := openV05HeadlessSession(t, 1280, 820)
-	wsRoot := evalPathClean(t.TempDir())
+	wsRoot := workspace.CleanResolvedPath(t.TempDir())
 
 	capture := func(name string, width, height int, dark bool) {
 		t.Helper()
@@ -382,7 +382,7 @@ func TestV10HeadlessVisualSurfacesAudit(t *testing.T) {
 	state.outline = false
 	state.dark = false
 	state.preferences.Dark = false
-	if !state.showHoverPreviewForLink(wikiLinkDestString("01-engine", "渲染管线参数"), ui.Rect{X: 360, Y: 180, Width: 110, Height: 22}) {
+	if !state.showHoverPreviewForLink(workspace.WikiLinkDestination("01-engine", "渲染管线参数"), ui.Rect{X: 360, Y: 180, Width: 110, Height: 22}) {
 		t.Fatal("showHoverPreviewForLink failed for [[01-engine#渲染管线参数]]")
 	}
 	capture("07-hover-page-preview-card-light", 1280, 820, false)

@@ -39,7 +39,7 @@ func (p *publicationPanel) articleStyle(s *model, available float32) articleStyl
 	if p.options.Channel() {
 		st.width = float32(p.options.Width)
 		st.channel(p.options)
-	} else if t := p.request.html.Theme; t != nil {
+	} else if t := p.request.HTML.Theme; t != nil {
 		a := &st.appearance
 		a.palette.ink, a.palette.background, a.palette.muted = hexRGB(t.Text), hexRGB(t.Paper), hexRGB(t.Muted)
 		a.link, a.codeFill, a.inlineCodeBackground = hexRGB(t.Accent), hexRGB(t.Code), hexRGB(t.Code)
@@ -58,12 +58,12 @@ func (p *publicationPanel) articleStyle(s *model, available float32) articleStyl
 	}
 	if p.options.Target == publication.HTML {
 		st.family = session.ResolveBodyFontFamily(p.options.BodyFont, s.aux.fontFamilies)
-		if f := p.request.html.BodyFontFamily; f != "" && p.options.BodyFont == p.request.prefs.BodyFont && session.FontAvailable(s.aux.fontFamilies, f) {
+		if f := p.request.HTML.BodyFontFamily; f != "" && p.options.BodyFont == p.request.Prefs.BodyFont && session.FontAvailable(s.aux.fontFamilies, f) {
 			st.family = f
 		}
-		st.applyCSS(p.result.htmlCSS)
+		st.applyCSS(p.result.HTMLCSS)
 	}
-	if word := p.result.word; p.options.Target == publication.DOCX && word.PageWidth > 0 {
+	if word := p.result.Word; p.options.Target == publication.DOCX && word.PageWidth > 0 {
 		st.width = float32(word.PageWidth) / 15
 		st.size = float32(word.BodySize) * 2 / 3
 		st.leading = float32(word.LineSpacing) / 240
@@ -94,7 +94,7 @@ func (p *publicationPanel) articleStyle(s *model, available float32) articleStyl
 	return st
 }
 
-func (st *articleStyle) channel(opts publicationSettings) {
+func (st *articleStyle) channel(opts publication.Settings) {
 	a := &st.appearance
 	a.palette.ink, a.link = hexRGB(0x1f2329), hexRGB(0x0969da)
 	a.codeFill, a.tableHeader = hexRGB(0xf6f8fa), hexRGB(0xf6f8fa)

@@ -129,7 +129,7 @@ func (state *model) requestClose(allow func()) {
 	if state.tree.fileAction != fileActionNone {
 		state.cancelFileAction()
 	}
-	dismissFileContextMenu(state)
+	state.tree.dismissMenu()
 	state.updates.dismissUpdatePrompt()
 	state.aux.crashModalOpen = false
 	if state.session.Pending() != nil {

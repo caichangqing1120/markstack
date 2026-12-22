@@ -162,7 +162,7 @@ func (m menuBarController) buildNativeMenus() []vivaapp.Menu {
 		reg.nativeItem(cmdIDFileTemplateProposal),
 		reg.nativeItem(cmdIDFileOpenWelcome),
 	}
-	if customTemplates := state.workspaceCustomTemplates(); len(customTemplates) > 0 {
+	if customTemplates := session.CustomTemplates(state.session.Root); len(customTemplates) > 0 {
 		templateItems = append(templateItems, sep)
 		for _, tpl := range customTemplates {
 			tCopy := tpl

@@ -620,7 +620,7 @@ func (state *chromePopoverState) clearFileSubmenu() {
 func toggleFilePopover(state *model, export bool, anchor ui.Rect) {
 	openNext := !state.chrome.fileMenuOpen || state.chrome.topExportOpen != export
 	dismissOtherPopoversForFileContext(state)
-	dismissFileContextMenu(state)
+	state.tree.dismissMenu()
 	state.chrome.fileMenuOpen = openNext
 	state.chrome.topExportOpen = export
 	state.chrome.fileMenuAnchor = anchor

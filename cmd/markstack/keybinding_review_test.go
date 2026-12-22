@@ -16,6 +16,7 @@ import (
 	"markstack/internal/keybindings"
 	"markstack/internal/session"
 	"markstack/internal/syncbackup"
+	"markstack/internal/workspace"
 )
 
 // eachPlatform runs body once per keybindings platform rule set, so the
@@ -601,7 +602,7 @@ func TestStyleKeysChangeDocumentAndInterface(t *testing.T) {
 // VS Code style: the history keys Primary+Alt+← and → still walk the
 // history instead of switching tabs.
 func TestVSCodeStyleKeepsHistoryNavigation(t *testing.T) {
-	dir := evalPathClean(t.TempDir())
+	dir := workspace.CleanResolvedPath(t.TempDir())
 	first, second := filepath.Join(dir, "index.md"), filepath.Join(dir, "guide.md")
 	if err := os.WriteFile(first, []byte("See [Guide](guide.md).\n"), 0o600); err != nil {
 		t.Fatal(err)

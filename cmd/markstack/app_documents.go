@@ -2,18 +2,20 @@ package main
 
 import (
 	"errors"
+	"path/filepath"
+	"slices"
+	"strings"
+
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/assetledger"
 	"markstack/internal/session"
 	"markstack/internal/viewportmotion"
 	"markstack/internal/workspace"
-	"path/filepath"
-	"slices"
-	"strings"
 )
 
 func (state *model) openFolder() {
@@ -53,12 +55,8 @@ func (state *model) openFiles() {
 }
 
 func (state *model) openFile(path string) bool {
-	opened, _ := openFileResult(state, path)
+	opened, _ := state.openDocumentsFrom([]string{path}, openFromApplication)
 	return opened
-}
-
-func openFileResult(state *model, path string) (bool, error) {
-	return state.openDocumentsFrom([]string{path}, openFromApplication)
 }
 
 func (state *model) saveActive(choosePath bool) {
@@ -120,7 +118,7 @@ func (state *model) saveActiveWithPicker(choosePath bool, saveFile func(vivaapp.
 		state.message = state.local("已保存 ", "Saved ") + state.session.Current().Title
 		state.showToast("已保存", "Saved")
 		offerMovedArticleAssets(state, current, priorPath, priorLocation)
-		state.recordRecentFile(state.session.Current().Path)
+		state.recordRecentFiles([]string{state.session.Current().Path})
 		if daemon := workspace.PeekVaultDaemon(state.session.Root); daemon != nil && state.session.Current().Path != "" {
 			daemon.MarkDirty(state.session.Current().Path)
 		}
@@ -173,7 +171,7 @@ func (state *model) resolveWithSavePicker(decision session.Decision, saveFile fu
 	if decision == session.Save && confirmation.Document.Path != "" {
 		state.media.commitPendingImageRenames(confirmation.Document.ID)
 		state.syncCoord().scheduleAutoSync()
-		state.recordRecentFile(confirmation.Document.Path)
+		state.recordRecentFiles([]string{confirmation.Document.Path})
 	}
 	if decision == session.Discard {
 		state.media.renames.DeferredRollbacks = append(state.media.renames.DeferredRollbacks, confirmation.Document)
@@ -415,7 +413,7 @@ func (state *model) toggleTheme() {
 		mode = "light"
 	}
 	next := state.preferences
-	applyAppearanceMode(state, &next, mode)
+	applyAppearanceMode(&next, mode, state.dark)
 	state.changeSettings(next)
 }
 

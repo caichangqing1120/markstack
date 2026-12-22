@@ -59,9 +59,9 @@ func (state *model) sourceFocusLines(offset int) (int, int) {
 	blocks := state.outlinePanel.parsed.Blocks
 	index := sort.Search(len(blocks), func(index int) bool { return blocks[index].End >= offset })
 	if index < len(blocks) && blocks[index].Start <= offset {
-		return state.stats.lineAt(blocks[index].Start), state.stats.lineAt(blocks[index].End)
+		return state.stats.LineAt(blocks[index].Start), state.stats.LineAt(blocks[index].End)
 	}
-	line := state.stats.lineAt(offset)
+	line := state.stats.LineAt(offset)
 	return line, line
 }
 
@@ -117,8 +117,8 @@ func (state *model) renderedWritingCaret(canvas *gfx.Canvas, bounds ui.Rect) (wr
 	case state.selection.active:
 		key.block, key.offset = state.selection.extentIndex, state.selection.lastOffset
 	default:
-		state.stats.update(key.source)
-		offset := state.stats.byteAt(current.Editor.Caret())
+		state.stats.Update(key.source)
+		offset := state.stats.ByteAt(current.Editor.Caret())
 		key.block = sort.Search(len(state.parsed.Blocks), func(index int) bool { return state.parsed.Blocks[index].End >= offset })
 	}
 	return key, caret, visible

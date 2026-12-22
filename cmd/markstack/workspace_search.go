@@ -12,6 +12,7 @@ import (
 
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
+
 	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/session"
@@ -418,10 +419,6 @@ func (state *model) openWorkspaceResult(hit workspace.SearchHit) {
 		state.mode = editMode
 	}
 	state.deferEditingFocus()
-}
-
-func (state *model) focusRenderedWorkspaceHit(source string, start, end int) bool {
-	return state.focusMarkdownSource(start, end, true)
 }
 
 func (state *model) startWorkspaceSearch(root string, options workspace.SearchOptions) {

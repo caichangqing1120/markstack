@@ -14,6 +14,7 @@ import (
 
 	"markstack/internal/markdownedit"
 	"markstack/internal/themepack"
+	"markstack/internal/workspace"
 )
 
 func TestV127GutterReorderPreservesUntouchedBytesBOMCRLFAndFrontmatter(t *testing.T) {
@@ -614,7 +615,7 @@ func TestV127SystemAppearanceCustomThemeSecurityAndPaletteParity(t *testing.T) {
 	}
 
 	// 2. Custom themes in .markstack/themes: reject symlinks outside workspace, deduplicate slug collisions, and cache by mtime.
-	ws := evalPathClean(t.TempDir())
+	ws := workspace.CleanResolvedPath(t.TempDir())
 	outside := filepath.Join(t.TempDir(), "secret.json")
 	if err := os.WriteFile(outside, []byte(`{"name":"Leaked","light":{"paper":"#ffffff","ink":"#111111","muted":"#666666","accent":"#2563eb"}}`), 0o600); err != nil {
 		t.Fatal(err)

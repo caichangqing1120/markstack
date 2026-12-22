@@ -17,6 +17,7 @@ import (
 	"markstack/internal/markdownmedia"
 	"markstack/internal/session"
 	"markstack/internal/syncbackup"
+	"markstack/internal/workspace"
 )
 
 func TestV04VisualAuditScreenshots(t *testing.T) {
@@ -34,7 +35,7 @@ func TestV04VisualAuditScreenshots(t *testing.T) {
 	t.Setenv("MARKSTACK_MCP_RUNTIME_PATH", "")
 	t.Setenv(syncbackup.EnvConfigPath, filepath.Join(privDir, "sync.json"))
 
-	wsRoot := evalPathClean(t.TempDir())
+	wsRoot := workspace.CleanResolvedPath(t.TempDir())
 	notePath := filepath.Join(wsRoot, "v04-showcase.md")
 	initial := "# MarkStack v0.4.0\n\nLocal-first Markdown studio with E2EE sync.\n\n## Architecture\n\nPure Go + Viva rendering.\n"
 	if err := os.WriteFile(notePath, []byte(initial), 0o644); err != nil {

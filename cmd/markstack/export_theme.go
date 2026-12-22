@@ -28,15 +28,3 @@ func exportThemeSnapshot(state *model) *exporthtml.ThemeSnapshot {
 		LineHeight: float64(state.preferences.BodyLineHeight(size)) / float64(size), ColumnWidth: float64(width),
 	}
 }
-
-func htmlOutputOptions(state *model) exporthtml.Options {
-	prefs := state.preferences
-	options := exporthtml.Options{
-		BodyFont: prefs.BodyFont, CJKVisualSpacing: prefs.CJKVisualSpacing,
-		PunctCompression: prefs.EffectivePunctCompression(), Theme: exportThemeSnapshot(state),
-	}
-	if prefs.HTMLExportFollowFonts {
-		options.BodyFontFamily, options.CodeFontFamily = prefs.BodyFontFamily, prefs.CodeFontFamily
-	}
-	return options
-}

@@ -62,7 +62,7 @@ func writeTinyBadgePNG(t *testing.T, path string) {
 //   - Multi-File MCP Changeset write-gating, conflict guard, visual diff approval & SnapshotReasonBeforeRestore backup
 func TestV06HeadlessSystemsAndInterop(t *testing.T) {
 	state, hs, driver, privDir := openV05HeadlessSession(t, 1280, 820)
-	wsRoot := evalPathClean(t.TempDir())
+	wsRoot := workspace.CleanResolvedPath(t.TempDir())
 
 	// 1. Seed 24 Markdown notes + 1 ![[badge.png]] asset + 1 orphan image + 1 .mh rich note.
 	for i := 0; i < 24; i++ {
@@ -336,7 +336,7 @@ func TestV06HeadlessVisualSurfacesAudit(t *testing.T) {
 	defer reviewSSE.Close()
 
 	state, hs, driver, _ := openV05HeadlessSession(t, 1280, 820)
-	wsRoot := evalPathClean(t.TempDir())
+	wsRoot := workspace.CleanResolvedPath(t.TempDir())
 
 	writeTinyBadgePNG(t, filepath.Join(wsRoot, "assets", "arch-badge.png"))
 	writeTinyBadgePNG(t, filepath.Join(wsRoot, "assets", "orphan-pic.png"))

@@ -100,6 +100,7 @@ func savePDFArtifact(t *testing.T, name string, data []byte) {
 }
 
 func TestRenderRejectsUnsupportedSupplementaryText(t *testing.T) {
+	t.Setenv("MARKSTACK_PDF_SUPPLEMENTARY_FONT", "none")
 	font, err := BundledFont()
 	if err != nil {
 		t.Fatal(err)

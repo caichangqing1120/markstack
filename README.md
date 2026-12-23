@@ -21,13 +21,13 @@ English | [简体中文](README.zh-CN.md)
 
 Try the sample documents in [examples/long-form-sample.md](examples/long-form-sample.md) and [examples/中文长文示例.md](examples/中文长文示例.md).
 
-## What's New in v1.2.21
+## What's New in v1.2.22
 
-- `⌘F` / `Ctrl+F` now searches the current document by default. Workspace search includes unsaved edits, and you can preview regex replacements file by file.
-- Drag headings in the outline to move whole sections, or promote or demote a heading and all its subheadings together.
-- Export multi-chapter manuscripts in the background. PDFs support internal links, and DOCX files support native footnotes and page numbers in the footer.
+- The workbench now uses a more consistent icon language with clearer optical centering, selected states and hover feedback across files, editing, tables, export and settings.
+- Settings navigation exposes proper tab semantics, selected state and accessible names for keyboard and screen-reader users.
+- Knowledge Graph automatically fits and recenters global and local views when they open, while preserving manual zoom and panning.
 
-See the bilingual [release notes](CHANGELOG.md#v1221) for details.
+See the bilingual [release notes](CHANGELOG.md#v1222) for details.
 
 ## Screenshots
 

@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.2.22
+
+### 核心升级亮点（中文）
+
+- **工作台图标与视觉层级更统一。** 重整文件、编辑、表格、导出和设置相关图标，统一线宽、光学居中、选中态与悬停态，减少文字符号和难辨图标混用。
+- **设置页更适合键盘和读屏操作。** 设置导航现在暴露正确的 Tab 语义、选中状态和可读名称，保留原有键盘焦点顺序。
+- **知识图谱打开后自动适配视野。** 全局和局部图谱会根据节点范围自动缩放并居中，小窗口或偏移布局下更容易看清关系。手动缩放和拖拽后仍保留用户视野。
+- **补充回归验证。** 新增图谱相机适配与设置页无障碍测试。本版本通过全仓 9,803 项 Go 测试、棘轮检查、仓库策略检查以及 Windows/Linux 交叉构建。
+
+---
+
+### Highlights (English)
+
+- **A more consistent workbench icon system.** File, editing, table, export and settings icons now share a clearer stroke, optical centering, selected state and hover treatment, with fewer ambiguous text-symbol controls.
+- **Settings work better with keyboards and screen readers.** Settings navigation exposes proper tab semantics, selected state and accessible names while preserving the existing keyboard focus order.
+- **Knowledge Graph opens with an adaptive camera.** Global and local graphs now fit and recenter themselves from the node bounds, making compact windows and offset layouts easier to read. Manual zoom and panning remain under the user’s control.
+- **More regression coverage.** Added graph camera and settings accessibility tests. This version passed 9,803 Go tests across the repository, the AST ratchet, repository policy checks and Windows/Linux cross-builds.
+
 ## v1.2.21
 
 ### 核心升级亮点（中文）

@@ -33,38 +33,42 @@ var (
 )
 
 type vaultGraphState struct {
-	open              bool
-	localMode         bool
-	rebuildCount      int
-	includeTags       bool
-	zoom              float32
-	panX, panY        float32
-	dragging          bool
-	dragNodeIdx       int
-	dragCandidateIdx  int
-	dragMoved         bool
-	suppressNextClick bool
-	dragStartX        float32
-	dragStartY        float32
-	dragOriginX       float32
-	dragOriginY       float32
-	filter            *text.Editor
-	filterInput       vivaapp.TextInput
-	filterRect        ui.Rect
-	canvasRect        ui.Rect
-	localRect         ui.Rect
-	globalGraph       workspace.VaultGraph
-	localGraph        workspace.VaultGraph
-	globalScan        panelScan[workspace.VaultGraph]
-	localScan         panelScan[workspace.VaultGraph]
-	globalLoading     bool
-	localLoading      bool
-	globalRoot        string
-	localRoot         string
-	localTarget       string
-	localTags         bool
-	localAttempted    bool
-	shutdownBound     bool
+	open                 bool
+	localMode            bool
+	rebuildCount         int
+	includeTags          bool
+	zoom                 float32
+	panX, panY           float32
+	localZoom            float32
+	localPanX, localPanY float32
+	globalAutoFit        bool
+	localAutoFit         bool
+	dragging             bool
+	dragNodeIdx          int
+	dragCandidateIdx     int
+	dragMoved            bool
+	suppressNextClick    bool
+	dragStartX           float32
+	dragStartY           float32
+	dragOriginX          float32
+	dragOriginY          float32
+	filter               *text.Editor
+	filterInput          vivaapp.TextInput
+	filterRect           ui.Rect
+	canvasRect           ui.Rect
+	localRect            ui.Rect
+	globalGraph          workspace.VaultGraph
+	localGraph           workspace.VaultGraph
+	globalScan           panelScan[workspace.VaultGraph]
+	localScan            panelScan[workspace.VaultGraph]
+	globalLoading        bool
+	localLoading         bool
+	globalRoot           string
+	localRoot            string
+	localTarget          string
+	localTags            bool
+	localAttempted       bool
+	shutdownBound        bool
 }
 
 var graphDegreeRadius = [17]float32{
@@ -110,6 +114,7 @@ func (vg *vaultGraphState) drain() bool {
 		vg.globalLoading = false
 		if res.err == nil {
 			vg.globalGraph = res.data
+			vg.globalAutoFit = true
 		}
 		updated = true
 	}
@@ -117,6 +122,7 @@ func (vg *vaultGraphState) drain() bool {
 		vg.localLoading = false
 		if res.err == nil {
 			vg.localGraph = res.data
+			vg.localAutoFit = true
 		} else {
 			vg.localGraph = workspace.VaultGraph{}
 		}

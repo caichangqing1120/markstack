@@ -58,9 +58,18 @@ func (g *graphRectGrid) add(r ui.Rect) {
 func (state *model) paintLocalGraphPane(canvas *gfx.Canvas, palette colors, bounds ui.Rect) {
 	state.panels.vaultGraph.drain()
 	state.syncLocalGraph()
-	state.panels.vaultGraph.localRect = bounds
+	vg := &state.panels.vaultGraph
+	vg.localRect = bounds
 	canvas.RoundedBorder(bounds.Inset(gfx.All(2)), radiusMD, 1, palette.border, palette.background)
-	state.paintGraphSurface(canvas, palette, bounds.Inset(gfx.All(4)), state.panels.vaultGraph.localGraph, localGraphNodeIDs.At, 1.0, 0, 0, "", false)
+	stage := bounds.Inset(gfx.All(4))
+	if vg.localZoom <= 0 {
+		vg.localZoom = 1
+	}
+	if vg.localAutoFit {
+		vg.localZoom, vg.localPanX, vg.localPanY = fitVaultGraphCamera(vg.localGraph, stage)
+		vg.localAutoFit = false
+	}
+	state.paintGraphSurface(canvas, palette, stage, vg.localGraph, localGraphNodeIDs.At, vg.localZoom, vg.localPanX, vg.localPanY, "", false)
 }
 func (state *model) paintVaultGraphModal(canvas *gfx.Canvas, theme ui.Theme, palette colors, viewport ui.Rect) {
 	vg := &state.panels.vaultGraph
@@ -156,6 +165,10 @@ func (state *model) paintVaultGraphModal(canvas *gfx.Canvas, theme ui.Theme, pal
 		Height: max(80, dialog.Bottom()-(barY+34)-32),
 	}
 	vg.canvasRect = stage
+	if vg.globalAutoFit {
+		vg.zoom, vg.panX, vg.panY = fitVaultGraphCamera(vg.globalGraph, stage)
+		vg.globalAutoFit = false
+	}
 	canvas.RoundedBorder(stage, radiusMD, 1, palette.border, palette.background)
 	state.paintGraphSurface(canvas, palette, stage.Inset(gfx.All(2)), vg.globalGraph, vaultGraphNodeIDs.At, vg.zoom, vg.panX, vg.panY, q, true)
 

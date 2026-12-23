@@ -64,7 +64,20 @@ func (view settingsView) navigation(id gfx.ID, icon gfx.Icon, title string, boun
 	const iconSize = iconSizeMD
 	view.canvas.DrawIcon(icon, ui.Rect{X: bounds.X + 12, Y: bounds.Y + (bounds.Height-iconSize)/2, Width: iconSize, Height: iconSize}, iconColor)
 	view.label(title, bounds.Inset(gfx.Insets{Left: settingsNavTextInset, Right: settingsNavTextEnd}), settingsNavTextSize, weight, color)
-	view.control(id, title, bounds, radiusMD, active, enabled, nil)
+	view.tabControl(id, title, bounds, radiusMD, active, enabled)
+}
+
+func (view settingsView) tabControl(id gfx.ID, label string, bounds ui.Rect, radius float32, selected, enabled bool) {
+	if enabled && view.canvas.FocusVisible() == id {
+		view.canvas.RoundedBorder(bounds, radius, 1.5, view.palette.accent, ui.Color{})
+	}
+	view.canvas.HitWithOptions(id, bounds, label, gfx.HitOptions{
+		Role:     gfx.RoleTab,
+		Hint:     label,
+		Value:    label,
+		Disabled: !enabled,
+		Selected: selected,
+	})
 }
 
 func (view settingsView) control(id gfx.ID, label string, bounds ui.Rect, radius float32, selected, enabled bool, action func()) {

@@ -150,10 +150,10 @@ func (p paletteController) paint(canvas *gfx.Canvas, theme ui.Theme, palette col
 		rightX := inner.Right()
 		centerY := row.Y + row.Height/2
 
-		// 1. Leading 15.5px category vector icon
-		const iconSize = float32(15.5)
+		// Prefer the action icon to the category fallback.
+		const iconSize = float32(17)
 		ic := entry.icon
-		if len(ic.Commands) == 0 {
+		if !ic.HasContent() {
 			ic = paletteCategoryDefaultIcon(entry.category)
 		}
 		iconColor := palette.muted

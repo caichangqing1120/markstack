@@ -359,7 +359,7 @@ func (d overlayDispatcher) handleFileMenuKey(event gfx.KeyEvent) (gfx.EventResul
 			scroll = &s.chrome.fileMenuSubScroll
 		}
 		if target, handled := scroll.Navigate(event.Key, event.Target, true); handled {
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: target}, true
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: target, FocusVisible: true}, true
 		}
 	}
 	if compositionFocus.IsZero() && event.Modifiers&^gfx.ModifierShift != 0 {

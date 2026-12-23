@@ -239,11 +239,11 @@ func TestBrandMasterIconOpaqueAndInkstoneMark(t *testing.T) {
 	if rPaper>>8 < 235 || gPaper>>8 < 230 || bPaper>>8 < 220 {
 		t.Fatalf("front sheet should be luminous warm alabaster, got RGB(%d,%d,%d)", rPaper>>8, gPaper>>8, bPaper>>8)
 	}
-	rRibbon, gRibbon, bRibbon, _ := img.At(712, 310).RGBA()
+	rRibbon, gRibbon, bRibbon, _ := img.At(512, 700).RGBA()
 	if int(rRibbon>>8) < 180 || int(rRibbon>>8)-int(gRibbon>>8) < 80 || int(rRibbon>>8)-int(bRibbon>>8) < 110 {
-		t.Fatalf("top-right bookmark ribbon should be vermilion, got RGB(%d,%d,%d)", rRibbon>>8, gRibbon>>8, bRibbon>>8)
+		t.Fatalf("central bookmark ribbon should be vermilion, got RGB(%d,%d,%d)", rRibbon>>8, gRibbon>>8, bRibbon>>8)
 	}
-	rInkM, gInkM, bInkM, _ := img.At(360, 560).RGBA()
+	rInkM, gInkM, bInkM, _ := img.At(298, 560).RGBA()
 	if rInkM>>8 > 55 || gInkM>>8 > 58 || bInkM>>8 > 65 {
 		t.Fatalf("left stem of geometric Ink M should be deep ink, got RGB(%d,%d,%d)", rInkM>>8, gInkM>>8, bInkM>>8)
 	}

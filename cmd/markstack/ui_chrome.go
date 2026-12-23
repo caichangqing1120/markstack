@@ -122,7 +122,12 @@ func (state *model) paintTabs(canvas *gfx.Canvas, palette colors, main ui.Rect) 
 		if document.Kind == workspace.CodeKind {
 			tabIcon = icons.FileCode2
 		}
-		canvas.DrawIcon(tabIcon, ui.Rect{X: tab.X + 10, Y: tab.Y + (tab.Height-iconSizeSM)/2, Width: iconSizeSM, Height: iconSizeSM}, palette.muted)
+		iconInk := palette.muted
+		if isActive {
+			iconInk = palette.accent
+		}
+		const tabIconSize = float32(16)
+		canvas.DrawIcon(tabIcon, ui.Rect{X: tab.X + 9, Y: tab.Y + (tab.Height-tabIconSize)/2, Width: tabIconSize, Height: tabIconSize}, iconInk)
 		canvas.Label(ellipsizeWeight(canvas, caption, max(0, tab.Width-labelRightPad-2), textSize, textWeight), ui.Rect{X: tab.X + 31, Y: tab.Y, Width: max(0, tab.Width-labelRightPad), Height: tab.Height - 1}, gfx.TextStyle{Size: textSize, Weight: textWeight, Color: textColor})
 		canvas.HitWithOptions(tabRows.At(index), ui.Rect{X: tab.X, Y: tab.Y, Width: rowHitW, Height: tab.Height}, caption, gfx.HitOptions{
 			Role:     gfx.RoleTab,

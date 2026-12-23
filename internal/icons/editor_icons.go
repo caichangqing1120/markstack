@@ -89,16 +89,16 @@ var Appearance = gfx.Icon{
 	Join:    gfx.JoinRound,
 	Commands: append(
 		[]gfx.PathCommand{
-			gfx.MoveTo(2.5, 17.5),
-			gfx.LineTo(7.25, 6.5),
-			gfx.LineTo(12.0, 17.5),
-			gfx.MoveTo(4.25, 14.0),
-			gfx.LineTo(10.25, 14.0),
+			gfx.MoveTo(2, 18),
+			gfx.LineTo(7, 5.5),
+			gfx.LineTo(12, 18),
+			gfx.MoveTo(3.75, 13.5),
+			gfx.LineTo(10.25, 13.5),
 		},
 		append(
-			circleCommands(17.8, 14.3, 3.0),
-			gfx.MoveTo(20.8, 11.3),
-			gfx.LineTo(20.8, 17.5),
+			circleCommands(18.2, 14.5, 3.35),
+			gfx.MoveTo(21.55, 11.15),
+			gfx.LineTo(21.55, 18),
 		)...,
 	),
 }
@@ -131,22 +131,15 @@ var ParagraphFocus = gfx.Icon{
 	},
 }
 
-// Typewriter is a 24x24 typewriter-scrolling icon with centered active line, guide ticks, and context lines.
-var Typewriter = gfx.Icon{
-	ViewBox: 24.0,
-	Stroke:  1.65,
-	Cap:     gfx.CapRound,
-	Join:    gfx.JoinRound,
-	Commands: []gfx.PathCommand{
-		gfx.MoveTo(5.0, 12.0),
-		gfx.LineTo(19.0, 12.0),
-		gfx.MoveTo(2.5, 9.8),
-		gfx.LineTo(2.5, 14.2),
-		gfx.MoveTo(21.5, 9.8),
-		gfx.LineTo(21.5, 14.2),
-		gfx.MoveTo(7.0, 6.5),
-		gfx.LineTo(17.0, 6.5),
-		gfx.MoveTo(7.0, 17.5),
-		gfx.LineTo(15.0, 17.5),
-	},
-}
+// Typewriter keeps the sheet and the space bar legible in the status strip.
+var Typewriter = outline(
+	gfx.MoveTo(6.25, 10.5), gfx.LineTo(6.25, 3.5), gfx.LineTo(17.75, 3.5), gfx.LineTo(17.75, 10.5),
+	gfx.MoveTo(9.5, 7), gfx.LineTo(14.5, 7),
+	gfx.MoveTo(4, 10.5), gfx.LineTo(20, 10.5),
+	gfx.LineTo(22, 18.5), gfx.CubicTo(22.2, 19.6, 21.6, 20.5, 20.5, 20.5),
+	gfx.LineTo(3.5, 20.5), gfx.CubicTo(2.4, 20.5, 1.8, 19.6, 2, 18.5), gfx.ClosePath(),
+	gfx.MoveTo(7, 14), gfx.LineTo(7.5, 14),
+	gfx.MoveTo(11.75, 14), gfx.LineTo(12.25, 14),
+	gfx.MoveTo(16.5, 14), gfx.LineTo(17, 14),
+	gfx.MoveTo(8.25, 17.2), gfx.LineTo(15.75, 17.2),
+)

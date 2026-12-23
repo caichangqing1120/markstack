@@ -72,9 +72,11 @@ func paletteCategoryDefaultIcon(cat paletteCategory) gfx.Icon {
 	case paletteCatOutline:
 		return icons.Heading
 	case paletteCatExport:
-		return icons.FileDown
-	case paletteCatView, paletteCatVault:
-		return icons.Compass
+		return icons.Export
+	case paletteCatView:
+		return icons.Window
+	case paletteCatVault:
+		return icons.Folder
 	case paletteCatTheme:
 		return icons.Appearance
 	case paletteCatAI:
@@ -84,36 +86,34 @@ func paletteCategoryDefaultIcon(cat paletteCategory) gfx.Icon {
 	}
 }
 
-func classifyPaletteCommand(id commandID) (paletteCategory, gfx.Icon) {
+func classifyPaletteCommand(id commandID) paletteCategory {
 	switch id {
 	case cmdIDPublication, cmdIDFilePrintPreview, cmdIDFileExportPDF, cmdIDFileExportDOCX, cmdIDFileManuscriptBinder, cmdIDFileManuscriptAudit,
 		cmdIDFileExportHTML, cmdIDFileExportPNG, cmdIDFileExportShareCard,
 		cmdIDFileCopyWeChat, cmdIDFileCopyZhihu, cmdIDFileCopyRichGeneric,
 		cmdIDFileCopyRichHTML, cmdIDFileImportCSV:
-		return paletteCatExport, icons.FileDown
+		return paletteCatExport
 	case cmdIDViewToggleTheme, cmdIDThemeLight, cmdIDThemeDark, cmdIDThemeSystem,
 		cmdIDThemePaper, cmdIDThemeWarm, cmdIDThemeMist, cmdIDThemePine,
 		cmdIDThemeGraphite, cmdIDThemeSakura, cmdIDThemeAmber, cmdIDThemeNord:
-		return paletteCatTheme, icons.Appearance
+		return paletteCatTheme
 	case cmdIDViewSidebar, cmdIDViewFormatBar, cmdIDViewOutline,
 		cmdIDViewTypewriter, cmdIDViewFocus, cmdIDViewZen, cmdIDViewQuickCapture,
 		cmdIDViewRendered, cmdIDViewSource, cmdIDViewSplit, cmdIDViewRead,
 		cmdIDViewPresentation, cmdIDViewPinReference,
 		cmdIDViewTypographyLint, cmdIDViewNewWindow,
 		cmdIDNavBack, cmdIDNavForward:
-		return paletteCatView, icons.Compass
+		return paletteCatView
 	case cmdIDFileOpenFolder, cmdIDFileCloseWorkspace, cmdIDSearchWorkspace,
 		cmdIDFileDailyNote, cmdIDFileDailyTemplate, cmdIDFileLocalHistory,
 		cmdIDFileManageImages, cmdIDFileCleanOrphanImages, cmdIDFileVaultHealth,
 		cmdIDViewVaultGraph, cmdIDViewExtractSection, cmdIDSyncResolveConflicts:
-		return paletteCatVault, icons.Compass
+		return paletteCatVault
 	case cmdIDAIQuickPrompt, cmdIDViewAIChat, cmdIDAIEditorialReview,
 		cmdIDAIGraphLinks, cmdIDMCPInsertResource:
-		return paletteCatAI, icons.Sparkles
-	case cmdIDFileNew, cmdIDFileSave, cmdIDFileOpenWelcome:
-		return paletteCatCommand, icons.FileText
+		return paletteCatAI
 	default:
-		return paletteCatCommand, icons.Settings2
+		return paletteCatCommand
 	}
 }
 
@@ -217,7 +217,7 @@ type commandPalette struct {
 func decoratedPaletteEntry(reg commandRegistry, id commandID) paletteEntry {
 	entry := reg.paletteEntry(id)
 	entry.command = id
-	entry.category, entry.icon = classifyPaletteCommand(id)
+	entry.category = classifyPaletteCommand(id)
 	return entry
 }
 
@@ -233,7 +233,7 @@ func (p paletteController) commands() []paletteEntry {
 				en:       "Toggle Formatting Toolbar",
 				shortcut: state.preferences.Shortcuts.Label(keybindings.ViewFormatBar),
 				category: paletteCatView,
-				icon:     icons.Compass,
+				icon:     icons.PanelsTopLeft,
 				run:      func() { reg.execute(cmdIDViewFormatBar) },
 			})
 		}
@@ -269,7 +269,7 @@ func (p paletteController) commands() []paletteEntry {
 			zh:       "从模板新建：" + tCopy.Name,
 			en:       "New from Template: " + tCopy.Name,
 			category: paletteCatVault,
-			icon:     icons.Compass,
+			icon:     icons.Template,
 			run:      func() { state.newFromWorkspaceTemplate(tCopy) },
 		})
 	}

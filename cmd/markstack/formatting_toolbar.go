@@ -115,7 +115,7 @@ var formatGroups = [][]formatTool{
 		{id: formatInsertMenuID, zh: "插入块元素", en: "Insert block", icon: icons.Plus, dropdown: true},
 	},
 	{
-		{id: formatAIID, zh: "AI 写作", en: "AI Write", icon: icons.NotebookPen},
+		{id: formatAIID, zh: "AI 写作", en: "AI Write", icon: icons.Sparkles},
 	},
 }
 
@@ -299,7 +299,7 @@ func (state *model) paintFormattingToolbar(canvas *gfx.Canvas, palette colors, b
 		barFill = state.markdownAppearance(palette).palette.background
 	}
 	canvas.Fill(bounds, barFill)
-	canvas.Fill(ui.Rect{X: bounds.X, Y: bounds.Y + bounds.Height - 1, Width: bounds.Width, Height: 1}, palette.border.WithAlpha(0.75))
+	canvas.Fill(ui.Rect{X: bounds.X, Y: bounds.Y + bounds.Height - 1, Width: bounds.Width, Height: 1}, palette.border)
 
 	const padX = float32(12)
 	const btnH = float32(26)
@@ -495,7 +495,7 @@ func (state *model) paintFormatTool(canvas *gfx.Canvas, palette colors, tool for
 			ink = palette.ink
 		}
 		if len(tool.icon.Commands) > 0 && tool.caption != "" {
-			const iconSize = float32(13)
+			const iconSize = iconSizeSM
 			textSize := palette.textSize(12)
 			textW := canvas.TextWidthWeight(tool.caption, textSize, gfx.WeightMedium)
 			totalW := iconSize + 4 + textW
@@ -503,7 +503,7 @@ func (state *model) paintFormatTool(canvas *gfx.Canvas, palette colors, tool for
 			canvas.DrawIcon(tool.icon, ui.Rect{X: startX, Y: bounds.Y + (bounds.Height-iconSize)/2, Width: iconSize, Height: iconSize}, ink)
 			canvas.Label(tool.caption, ui.Rect{X: startX + iconSize + 4, Y: bounds.Y, Width: textW + 2, Height: bounds.Height}, gfx.TextStyle{Size: textSize, Weight: gfx.WeightMedium, Color: ink})
 		} else if len(tool.icon.Commands) > 0 {
-			const iconSize = float32(15)
+			const iconSize = float32(16)
 			canvas.DrawIcon(tool.icon, ui.Rect{X: bounds.X + (bounds.Width-iconSize)/2, Y: bounds.Y + (bounds.Height-iconSize)/2, Width: iconSize, Height: iconSize}, ink)
 		} else if tool.caption != "" {
 			canvas.LabelCenter(tool.caption, bounds, gfx.TextStyle{Size: palette.textSize(12), Weight: gfx.WeightMedium, Color: ink})

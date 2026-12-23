@@ -78,7 +78,7 @@ func commandSpecsInlineFormatting() []commandSpec {
 			zh:      "复制为纯文本",
 			en:      "Copy as Plain Text",
 			action:  keybindings.CopyPlain,
-			icon:    icons.Copy,
+			icon:    icons.FileType2,
 			enabled: func(r commandRegistry) bool { return canCopyPlain(r.state) },
 			run:     func(r commandRegistry) { copyPlain(r.state, documentPlainText(r.state)) },
 		},
@@ -87,7 +87,7 @@ func commandSpecsInlineFormatting() []commandSpec {
 			zh:      "粘贴纯文本",
 			en:      "Paste as Plain Text",
 			action:  keybindings.PastePlain,
-			icon:    icons.FileInput,
+			icon:    icons.ClipboardText,
 			enabled: commandRegistry.canPastePlain,
 			run:     func(r commandRegistry) { _ = pasteClipboardPlain(r.state) },
 		},
@@ -110,6 +110,7 @@ func commandSpecsTables() []commandSpec {
 		tableActionSpec(cmdIDTableDelete, "删除整张表格", "Delete Table", "", "", markdownedit.TableDelete),
 		{
 			id:        cmdIDTableFormat,
+			icon:      icons.Table,
 			zh:        "格式化表格",
 			en:        "Format Table",
 			paletteZh: "表格：格式化",
@@ -120,6 +121,7 @@ func commandSpecsTables() []commandSpec {
 		},
 		{
 			id:        cmdIDTableRowDuplicate,
+			icon:      icons.Copy,
 			zh:        "复制当前行",
 			en:        "Duplicate Row",
 			paletteZh: "表格：复制当前行",
@@ -129,6 +131,7 @@ func commandSpecsTables() []commandSpec {
 		},
 		{
 			id:        cmdIDTableRowMoveUp,
+			icon:      icons.ArrowUp,
 			zh:        "上移当前行",
 			en:        "Move Row Up",
 			paletteZh: "表格：上移当前行",
@@ -138,6 +141,7 @@ func commandSpecsTables() []commandSpec {
 		},
 		{
 			id:        cmdIDTableRowMoveDown,
+			icon:      icons.ArrowDown,
 			zh:        "下移当前行",
 			en:        "Move Row Down",
 			paletteZh: "表格：下移当前行",

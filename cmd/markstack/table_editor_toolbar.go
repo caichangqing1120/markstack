@@ -206,6 +206,20 @@ func tableActionIcon(action markdownedit.TableAction) gfx.Icon {
 		return icons.ColAfter
 	case markdownedit.ColumnDelete:
 		return icons.ColDelete
+	case markdownedit.AlignLeft:
+		return icons.ImageAlignLeft
+	case markdownedit.AlignCenter:
+		return icons.ImageAlignCenter
+	case markdownedit.AlignRight:
+		return icons.ImageAlignRight
+	case markdownedit.ColumnSortAsc:
+		return icons.SortAscending
+	case markdownedit.ColumnSortDesc:
+		return icons.SortDescending
+	case markdownedit.TableAppendSumRow:
+		return icons.Sigma
+	case markdownedit.TableAppendAvgRow:
+		return icons.Mean
 	case markdownedit.TableDelete:
 		return icons.Trash2
 	default:

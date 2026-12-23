@@ -92,7 +92,7 @@ func commandSpecsFileWorkspace() []commandSpec {
 			id:   cmdIDFileNewWindow,
 			zh:   "新窗口",
 			en:   "New Window",
-			icon: icons.FileText,
+			icon: icons.Window,
 			run: func(r commandRegistry) {
 				if err := r.state.openNewEmptyWindow(); err != nil {
 					r.state.message = err.Error()
@@ -293,7 +293,7 @@ func commandSpecsExportPublish() []commandSpec {
 			id:   cmdIDFileExportSettings,
 			zh:   "导出设置…",
 			en:   "Export Settings…",
-			icon: icons.Settings2,
+			icon: icons.Writing,
 			run:  func(r commandRegistry) { openSettingsClean(r.state, settingsWriting) },
 		},
 		{
@@ -306,10 +306,11 @@ func commandSpecsExportPublish() []commandSpec {
 			run:       func(r commandRegistry) { r.state.openMediaManager() },
 		},
 		{
-			id:  cmdIDFileCleanOrphanImages,
-			zh:  "清理孤立图片",
-			en:  "Clean Orphan Images",
-			run: func(r commandRegistry) { r.state.openMediaManager(); r.state.media.manager.orphans = true },
+			id:   cmdIDFileCleanOrphanImages,
+			icon: icons.Trash2,
+			zh:   "清理孤立图片",
+			en:   "Clean Orphan Images",
+			run:  func(r commandRegistry) { r.state.openMediaManager(); r.state.media.manager.orphans = true },
 		},
 		{
 			id:        cmdIDFileVaultHealth,
@@ -345,16 +346,18 @@ func commandSpecsSettingsHelp() []commandSpec {
 			run:       func(r commandRegistry) { openSettingsClean(r.state, settingsGeneral) },
 		},
 		{
-			id:  cmdIDAppSettingsImageHost,
-			zh:  "打开图片上传设置",
-			en:  "Open Image Upload Settings",
-			run: func(r commandRegistry) { openSettingsClean(r.state, settingsImageHost) },
+			id:   cmdIDAppSettingsImageHost,
+			icon: icons.CloudUpload,
+			zh:   "打开图片上传设置",
+			en:   "Open Image Upload Settings",
+			run:  func(r commandRegistry) { openSettingsClean(r.state, settingsImageHost) },
 		},
 		{
-			id:  cmdIDAppSettingsSync,
-			zh:  "打开备份与同步设置",
-			en:  "Open Backup & Sync Settings",
-			run: func(r commandRegistry) { openSettingsClean(r.state, settingsSync) },
+			id:   cmdIDAppSettingsSync,
+			icon: icons.RefreshCw,
+			zh:   "打开备份与同步设置",
+			en:   "Open Backup & Sync Settings",
+			run:  func(r commandRegistry) { openSettingsClean(r.state, settingsSync) },
 		},
 		{
 			id:        cmdIDAppLabs,

@@ -28,6 +28,7 @@ func commandSpecsViewWriting() []commandSpec {
 		viewModeSpec(cmdIDViewRead, "阅读模式", "Reading Mode", "视图：阅读", "View: Read", readMode, keybindings.ViewRead, icons.BookOpen),
 		{
 			id:        cmdIDViewSidebar,
+			icon:      icons.PanelLeft,
 			zh:        "显示侧边栏",
 			en:        "Show Sidebar",
 			paletteZh: "切换侧栏",
@@ -51,6 +52,7 @@ func commandSpecsViewWriting() []commandSpec {
 		},
 		{
 			id:        cmdIDViewOutline,
+			icon:      icons.PanelRight,
 			zh:        "显示大纲与反向链接",
 			en:        "Show Outline & Backlinks",
 			paletteZh: "切换大纲",
@@ -60,13 +62,15 @@ func commandSpecsViewWriting() []commandSpec {
 			run:       func(r commandRegistry) { r.state.aiCtrl().toggleOutlinePane() },
 		},
 		{
-			id:  cmdIDViewQuickCapture,
-			zh:  "灵感速记窗…",
-			en:  "Quick Capture…",
-			run: func(r commandRegistry) { r.state.openQuickCaptureModal() },
+			id:   cmdIDViewQuickCapture,
+			icon: icons.PenLine,
+			zh:   "灵感速记窗…",
+			en:   "Quick Capture…",
+			run:  func(r commandRegistry) { r.state.openQuickCaptureModal() },
 		},
 		{
 			id:     cmdIDAIQuickPrompt,
+			icon:   icons.Sparkles,
 			zh:     "AI 快捷写作",
 			en:     "AI Quick Writing",
 			action: keybindings.AIQuickPrompt,
@@ -74,6 +78,7 @@ func commandSpecsViewWriting() []commandSpec {
 		},
 		{
 			id:      cmdIDViewAIChat,
+			icon:    icons.AIAssistant,
 			zh:      "AI 助手面板",
 			en:      "AI Assistant Panel",
 			action:  keybindings.ViewAIChat,
@@ -82,6 +87,7 @@ func commandSpecsViewWriting() []commandSpec {
 		},
 		{
 			id:        cmdIDViewVaultGraph,
+			icon:      icons.Share2,
 			zh:        "全库知识图谱…",
 			en:        "Knowledge Graph…",
 			paletteZh: "打开全库知识图谱…",
@@ -99,6 +105,7 @@ func commandSpecsViewWriting() []commandSpec {
 		},
 		{
 			id:        cmdIDViewTypewriter,
+			icon:      icons.Typewriter,
 			zh:        "打字机模式",
 			en:        "Typewriter Mode",
 			paletteZh: "切换打字机模式",
@@ -109,6 +116,7 @@ func commandSpecsViewWriting() []commandSpec {
 		},
 		{
 			id:        cmdIDViewFocus,
+			icon:      icons.ParagraphFocus,
 			zh:        "专注模式",
 			en:        "Focus Mode",
 			paletteZh: "切换专注模式",
@@ -119,6 +127,7 @@ func commandSpecsViewWriting() []commandSpec {
 		},
 		{
 			id:      cmdIDViewZen,
+			icon:    icons.Maximize2,
 			zh:      "沉浸写作",
 			en:      "Distraction-Free Mode",
 			checked: func(r commandRegistry) bool { return r.state.zen.active },
@@ -126,6 +135,7 @@ func commandSpecsViewWriting() []commandSpec {
 		},
 		{
 			id:        cmdIDViewPresentation,
+			icon:      icons.PanelsTopLeft,
 			zh:        "演示放映模式",
 			en:        "Slide Presentation Mode",
 			paletteZh: "切换演示放映模式",
@@ -145,6 +155,7 @@ func commandSpecsViewWriting() []commandSpec {
 		},
 		{
 			id:        cmdIDViewPinReference,
+			icon:      icons.BookMarked,
 			zh:        "固定当前文档到对照栏",
 			en:        "Pin Document to Reference Split",
 			paletteZh: "固定/取消固定到左侧对照栏",
@@ -153,13 +164,15 @@ func commandSpecsViewWriting() []commandSpec {
 			run:       func(r commandRegistry) { r.state.pinCurrentToReferencePane() },
 		},
 		{
-			id:  cmdIDViewNewWindow,
-			zh:  "在独立新窗口打开当前文档",
-			en:  "Open Active Note in New Window",
-			run: func(r commandRegistry) { r.state.openActiveTabInNewWindow() },
+			id:   cmdIDViewNewWindow,
+			icon: icons.Window,
+			zh:   "在独立新窗口打开当前文档",
+			en:   "Open Active Note in New Window",
+			run:  func(r commandRegistry) { r.state.openActiveTabInNewWindow() },
 		},
 		{
 			id:      cmdIDViewExtractSection,
+			icon:    icons.FileInput,
 			zh:      "将当前章节拆分为独立笔记",
 			en:      "Extract Section to Note",
 			enabled: commandRegistry.canFormat,
@@ -167,19 +180,22 @@ func commandSpecsViewWriting() []commandSpec {
 		},
 		{
 			id:      cmdIDViewTypographyLint,
+			icon:    icons.TextSelect,
 			zh:      "中英排版精修检查",
 			en:      "Check CJK/Latin Typography",
 			enabled: commandRegistry.canFormat,
 			run:     func(r commandRegistry) { r.state.runLocalTypographyLint() },
 		},
 		{
-			id:  cmdIDViewToggleTheme,
-			zh:  "切换明暗模式",
-			en:  "Toggle Light/Dark Mode",
-			run: func(r commandRegistry) { r.state.toggleTheme() },
+			id:   cmdIDViewToggleTheme,
+			icon: icons.Appearance,
+			zh:   "切换明暗模式",
+			en:   "Toggle Light/Dark Mode",
+			run:  func(r commandRegistry) { r.state.toggleTheme() },
 		},
 		{
 			id:      cmdIDThemeLight,
+			icon:    icons.Sun,
 			zh:      "浅色外观",
 			en:      "Light Appearance",
 			checked: func(r commandRegistry) bool { return r.state.preferences.AppearanceChoice(r.state.dark) == "light" },
@@ -191,6 +207,7 @@ func commandSpecsViewWriting() []commandSpec {
 		},
 		{
 			id:      cmdIDThemeDark,
+			icon:    icons.Moon,
 			zh:      "深色外观",
 			en:      "Dark Appearance",
 			checked: func(r commandRegistry) bool { return r.state.preferences.AppearanceChoice(r.state.dark) == "dark" },
@@ -202,6 +219,7 @@ func commandSpecsViewWriting() []commandSpec {
 		},
 		{
 			id:      cmdIDThemeSystem,
+			icon:    icons.Window,
 			zh:      "跟随系统外观",
 			en:      "System Appearance",
 			checked: func(r commandRegistry) bool { return r.state.preferences.AppearanceChoice(r.state.dark) == "system" },
@@ -227,6 +245,7 @@ func commandSpecsViewWriting() []commandSpec {
 		},
 		{
 			id:     cmdIDSearchDocument,
+			icon:   icons.Search,
 			zh:     "文内查找…",
 			en:     "Find in Document…",
 			action: keybindings.SearchDocument,
@@ -234,6 +253,7 @@ func commandSpecsViewWriting() []commandSpec {
 		},
 		{
 			id:        cmdIDSearchWorkspace,
+			icon:      icons.Search,
 			zh:        "工作区全文搜索…",
 			en:        "Search Workspace…",
 			paletteZh: "工作区全文搜索",
@@ -244,6 +264,7 @@ func commandSpecsViewWriting() []commandSpec {
 		},
 		{
 			id:      cmdIDNavBack,
+			icon:    icons.ArrowLeft,
 			zh:      "返回上一位置",
 			en:      "Navigate Back",
 			enabled: func(r commandRegistry) bool { return r.state.navHistory.canNavigateBack() },
@@ -251,6 +272,7 @@ func commandSpecsViewWriting() []commandSpec {
 		},
 		{
 			id:      cmdIDNavForward,
+			icon:    icons.ArrowRight,
 			zh:      "前进下一位置",
 			en:      "Navigate Forward",
 			enabled: func(r commandRegistry) bool { return r.state.navHistory.canNavigateForward() },
@@ -292,6 +314,7 @@ func commandSpecsSyncAI() []commandSpec {
 		// Sync / AI / MCP
 		{
 			id:      cmdIDSyncResolveConflicts,
+			icon:    icons.ArrowLeftRight,
 			zh:      "解决同步冲突…",
 			en:      "Resolve Sync Conflicts…",
 			visible: func(r commandRegistry) bool { return len(r.state.sync.conflicts) > 0 },
@@ -299,6 +322,7 @@ func commandSpecsSyncAI() []commandSpec {
 		},
 		{
 			id:      cmdIDAIEditorialReview,
+			icon:    icons.NotebookPen,
 			zh:      "AI 审校批注",
 			en:      "AI Editorial Review",
 			visible: func(r commandRegistry) bool { return r.state.ai.aiEnabled() },
@@ -306,6 +330,7 @@ func commandSpecsSyncAI() []commandSpec {
 		},
 		{
 			id:      cmdIDAIGraphLinks,
+			icon:    icons.Share2,
 			zh:      "AI：提取双链与标签（知识图谱）",
 			en:      "AI: Suggest Links & Tags (Knowledge Graph)",
 			lab:     labGateGraph,
@@ -314,6 +339,7 @@ func commandSpecsSyncAI() []commandSpec {
 		},
 		{
 			id:      cmdIDMCPInsertResource,
+			icon:    icons.MCP,
 			zh:      "MCP：插入外部资源到文档…",
 			en:      "MCP: Insert external resource…",
 			lab:     labGateMCPServer,

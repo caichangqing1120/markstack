@@ -13,7 +13,6 @@ import (
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/i18n"
 	"markstack/internal/icons"
-	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownview"
 	"markstack/internal/session"
@@ -433,7 +432,8 @@ func (state *model) paintCodeControls(canvas *gfx.Canvas, theme ui.Theme, palett
 		control(copyID, copyWidth, caption, copyLabel, gfx.Icon{}, false, copied, !blockHovered && !copied)
 		editable := state.mode == renderedMode && !state.preview.displayMath[index] && markdownview.SpecialSourceIndex(source, &state.parsed, index, blocks) >= 0
 		if editable && active && layout.width >= 260 {
-			control(codeAIButtons.At(index), 28, "", state.preferences.Shortcuts.Hint(state.local("唤醒 AI 助手", "Open AI Assistant"), keybindings.AIQuickPrompt), icons.Sparkles, true, state.aiCtrl().visibleAIBar() != nil, false)
+			quick := state.cmdReg().mustSpec(cmdIDAIQuickPrompt)
+			control(codeAIButtons.At(index), 28, "", state.preferences.Shortcuts.Hint(state.local(quick.zh, quick.en), quick.action), quick.icon, true, state.aiCtrl().visibleAIBar() != nil, false)
 		}
 		if active {
 			if layout.width >= 380 {

@@ -31,7 +31,7 @@ func addMenuEntryWithKbd(menu *components.DropdownMenu, canvas *gfx.Canvas, entr
 	return addDropdownItemWithKbd(menu, canvas, entry.option, palette, slots)
 }
 func prepareDropdownItemKbd(canvas *gfx.Canvas, opt components.DropdownMenuItem, palette colors) components.DropdownMenuItem {
-	if len(opt.Icon.Commands) > 0 {
+	if opt.Icon.HasContent() {
 		opt.Icon = gfx.Icon{}
 		opt.Inset = true
 	}
@@ -42,22 +42,9 @@ func prepareDropdownItemKbd(canvas *gfx.Canvas, opt components.DropdownMenuItem,
 	return opt
 }
 func addDropdownItemWithKbd(menu *components.DropdownMenu, canvas *gfx.Canvas, opt components.DropdownMenuItem, palette colors, slots *[]menuKbdSlot) ui.Rect {
-	icon := opt.Icon
-	hasIcon := len(icon.Commands) > 0
-	if hasIcon {
-		opt.Icon = gfx.Icon{}
-		opt.Inset = true
-	}
-	shortcut := opt.Shortcut
-	var row, slot ui.Rect
-	if shortcut == "" {
-		row = menu.AddItem(opt)
-	} else {
-		opt.Shortcut = ""
-		opt.TrailingWidth = kbdWidth(canvas, shortcut, true, palette) + 2
-		row, slot = menu.AddItemSlot(opt)
-	}
-	if hasIcon || (slot.Width > 0 && slot.Height > 0) {
+	icon, shortcut := opt.Icon, opt.Shortcut
+	row, slot := menu.AddItemSlot(prepareDropdownItemKbd(canvas, opt, palette))
+	if icon.HasContent() || (shortcut != "" && slot.Width > 0 && slot.Height > 0) {
 		*slots = append(*slots, menuKbdSlot{
 			rowRect:     row,
 			icon:        icon,
@@ -72,7 +59,7 @@ func addDropdownItemWithKbd(menu *components.DropdownMenu, canvas *gfx.Canvas, o
 	return row
 }
 func prepareContextMenuItemKbd(canvas *gfx.Canvas, item components.ContextMenuItem, palette colors) components.ContextMenuItem {
-	if len(item.Icon.Commands) > 0 {
+	if item.Icon.HasContent() {
 		item.Icon = gfx.Icon{}
 		item.Inset = true
 	}
@@ -83,22 +70,9 @@ func prepareContextMenuItemKbd(canvas *gfx.Canvas, item components.ContextMenuIt
 	return item
 }
 func addContextMenuItemWithKbd(menu *components.ContextMenu, canvas *gfx.Canvas, item components.ContextMenuItem, palette colors, slots *[]menuKbdSlot) ui.Rect {
-	icon := item.Icon
-	hasIcon := len(icon.Commands) > 0
-	if hasIcon {
-		item.Icon = gfx.Icon{}
-		item.Inset = true
-	}
-	shortcut := item.Shortcut
-	var row, slot ui.Rect
-	if shortcut == "" {
-		row = menu.AddItem(item)
-	} else {
-		item.Shortcut = ""
-		item.TrailingWidth = kbdWidth(canvas, shortcut, true, palette) + 2
-		row, slot = menu.AddItemSlot(item)
-	}
-	if hasIcon || (slot.Width > 0 && slot.Height > 0) {
+	icon, shortcut := item.Icon, item.Shortcut
+	row, slot := menu.AddItemSlot(prepareContextMenuItemKbd(canvas, item, palette))
+	if icon.HasContent() || (shortcut != "" && slot.Width > 0 && slot.Height > 0) {
 		*slots = append(*slots, menuKbdSlot{
 			rowRect:     row,
 			icon:        icon,
@@ -112,10 +86,22 @@ func addContextMenuItemWithKbd(menu *components.ContextMenu, canvas *gfx.Canvas,
 	}
 	return row
 }
+
+// menuRowTop converts the next uncut row to the content coordinates used by Reveal.
+func menuRowTop(menu *components.DropdownMenu, scroll *components.MenuScroll) float32 {
+	return menu.NextItemBounds().Y - menuContentBounds(menu.Bounds()).Y + scroll.Offset
+}
+
+// Custom rows share the scrolled viewport of built-in dropdown items.
+// Clipping covers both drawing and pointer/keyboard hit declarations.
+func menuContentBounds(bounds ui.Rect) ui.Rect {
+	return bounds.Inset(gfx.Insets{Top: components.DropdownMenuPadding, Bottom: components.DropdownMenuPadding})
+}
+
 func paintMenuKbdSlots(canvas *gfx.Canvas, slots []menuKbdSlot, palette colors) {
-	const iconSize = float32(14.5)
+	const iconSize = float32(16)
 	for _, s := range slots {
-		if len(s.icon.Commands) > 0 && s.rowRect.Height > 0 {
+		if s.icon.HasContent() && s.rowRect.Height > 0 {
 			iconCol := palette.muted
 			switch {
 			case s.disabled:
@@ -128,7 +114,7 @@ func paintMenuKbdSlots(canvas *gfx.Canvas, slots []menuKbdSlot, palette colors) 
 				iconCol = palette.inkSecondary
 			}
 			canvas.DrawIcon(s.icon, ui.Rect{
-				X:      s.rowRect.X + 8.75,
+				X:      s.rowRect.X + 8,
 				Y:      s.rowRect.Y + (s.rowRect.Height-iconSize)/2,
 				Width:  iconSize,
 				Height: iconSize,
@@ -161,13 +147,8 @@ func measureFileMenuWithExtra(canvas *gfx.Canvas, theme ui.Theme, entries []file
 		default:
 			rows++
 			opt := entry.option
-			if useKbd && len(opt.Icon.Commands) > 0 {
-				opt.Icon = gfx.Icon{}
-				opt.Inset = true
-			}
-			if useKbd && opt.Shortcut != "" {
-				opt.TrailingWidth = kbdWidth(canvas, opt.Shortcut, true, palette) + 2
-				opt.Shortcut = ""
+			if useKbd {
+				opt = prepareDropdownItemKbd(canvas, opt, palette)
 			}
 			width = max(width, components.DropdownMenuItemWidth(canvas, theme, opt))
 		}
@@ -303,7 +284,9 @@ func paintDocTitleActionMenu(state *model, canvas *gfx.Canvas, theme ui.Theme, p
 	menu.AddContent(bottomPadH)
 	if len(kbdSlots) > 0 {
 		menu.BeginContent()
+		canvas.Clip(menuContentBounds(menu.Bounds()))
 		paintMenuKbdSlots(canvas, kbdSlots, palette)
+		canvas.Unclip()
 		menu.EndContent()
 	}
 	if state.chrome.docTitleMenuOpen && !first.IsZero() {
@@ -391,6 +374,15 @@ func (m menuBarController) paintFileMenu(canvas *gfx.Canvas, palette colors, vie
 			state.focusRequest = compositionFocus
 		}
 	}
+	pills := [...]struct {
+		entry fileMenuEntry
+		label string
+	}{
+		{reg.fileEntry(noteTemplateID, cmdIDFileTemplateNote), local("笔记模板", "Note")},
+		{reg.fileEntry(proposalTemplateID, cmdIDFileTemplateProposal), local("方案模板", "Proposal")},
+	}
+	const pillInset = float32(3)
+	pillH := templateStripH - 2*pillInset
 	var templateStripRect ui.Rect
 	var kbdSlots []menuKbdSlot
 	var first gfx.ID
@@ -410,33 +402,30 @@ func (m menuBarController) paintFileMenu(canvas *gfx.Canvas, palette colors, vie
 			entry.action()
 		}
 		if id == menuDailyNoteID {
+			top := menuRowTop(&menu, options.Scroll) + pillInset
+			for _, pill := range pills {
+				opt := pill.entry.option
+				options.Scroll.Items = append(options.Scroll.Items, components.MenuScrollItem{
+					ID: opt.ID, Label: opt.Label, Disabled: opt.Disabled, Top: top, Height: pillH,
+				})
+			}
 			templateStripRect = menu.AddContent(templateStripH)
 		}
 	}
 	menu.AddContent(bottomPadH)
 
 	menu.BeginContent()
+	canvas.Clip(menuContentBounds(menu.Bounds()))
 	if templateStripRect.Height > 0 && templateStripRect.Width > 0 {
 		padX := float32(8)
 		const pillGap = float32(6)
 		pillW := max(60, (templateStripRect.Width-2*padX-pillGap)/2)
-		pillY := templateStripRect.Y + 3
-		pillH := max(20, templateStripRect.Height-6)
+		pillY := templateStripRect.Y + pillInset
 		tplFont := palette.textSize(11)
-		type tplPill struct {
-			id   gfx.ID
-			cmd  commandID
-			icon gfx.Icon
-			zh   string
-			en   string
-		}
-		pills := [2]tplPill{
-			{id: noteTemplateID, cmd: cmdIDFileTemplateNote, icon: icons.NotebookPen, zh: "笔记模板", en: "Note"},
-			{id: proposalTemplateID, cmd: cmdIDFileTemplateProposal, icon: icons.PanelsTopLeft, zh: "方案模板", en: "Proposal"},
-		}
 		for i, p := range pills {
+			opt := p.entry.option
 			pr := ui.Rect{X: templateStripRect.X + padX + float32(i)*(pillW+pillGap), Y: pillY, Width: pillW, Height: pillH}
-			hovered := canvas.Hovered() == p.id
+			hovered := canvas.Hovered() == opt.ID
 			bg := palette.well.WithAlpha(0.48)
 			fg := palette.inkSecondary
 			if hovered {
@@ -444,27 +433,28 @@ func (m menuBarController) paintFileMenu(canvas *gfx.Canvas, palette colors, vie
 				fg = palette.ink
 			}
 			canvas.RoundedBorder(pr, radiusSM, 1, palette.border, bg)
-			if canvas.FocusVisible() == p.id {
+			if canvas.FocusVisible() == opt.ID {
 				canvas.RoundedBorder(pr, radiusSM, 1.5, palette.accent, ui.Color{})
 			}
-			label := local(p.zh, p.en)
+			label := p.label
 			tw := canvas.TextWidthWeight(label, tplFont, gfx.WeightMedium)
 			sx := pr.X + max(6, (pr.Width-(15+tw))/2)
-			canvas.DrawIcon(p.icon, ui.Rect{X: sx, Y: pr.Y + (pr.Height-11.5)/2, Width: 11.5, Height: 11.5}, fg)
+			canvas.DrawIcon(opt.Icon, ui.Rect{X: sx, Y: pr.Y + (pr.Height-11.5)/2, Width: 11.5, Height: 11.5}, fg)
 			canvas.Label(ellipsizeWeight(canvas, label, max(0, pr.Right()-sx-18), tplFont, gfx.WeightMedium), ui.Rect{X: sx + 15, Y: pr.Y, Width: max(0, pr.Right()-sx-18), Height: pr.Height}, gfx.TextStyle{
 				Size:   tplFont,
 				Weight: gfx.WeightMedium,
 				Color:  fg,
 			})
-			canvas.HitWithOptions(p.id, pr, reg.fileEntry(p.id, p.cmd).option.Label, gfx.HitOptions{Role: gfx.RoleMenuItem})
-			if canvas.Clicked(p.id) {
+			canvas.HitWithOptions(opt.ID, pr, opt.Label, gfx.HitOptions{Role: gfx.RoleMenuItem, Disabled: opt.Disabled})
+			if !opt.Disabled && canvas.Clicked(opt.ID) {
 				state.chrome.fileMenuOpen = false
 				state.chrome.clearFileSubmenu()
-				reg.executeFromMenu(p.cmd)
+				p.entry.action()
 			}
 		}
 	}
 	paintMenuKbdSlots(canvas, kbdSlots, palette)
+	canvas.Unclip()
 	menu.EndContent()
 
 	if compositionFocus != (gfx.ID{}) {

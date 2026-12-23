@@ -148,15 +148,12 @@ func captionIcon(caption string) (gfx.Icon, bool) {
 func iconButton(canvas *gfx.Canvas, id gfx.ID, icon gfx.Icon, caption, label string, bounds ui.Rect, active, disabled bool, palette colors, action func()) {
 	const btnRadius = float32(7)
 	foreground := palette.inkSecondary
-	if caption != "" {
-		foreground = palette.inkSecondary
-	}
 	pressed := !disabled && canvas.Pressed() == id
 	if disabled {
 		foreground = palette.inkDisabled
 	} else if active {
-		canvas.Rounded(bounds, btnRadius, palette.navSelected)
-		foreground = palette.ink
+		canvas.Rounded(bounds, btnRadius, palette.selected)
+		foreground = palette.accent
 	} else if pressed {
 		canvas.Rounded(bounds, btnRadius, palette.pressed)
 		foreground = palette.ink
@@ -170,9 +167,6 @@ func iconButton(canvas *gfx.Canvas, id gfx.ID, icon gfx.Icon, caption, label str
 		iconBounds.X = bounds.X + 8
 		size := palette.textSize(12)
 		canvas.Label(ellipsizeWeight(canvas, caption, bounds.Width-34, size, gfx.WeightMedium), ui.Rect{X: bounds.X + 30, Y: bounds.Y, Width: bounds.Width - 34, Height: bounds.Height}, gfx.TextStyle{Size: size, Weight: gfx.WeightMedium, Color: foreground})
-	}
-	if pressed {
-		iconBounds = iconBounds.Inset(gfx.All(0.45))
 	}
 	canvas.DrawIcon(icon, iconBounds, foreground)
 	if canvas.FocusVisible() == id && !disabled {
@@ -201,20 +195,24 @@ func segmentButtonLabeled(canvas *gfx.Canvas, id gfx.ID, icon gfx.Icon, caption,
 		canvas.Rounded(bounds, radiusSM, palette.hover)
 		foreground = palette.ink
 	}
+	iconInk := foreground
+	if active && !disabled {
+		iconInk = palette.accent
+	}
 	const iconSize = iconSizeMD
 	if caption != "" {
-		textSize := palette.textSize(11.5)
+		textSize := palette.textSize(12)
 		textW := canvas.TextWidthWeight(caption, textSize, gfx.WeightMedium)
 		gap := float32(4)
 		totalW := min(bounds.Width-10, iconSize+gap+textW)
 		startX := bounds.X + (bounds.Width-totalW)/2
 		iconBounds := ui.Rect{X: startX, Y: bounds.Y + (bounds.Height-iconSize)/2, Width: iconSize, Height: iconSize}
-		canvas.DrawIcon(icon, iconBounds, foreground)
+		canvas.DrawIcon(icon, iconBounds, iconInk)
 		textRect := ui.Rect{X: startX + iconSize + gap, Y: bounds.Y, Width: max(0, bounds.X+bounds.Width-4-(startX+iconSize+gap)), Height: bounds.Height}
 		canvas.Label(ellipsizeWeight(canvas, caption, textRect.Width, textSize, gfx.WeightMedium), textRect, gfx.TextStyle{Size: textSize, Weight: gfx.WeightMedium, Color: foreground})
 	} else {
 		iconBounds := ui.Rect{X: bounds.X + (bounds.Width-iconSize)/2, Y: bounds.Y + (bounds.Height-iconSize)/2, Width: iconSize, Height: iconSize}
-		canvas.DrawIcon(icon, iconBounds, foreground)
+		canvas.DrawIcon(icon, iconBounds, iconInk)
 	}
 	if canvas.FocusVisible() == id && !disabled {
 		canvas.RoundedBorder(bounds, radiusSM, 1.5, palette.accent, ui.Color{})

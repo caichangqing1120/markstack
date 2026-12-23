@@ -13,6 +13,21 @@ func TestMenuAndEditorIconsGeometryAndCalibration(t *testing.T) {
 		name string
 		icon gfx.Icon
 	}{
+		// documents.go
+		{"ClipboardText", ClipboardText},
+		{"ClipboardCheck", ClipboardCheck},
+		{"ClipboardAlign", ClipboardAlign},
+		// workbench.go
+		{"ArrowRight", ArrowRight},
+		{"SortAscending", SortAscending},
+		{"SortDescending", SortDescending},
+		{"Mean", Mean},
+		{"AIAssistant", AIAssistant},
+		{"MCP", MCP},
+		{"Export", Export},
+		{"Template", Template},
+		{"Writing", Writing},
+		{"Window", Window},
 		// menu_icons.go
 		{"Activity", Activity},
 		{"ArrowLeftRight", ArrowLeftRight},

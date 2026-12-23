@@ -582,6 +582,11 @@ func TestAIAssistantSummonInFlowchartAndTable(t *testing.T) {
 	}
 	state.aiCtrl().closeAIBar()
 
+	quick := state.cmdReg().mustSpec(cmdIDAIQuickPrompt)
+	want := state.preferences.Shortcuts.Hint(state.local(quick.zh, quick.en), quick.action)
+	if hit, ok := findHitBounds(driver, codeAIButtons.At(1)); !ok || hit.Label != want {
+		t.Errorf("code block action label = %q, want %q", hit.Label, want)
+	}
 	clickID(t, driver, codeAIButtons.At(1))
 	if bar = state.aiCtrl().visibleAIBar(); bar == nil || !strings.HasPrefix(doc[bar.target.start:bar.target.end], "```mermaid") {
 		t.Fatalf("header AI button inside code block failed to open prompt: %+v", bar)

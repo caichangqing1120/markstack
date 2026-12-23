@@ -4,8 +4,6 @@ import (
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/ui"
-
-	"markstack/internal/icons"
 )
 
 var (
@@ -76,14 +74,18 @@ func (m menuBarController) paintTopExportMenu(canvas *gfx.Canvas, viewport ui.Re
 	theme, palette := state.look()
 	theme.Metrics.FontSizeM = state.preferences.UISize(12.5)
 	entries := m.buildTopExportMenuEntries()
-	const (
-		tileSectionH = float32(76)
-		chipSectionH = float32(56)
-		bottomPadH   = float32(4)
-	)
+	// Scale both label rows independently of the format glyph. The dropdown
+	// uses the same section heights for measuring, painting and scrolling.
+	const tileIcon = float32(20)
+	titleH, captionH := max(15, palette.scaled(16)), max(13, palette.scaled(14))
+	headerH := max(19, palette.scaled(19))
+	tileSectionH := headerH + tileIcon + titleH + captionH + 25
+	chipH := max(24, palette.scaled(24))
+	chipSectionH := 2*chipH + 14
+	const bottomPadH = float32(4)
 	availH := max(140, viewport.Height-topBarHeight-12)
-	cardMinW := min(float32(288), max(224, viewport.Width-8))
-	width, height, rowH := measureFileMenuWithExtra(canvas, theme, entries, palette, cardMinW, max(cardMinW, min(320, viewport.Width-8)), 27, 20, availH, tileSectionH+chipSectionH+bottomPadH, true)
+	cardMinW := min(float32(300), max(224, viewport.Width-8))
+	width, height, rowH := measureFileMenuWithExtra(canvas, theme, entries, palette, cardMinW, max(cardMinW, min(320, viewport.Width-8)), max(27, palette.scaled(25)), max(20, palette.scaled(18)), availH, tileSectionH+chipSectionH+bottomPadH, true)
 	anchor := state.chrome.fileMenuAnchor
 	box := ui.Rect{X: max(4, min(anchor.X+anchor.Width-width, viewport.Width-width-4)), Y: topBarHeight + 4, Width: width, Height: height}
 	compositionFocus := state.pendingCompositionFocus()
@@ -110,9 +112,49 @@ func (m menuBarController) paintTopExportMenu(canvas *gfx.Canvas, viewport ui.Re
 		}
 	}
 
-	tilesRect := menu.AddContent(tileSectionH)
-	var chipsRect ui.Rect
+	type exportTileSpec struct {
+		entry fileMenuEntry
+		title string
+		subZh string
+		subEn string
+	}
+	tiles := [3]exportTileSpec{
+		{entry: reg.fileEntry(topExportPDFID, cmdIDFileExportPDF), title: "PDF", subZh: "排版文档", subEn: "Print"},
+		{entry: reg.fileEntry(topExportDOCXID, cmdIDFileExportDOCX), title: "DOCX", subZh: "Word 文档", subEn: "Word"},
+		{entry: reg.fileEntry(topExportHTMLID, cmdIDFileExportHTML), title: "HTML", subZh: "网页文件", subEn: "Web"},
+	}
+	type richChipSpec struct {
+		id    gfx.ID
+		cmd   commandID
+		label string
+		color ui.Color
+	}
+	richChips := [4]richChipSpec{
+		{id: menuRichStyleClassicID, cmd: cmdIDRichStyleClassic, label: local("经典简约", "Classic"), color: palette.inkSecondary},
+		{id: menuRichStyleBlueID, cmd: cmdIDRichStyleWeChatBlue, label: local("科技蓝", "WeChat Blue"), color: hexRGB(0x2563EB)},
+		{id: menuRichStyleEditorialID, cmd: cmdIDRichStyleEditorial, label: local("雅致社论红", "Editorial"), color: hexRGB(0xB91C1C)},
+		{id: menuRichStyleDarkID, cmd: cmdIDRichStyleDarkCode, label: local("暗夜代码框", "Dark Code"), color: hexRGB(0x334155)},
+	}
+
+	// AddContent reserves space but does not register keyboard stops. Keep each
+	// button in visual order even when its row has scrolled out of the viewport.
+	scroll := options.Scroll
+	tileTop, tileH := headerH+5, tileSectionH-headerH-11
 	var first gfx.ID
+	for _, tile := range tiles {
+		opt := tile.entry.option
+		scroll.Items = append(scroll.Items, components.MenuScrollItem{
+			ID: opt.ID, Label: opt.Label, Disabled: opt.Disabled, Top: tileTop, Height: tileH,
+		})
+		if first.IsZero() && !opt.Disabled {
+			first = opt.ID
+		}
+	}
+	tilesRect := menu.AddContent(tileSectionH)
+	const rowGap = float32(4)
+	chipInset := (chipSectionH - (2*chipH + rowGap)) / 2
+	chipPrefix := local("富文本风格：", "Rich copy style: ")
+	var chipsRect ui.Rect
 	var kbdSlots []menuKbdSlot
 	for _, entry := range entries {
 		switch {
@@ -133,65 +175,40 @@ func (m menuBarController) paintTopExportMenu(canvas *gfx.Canvas, viewport ui.Re
 				entry.action()
 			}
 			if entry.option.ID == topExportRichHTMLID {
+				top := menuRowTop(&menu, scroll) + chipInset
+				for i, chip := range richChips {
+					scroll.Items = append(scroll.Items, components.MenuScrollItem{
+						ID: chip.id, Label: chipPrefix + chip.label,
+						Top: top + float32(i/2)*(chipH+rowGap), Height: chipH,
+					})
+				}
 				chipsRect = menu.AddContent(chipSectionH)
 			}
 		}
 	}
 	menu.AddContent(bottomPadH)
 
-	// Custom card regions: top 3 tactile format tiles + 2x2 rich-copy style chip grid + kbd badges.
-	type exportTileSpec struct {
-		id     gfx.ID
-		cmd    commandID
-		icon   gfx.Icon
-		title  string
-		subZh  string
-		subEn  string
-		active bool
-	}
-	tiles := [3]exportTileSpec{
-		{id: topExportPDFID, cmd: cmdIDFileExportPDF, icon: icons.FileDown, title: "PDF", subZh: "排版文档", subEn: "Print"},
-		{id: topExportDOCXID, cmd: cmdIDFileExportDOCX, icon: icons.FileType2, title: "DOCX", subZh: "Word 文档", subEn: "Word"},
-		{id: topExportHTMLID, cmd: cmdIDFileExportHTML, icon: icons.FileCode2, title: "HTML", subZh: "网页文件", subEn: "Web"},
-	}
-	type richChipSpec struct {
-		id    gfx.ID
-		cmd   commandID
-		zh    string
-		en    string
-		color ui.Color
-	}
-	richChips := [4]richChipSpec{
-		{id: menuRichStyleClassicID, cmd: cmdIDRichStyleClassic, zh: "经典简约", en: "Classic", color: palette.inkSecondary},
-		{id: menuRichStyleBlueID, cmd: cmdIDRichStyleWeChatBlue, zh: "科技蓝", en: "WeChat Blue", color: hexRGB(0x2563EB)},
-		{id: menuRichStyleEditorialID, cmd: cmdIDRichStyleEditorial, zh: "雅致社论红", en: "Editorial", color: hexRGB(0xB91C1C)},
-		{id: menuRichStyleDarkID, cmd: cmdIDRichStyleDarkCode, zh: "暗夜代码框", en: "Dark Code", color: hexRGB(0x334155)},
-	}
-
 	menu.BeginContent()
+	canvas.Clip(menuContentBounds(menu.Bounds()))
 	if tilesRect.Height > 0 && tilesRect.Width > 0 {
 		padX := float32(6)
-		canvas.Label(local("导出与发布", "Export & Publish"), ui.Rect{X: tilesRect.X + padX + 2, Y: tilesRect.Y + 2, Width: max(0, tilesRect.Width-2*padX-4), Height: 16}, gfx.TextStyle{
+		canvas.Label(local("导出与发布", "Export & Publish"), ui.Rect{X: tilesRect.X + padX + 2, Y: tilesRect.Y + 2, Width: max(0, tilesRect.Width-2*padX-4), Height: headerH}, gfx.TextStyle{
 			Size:   palette.textSize(10.5),
 			Weight: gfx.WeightSemibold,
 			Color:  palette.muted,
 		})
 		const tileGap = float32(6)
 		tileW := max(48, (tilesRect.Width-2*padX-2*tileGap)/3)
-		tileY := tilesRect.Y + 21
-		tileH := max(40, tilesRect.Height-25)
+		tileY := tilesRect.Y + tileTop
 		for i, t := range tiles {
-			entry := reg.fileEntry(t.id, t.cmd)
-			disabled := entry.option.Disabled
-			if first.IsZero() && !disabled {
-				first = t.id
-			}
+			entry := t.entry
+			id, disabled := entry.option.ID, entry.option.Disabled
 			tr := ui.Rect{X: tilesRect.X + padX + float32(i)*(tileW+tileGap), Y: tileY, Width: tileW, Height: tileH}
-			hovered := !disabled && canvas.Hovered() == t.id
-			pressed := !disabled && canvas.Pressed() == t.id
-			bg := palette.background.Mix(palette.well, 0.5)
+			hovered := !disabled && canvas.Hovered() == id
+			pressed := !disabled && canvas.Pressed() == id
+			bg := palette.elevated.Mix(palette.ink, 0.035)
 			border := palette.border
-			iconCol := palette.accent
+			iconCol := palette.inkSecondary
 			titleCol := palette.ink
 			subCol := palette.muted
 			switch {
@@ -199,36 +216,38 @@ func (m menuBarController) paintTopExportMenu(canvas *gfx.Canvas, viewport ui.Re
 				bg = palette.well.WithAlpha(0.35)
 				iconCol, titleCol, subCol = palette.inkDisabled, palette.inkDisabled, palette.inkDisabled
 			case pressed:
-				bg = palette.pressed
-				border = palette.accent.WithAlpha(0.45)
+				bg = palette.elevated.Mix(palette.accent, 0.15)
+				border = palette.elevated.Mix(palette.accent, 0.5)
+				iconCol = palette.accent
 			case hovered:
-				bg = palette.hover
-				border = palette.borderControl
+				bg = palette.elevated.Mix(palette.accent, 0.07)
+				border = palette.elevated.Mix(palette.accent, 0.35)
+				iconCol = palette.accent
 			}
 			canvas.RoundedBorder(tr, radiusMD, 1, border, bg)
-			if canvas.FocusVisible() == t.id {
+			if canvas.FocusVisible() == id {
 				canvas.RoundedBorder(tr, radiusMD, 1.5, palette.accent, ui.Color{})
 			}
-			canvas.DrawIcon(t.icon, ui.Rect{X: tr.X + (tr.Width-16)/2, Y: tr.Y + 7, Width: 16, Height: 16}, iconCol)
-			canvas.LabelCenter(t.title, ui.Rect{X: tr.X + 2, Y: tr.Y + 25, Width: tr.Width - 4, Height: 13}, gfx.TextStyle{
-				Size:   palette.textSize(11),
+			canvas.DrawIcon(entry.option.Icon, ui.Rect{X: tr.X + (tr.Width-tileIcon)/2, Y: tr.Y + 6, Width: tileIcon, Height: tileIcon}, iconCol)
+			canvas.LabelCenter(t.title, ui.Rect{X: tr.X + 2, Y: tr.Y + 9 + tileIcon, Width: tr.Width - 4, Height: titleH}, gfx.TextStyle{
+				Size:   palette.textSize(11.5),
 				Weight: gfx.WeightSemibold,
 				Color:  titleCol,
 			})
-			canvas.LabelCenter(local(t.subZh, t.subEn), ui.Rect{X: tr.X + 2, Y: tr.Y + 37, Width: tr.Width - 4, Height: 11}, gfx.TextStyle{
-				Size:  palette.textSize(9.5),
+			canvas.LabelCenter(local(t.subZh, t.subEn), ui.Rect{X: tr.X + 2, Y: tr.Y + 9 + tileIcon + titleH, Width: tr.Width - 4, Height: captionH}, gfx.TextStyle{
+				Size:  palette.textSize(10),
 				Color: subCol,
 			})
 			hint := entry.option.Label
 			if entry.option.Shortcut != "" {
 				hint += " (" + entry.option.Shortcut + ")"
 			}
-			canvas.HitWithOptions(t.id, tr, entry.option.Label, gfx.HitOptions{
+			canvas.HitWithOptions(id, tr, entry.option.Label, gfx.HitOptions{
 				Role:     gfx.RoleMenuItem,
 				Disabled: disabled,
 				Hint:     hint,
 			})
-			if !disabled && canvas.Clicked(t.id) && entry.action != nil {
+			if !disabled && canvas.Clicked(id) && entry.action != nil {
 				state.chrome.fileMenuOpen = false
 				state.chrome.clearFileSubmenu()
 				entry.action()
@@ -239,10 +258,8 @@ func (m menuBarController) paintTopExportMenu(canvas *gfx.Canvas, viewport ui.Re
 	if chipsRect.Height > 0 && chipsRect.Width > 0 {
 		padX := float32(8)
 		const colGap = float32(6)
-		const rowGap = float32(4)
 		chipW := max(60, (chipsRect.Width-2*padX-colGap)/2)
-		chipH := float32(22)
-		baseY := chipsRect.Y + max(2, (chipsRect.Height-(2*chipH+rowGap))/2)
+		baseY := chipsRect.Y + chipInset
 		chipFont := palette.textSize(10.5)
 		for i, chip := range richChips {
 			col, row := i%2, i/2
@@ -254,22 +271,22 @@ func (m menuBarController) paintTopExportMenu(canvas *gfx.Canvas, viewport ui.Re
 				Height: chipH,
 			}
 			hovered := canvas.Hovered() == chip.id
-			bg := palette.well.WithAlpha(0.55)
+			bg := palette.elevated.Mix(palette.ink, 0.035)
 			border := palette.border
 			fg := palette.inkSecondary
 			if active {
-				bg = palette.selected
-				border = palette.accent.WithAlpha(0.42)
-				fg = palette.accent
+				bg = palette.elevated.Mix(palette.accent, 0.08)
+				border = palette.elevated.Mix(palette.accent, 0.42)
+				fg = palette.ink
 			} else if hovered {
-				bg = palette.hover
+				bg = palette.elevated.Mix(palette.ink, 0.07)
 				fg = palette.ink
 			}
 			canvas.RoundedBorder(cr, radiusSM, 1, border, bg)
 			if canvas.FocusVisible() == chip.id {
 				canvas.RoundedBorder(cr, radiusSM, 1.5, palette.accent, ui.Color{})
 			}
-			label := local(chip.zh, chip.en)
+			label := chip.label
 			tw := canvas.TextWidthWeight(label, chipFont, gfx.WeightMedium)
 			totalW := 10 + tw
 			sx := cr.X + max(4, (cr.Width-totalW)/2)
@@ -279,7 +296,7 @@ func (m menuBarController) paintTopExportMenu(canvas *gfx.Canvas, viewport ui.Re
 				Weight: gfx.WeightMedium,
 				Color:  fg,
 			})
-			canvas.HitWithOptions(chip.id, cr, local("富文本风格：", "Rich copy style: ")+label, gfx.HitOptions{
+			canvas.HitWithOptions(chip.id, cr, chipPrefix+label, gfx.HitOptions{
 				Role:     gfx.RoleMenuItem,
 				Selected: active,
 				Checked:  active,
@@ -291,6 +308,7 @@ func (m menuBarController) paintTopExportMenu(canvas *gfx.Canvas, viewport ui.Re
 	}
 
 	paintMenuKbdSlots(canvas, kbdSlots, palette)
+	canvas.Unclip()
 	menu.EndContent()
 
 	if !compositionFocus.IsZero() {

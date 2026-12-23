@@ -35,12 +35,22 @@ func (view settingsView) label(text string, bounds ui.Rect, size, weight float32
 	view.canvas.Label(ellipsizeWeight(view.canvas, text, bounds.Width, size, weight), bounds, gfx.TextStyle{Size: size, Weight: weight, Color: color})
 }
 
+const (
+	settingsNavMargin    = 10
+	settingsNavTextInset = 40
+	settingsNavTextEnd   = 8
+	settingsNavTextSize  = 13
+)
+
 func (view settingsView) navigation(id gfx.ID, icon gfx.Icon, title string, bounds ui.Rect, active, enabled bool) {
 	color, weight := view.palette.inkSecondary, float32(gfx.WeightRegular)
 	iconColor := view.palette.muted
 	if active {
 		view.canvas.Rounded(bounds, radiusMD, view.palette.elevated)
-		color, weight = view.palette.ink, gfx.WeightMedium
+		// A short tab also marks the current section when viewed without color.
+		h := min(float32(14), bounds.Height/2)
+		view.canvas.Rounded(ui.Rect{X: bounds.X + 1, Y: bounds.Y + (bounds.Height-h)/2, Width: 2.5, Height: h}, 1.25, view.palette.accent)
+		color, weight = view.palette.ink, gfx.WeightSemibold
 		iconColor = view.palette.accent
 	} else if enabled && view.canvas.Hovered() == id {
 		view.canvas.Rounded(bounds, radiusMD, view.palette.hover)
@@ -52,8 +62,8 @@ func (view settingsView) navigation(id gfx.ID, icon gfx.Icon, title string, boun
 		iconColor = view.palette.inkDisabled
 	}
 	const iconSize = iconSizeMD
-	view.canvas.DrawIcon(icon, ui.Rect{X: bounds.X + 11, Y: bounds.Y + (bounds.Height-iconSize)/2, Width: iconSize, Height: iconSize}, iconColor)
-	view.label(title, bounds.Inset(gfx.Insets{Left: 38, Right: 8}), 12.5, weight, color)
+	view.canvas.DrawIcon(icon, ui.Rect{X: bounds.X + 12, Y: bounds.Y + (bounds.Height-iconSize)/2, Width: iconSize, Height: iconSize}, iconColor)
+	view.label(title, bounds.Inset(gfx.Insets{Left: settingsNavTextInset, Right: settingsNavTextEnd}), settingsNavTextSize, weight, color)
 	view.control(id, title, bounds, radiusMD, active, enabled, nil)
 }
 

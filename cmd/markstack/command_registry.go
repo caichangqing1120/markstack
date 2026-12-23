@@ -168,6 +168,7 @@ func tableActionSpec(id commandID, zh, en, paletteZh, paletteEn string, act mark
 		paletteZh: paletteZh,
 		paletteEn: paletteEn,
 		action:    kb,
+		icon:      tableActionIcon(act),
 		enabled:   commandRegistry.canEditTable,
 		run:       func(r commandRegistry) { r.runFormatTableAction(act) },
 	}
@@ -523,6 +524,7 @@ func (r commandRegistry) paletteEntry(id commandID) paletteEntry {
 	spec := r.mustSpec(id)
 	zh, en := spec.paletteLabels()
 	return paletteEntry{
+		icon:     spec.icon,
 		zh:       zh,
 		en:       en,
 		shortcut: r.shortcutLabel(spec.action),

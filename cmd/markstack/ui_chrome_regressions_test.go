@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -1134,21 +1135,14 @@ func TestMenuIconsUniquenessAcrossAllMenus(t *testing.T) {
 	}
 	assertUniqueMenuIcons(t, "RenderedContextInsertSubmenu", insertIcons, insertLabels)
 
-	ctxIcons := []gfx.Icon{
-		icons.Check, icons.BookMarked, icons.X,
-		icons.Copy, icons.FileText, icons.FileCode2, icons.Scissors,
-		icons.ClipboardPaste, icons.FileInput, icons.TextSelect,
-		icons.Plus, icons.Pilcrow, icons.Table,
-		icons.Bold, icons.Italic, icons.CodeXml, icons.Link2, icons.Eraser,
-		icons.Sparkles,
-	}
-	ctxLabels := []string{
-		"SpellSuggestion", "AddToDictionary", "IgnoreWord",
-		"Copy", "CopyMarkdown", "CopyRichHTML", "Cut",
-		"Paste", "PasteAsMarkdown", "SelectAll",
-		"Insert", "ParagraphFormat", "TableOperations",
-		"Bold", "Italic", "InlineCode", "Link", "ClearFormatting",
-		"AIAssistant",
+	ctxIcons := []gfx.Icon{icons.Check, icons.BookMarked, icons.X}
+	ctxLabels := []string{"SpellSuggestion", "AddToDictionary", "IgnoreWord"}
+	for action, icon := range renderedContextIcons {
+		if !icon.HasContent() {
+			t.Fatalf("missing icon for rendered context action %d", action)
+		}
+		ctxIcons = append(ctxIcons, icon)
+		ctxLabels = append(ctxLabels, fmt.Sprintf("context action %d", action))
 	}
 	assertUniqueMenuIcons(t, "RenderedContextMenu", ctxIcons, ctxLabels)
 }

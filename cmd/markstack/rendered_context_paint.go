@@ -15,6 +15,34 @@ import (
 	"markstack/internal/markdownsyntax"
 )
 
+// Index by action so optional rows keep their own artwork as the menu changes.
+var renderedContextIcons = [...]gfx.Icon{
+	renderedContextCut:           icons.Scissors,
+	renderedContextCopy:          icons.Copy,
+	renderedContextCopyMarkdown:  icons.FileText,
+	renderedContextCopyRichHTML:  icons.FileCode2,
+	renderedContextCopyPlain:     icons.FileType2,
+	renderedContextPaste:         icons.ClipboardPaste,
+	renderedContextPasteMarkdown: icons.FileInput,
+	renderedContextPastePlain:    icons.ClipboardText,
+	renderedContextPasteSafe:     icons.ClipboardCheck,
+	renderedContextPasteMatch:    icons.ClipboardAlign,
+	renderedContextSelectAll:     icons.TextSelect,
+	renderedContextSentence:      icons.ParagraphFocus,
+	renderedContextProof:         icons.Search,
+	renderedContextProofApply:    icons.CircleCheck,
+	renderedContextDictionary:    icons.BookOpen,
+	renderedContextParagraph:     icons.Pilcrow,
+	renderedContextTable:         icons.Table,
+	renderedContextInsert:        icons.Plus,
+	renderedContextAI:            icons.AIAssistant,
+	renderedContextBold:          icons.Bold,
+	renderedContextItalic:        icons.Italic,
+	renderedContextInlineCode:    icons.CodeXml,
+	renderedContextLink:          icons.Link2,
+	renderedContextClear:         icons.Eraser,
+}
+
 func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme, viewport ui.Rect) {
 	if menu := &state.renderedContext; menu.open && menu.codePlaceCaret {
 		menu.codePlaceCaret = false
@@ -41,7 +69,7 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 	context := state.renderedContext
 	aiCandidate := state.renderedContextCanAI(context)
 	aiTrigger := renderedContextItems.At(renderedContextAI)
-	aiItem := components.ContextMenuItem{ID: aiTrigger, Label: state.local("AI 助手", "AI Assistant"), Icon: icons.Sparkles, Kind: components.ContextMenuSubmenu, Expanded: context.submenu.IsOpen(aiTrigger)}
+	aiItem := components.ContextMenuItem{ID: aiTrigger, Label: state.local("AI 助手", "AI Assistant"), Icon: renderedContextIcons[renderedContextAI], Kind: components.ContextMenuSubmenu, Expanded: context.submenu.IsOpen(aiTrigger)}
 	format := state.renderedContextCanFormat(context)
 	paragraph := state.renderedContextCanParagraph(context)
 	paragraphCandidate := state.renderedContextParagraphCandidate(context)
@@ -54,49 +82,49 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 	canCopy, canCut, canPaste := renderedContextActions(state, context.target)
 	items := make([]components.ContextMenuItem, 0, 4)
 	if canCopy || canCut || context.selection.Start != context.selection.End {
-		cutItem := components.ContextMenuItem{ID: renderedContextItems.At(renderedContextCut), Label: state.local("剪切", "Cut"), Icon: icons.Scissors, Shortcut: shortcutLabel("X"), Disabled: !canCut}
+		cutItem := components.ContextMenuItem{ID: renderedContextItems.At(renderedContextCut), Label: state.local("剪切", "Cut"), Icon: renderedContextIcons[renderedContextCut], Shortcut: shortcutLabel("X"), Disabled: !canCut}
 
 		items = append(items,
-			components.ContextMenuItem{ID: renderedContextItems.At(renderedContextCopy), Label: copyLabel, Icon: icons.Copy, Shortcut: shortcutLabel("C"), Disabled: !canCopy},
-			components.ContextMenuItem{ID: renderedContextItems.At(renderedContextCopyMarkdown), Label: state.local("复制 Markdown", "Copy Markdown"), Icon: icons.FileText, Disabled: !canCopy || context.markdown == ""},
-			components.ContextMenuItem{ID: renderedContextItems.At(renderedContextCopyRichHTML), Label: state.local("复制为富文本 HTML", "Copy as Rich Text HTML"), Icon: icons.FileCode2, Disabled: !canCopy || context.markdown == ""},
+			components.ContextMenuItem{ID: renderedContextItems.At(renderedContextCopy), Label: copyLabel, Icon: renderedContextIcons[renderedContextCopy], Shortcut: shortcutLabel("C"), Disabled: !canCopy},
+			components.ContextMenuItem{ID: renderedContextItems.At(renderedContextCopyMarkdown), Label: state.local("复制 Markdown", "Copy Markdown"), Icon: renderedContextIcons[renderedContextCopyMarkdown], Disabled: !canCopy || context.markdown == ""},
+			components.ContextMenuItem{ID: renderedContextItems.At(renderedContextCopyRichHTML), Label: state.local("复制为富文本 HTML", "Copy as Rich Text HTML"), Icon: renderedContextIcons[renderedContextCopyRichHTML], Disabled: !canCopy || context.markdown == ""},
 			cutItem,
 		)
 	}
 	items = append(items,
-		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextCopyPlain), Label: state.local("复制为纯文本", "Copy as Plain Text"), Icon: icons.Copy, Shortcut: state.preferences.Shortcuts.Label(keybindings.CopyPlain), Disabled: !canCopy && !canCopyPlain(state)},
-		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPaste), Label: state.local("粘贴", "Paste"), Icon: icons.ClipboardPaste, Shortcut: shortcutLabel("V"), Disabled: !canPaste},
-		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPasteMarkdown), Label: state.local("粘贴为 Markdown", "Paste as Markdown"), Icon: icons.FileInput, Disabled: !canPaste},
-		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPastePlain), Label: state.local("粘贴纯文本", "Paste as Plain Text"), Icon: icons.ClipboardPaste, Shortcut: state.preferences.Shortcuts.Label(keybindings.PastePlain), Disabled: !canPaste || !canPasteClipboardPlain(state)},
-		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPasteSafe), Label: state.local("粘贴并保留安全格式", "Paste Keeping Safe Formatting"), Icon: icons.ClipboardPaste, Disabled: !canPaste || !canPasteClipboardPlain(state)},
-		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPasteMatch), Label: state.local("粘贴并匹配正文排版", "Paste Matching Document Style"), Icon: icons.ClipboardPaste, Disabled: !canPaste || !canPasteClipboardPlain(state)},
-		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextSelectAll), Label: state.local("全选", "Select All"), Icon: icons.TextSelect, Shortcut: shortcutLabel("A")},
+		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextCopyPlain), Label: state.local("复制为纯文本", "Copy as Plain Text"), Icon: renderedContextIcons[renderedContextCopyPlain], Shortcut: state.preferences.Shortcuts.Label(keybindings.CopyPlain), Disabled: !canCopy && !canCopyPlain(state)},
+		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPaste), Label: state.local("粘贴", "Paste"), Icon: renderedContextIcons[renderedContextPaste], Shortcut: shortcutLabel("V"), Disabled: !canPaste},
+		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPasteMarkdown), Label: state.local("粘贴为 Markdown", "Paste as Markdown"), Icon: renderedContextIcons[renderedContextPasteMarkdown], Disabled: !canPaste},
+		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPastePlain), Label: state.local("粘贴纯文本", "Paste as Plain Text"), Icon: renderedContextIcons[renderedContextPastePlain], Shortcut: state.preferences.Shortcuts.Label(keybindings.PastePlain), Disabled: !canPaste || !canPasteClipboardPlain(state)},
+		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPasteSafe), Label: state.local("粘贴并保留安全格式", "Paste Keeping Safe Formatting"), Icon: renderedContextIcons[renderedContextPasteSafe], Disabled: !canPaste || !canPasteClipboardPlain(state)},
+		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextPasteMatch), Label: state.local("粘贴并匹配正文排版", "Paste Matching Document Style"), Icon: renderedContextIcons[renderedContextPasteMatch], Disabled: !canPaste || !canPasteClipboardPlain(state)},
+		components.ContextMenuItem{ID: renderedContextItems.At(renderedContextSelectAll), Label: state.local("全选", "Select All"), Icon: renderedContextIcons[renderedContextSelectAll], Shortcut: shortcutLabel("A")},
 	)
 	sentenceLabel := state.local("启用句级专注", "Enable Sentence Focus")
 	if state.writing.sentence {
 		sentenceLabel = state.local("关闭句级专注", "Disable Sentence Focus")
 	}
 	writingItems := []components.ContextMenuItem{
-		{ID: renderedContextItems.At(renderedContextSentence), Label: sentenceLabel, Icon: icons.Pilcrow},
-		{ID: renderedContextItems.At(renderedContextProof), Label: state.local("定位下一处术语或标点问题", "Locate Next Terminology or Punctuation Issue"), Icon: icons.FileText},
-		{ID: renderedContextItems.At(renderedContextProofApply), Label: state.local("替换当前校对建议", "Apply Current Proofreading Suggestion"), Icon: icons.FileText, Disabled: state.writing.proof.id != context.documentID || state.writing.proof.source != context.source || state.session.Current().ReadOnly() || state.mode == readMode},
-		{ID: renderedContextItems.At(renderedContextDictionary), Label: state.local("编辑本地术语词典", "Edit Local Terminology Dictionary"), Icon: icons.FileText},
+		{ID: renderedContextItems.At(renderedContextSentence), Label: sentenceLabel, Icon: renderedContextIcons[renderedContextSentence]},
+		{ID: renderedContextItems.At(renderedContextProof), Label: state.local("定位下一处术语或标点问题", "Locate Next Terminology or Punctuation Issue"), Icon: renderedContextIcons[renderedContextProof]},
+		{ID: renderedContextItems.At(renderedContextProofApply), Label: state.local("替换当前校对建议", "Apply Current Proofreading Suggestion"), Icon: renderedContextIcons[renderedContextProofApply], Disabled: state.writing.proof.id != context.documentID || state.writing.proof.source != context.source || state.session.Current().ReadOnly() || state.mode == readMode},
+		{ID: renderedContextItems.At(renderedContextDictionary), Label: state.local("编辑本地术语词典", "Edit Local Terminology Dictionary"), Icon: renderedContextIcons[renderedContextDictionary]},
 	}
 	paragraphItem := components.ContextMenuItem{
-		ID: renderedContextItems.At(renderedContextParagraph), Label: state.local("段落格式", "Paragraph format"), Icon: icons.Pilcrow,
+		ID: renderedContextItems.At(renderedContextParagraph), Label: state.local("段落格式", "Paragraph format"), Icon: renderedContextIcons[renderedContextParagraph],
 		Kind: components.ContextMenuSubmenu, Expanded: context.submenu.IsOpen(renderedContextItems.At(renderedContextParagraph)), Disabled: !paragraph,
 	}
 
 	tableCandidate := context.target == tableInputID
 	tableEnabled := tableCandidate && state.renderedContextCanTable(context)
 	tableItem := components.ContextMenuItem{
-		ID: renderedContextItems.At(renderedContextTable), Label: state.local("表格操作", "Table operations"), Icon: icons.Table,
+		ID: renderedContextItems.At(renderedContextTable), Label: state.local("表格操作", "Table operations"), Icon: renderedContextIcons[renderedContextTable],
 		Kind: components.ContextMenuSubmenu, Expanded: context.submenu.IsOpen(renderedContextItems.At(renderedContextTable)), Disabled: !tableEnabled,
 	}
 
 	insertCandidate := state.renderedContextCanInsert(context)
 	insertItem := components.ContextMenuItem{
-		ID: renderedContextItems.At(renderedContextInsert), Label: state.local("插入", "Insert"), Icon: icons.Plus,
+		ID: renderedContextItems.At(renderedContextInsert), Label: state.local("插入", "Insert"), Icon: renderedContextIcons[renderedContextInsert],
 		Kind: components.ContextMenuSubmenu, Expanded: context.submenu.IsOpen(renderedContextItems.At(renderedContextInsert)),
 	}
 
@@ -105,7 +133,6 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 		state.local("行内代码", "Inline code"), state.local("链接", "Link"),
 		state.local("清除格式", "Clear formatting"),
 	}
-	formatIcons := [...]gfx.Icon{icons.Bold, icons.Italic, icons.CodeXml, icons.Link2, icons.Eraser}
 	formatItems := make([]components.ContextMenuItem, 0, len(renderedContextFormats))
 	for index, command := range renderedContextFormats {
 		if !format && !context.safeInline[index] || format && !state.renderedContextCanFormatCommand(context, command) {
@@ -113,7 +140,7 @@ func (state *model) paintRenderedContextMenu(canvas *gfx.Canvas, theme ui.Theme,
 		}
 		formatItems = append(formatItems, components.ContextMenuItem{
 			ID: renderedContextItems.At(renderedContextBold + index), Label: formatLabels[index],
-			Icon: formatIcons[index], Shortcut: state.preferences.Shortcuts.Label(formatCommandAction(command)),
+			Icon: renderedContextIcons[renderedContextBold+index], Shortcut: state.preferences.Shortcuts.Label(formatCommandAction(command)),
 		})
 	}
 	width, height := float32(172), 2*float32(components.DropdownMenuPadding)+4

@@ -60,14 +60,44 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 	}
 	canvas.HitWithOptions(settingsBackdropID, viewport, closeLabel, gfx.HitOptions{Role: gfx.RoleButton, Backdrop: true, SkipFocus: true})
 
+	local := state.local
+	type settingsTabSpec struct {
+		section        settingsSection
+		group          uint8
+		id             gfx.ID
+		icon           gfx.Icon
+		name, subtitle string
+	}
+	tabs := []settingsTabSpec{
+		{settingsGeneral, 0, settingsGeneralID, icons.Settings2, local("外观与通用", "General"), local("全工作台日夜配色主题、界面语言与顶栏标签行为", "Whole-workbench appearance, paired themes, language, and titlebar behavior")},
+		{settingsWriting, 0, settingsWritingID, icons.Writing, local("写作与导出", "Typography & Export"), local("正文字体与实时排版预览、格式栏开关、PDF 导出与富文本复制", "Body font, live specimen, formatting toolbar, PDF export & rich copy")},
+		{settingsExport, 0, settingsExportID, icons.Template, state.effectiveLocale().ExportTemplate("title"), state.effectiveLocale().ExportTemplate("intro")},
+		{settingsShortcuts, 0, settingsShortcutsID, icons.Keyboard, local("快捷键", "Shortcuts"), local("为写作、格式与命令面板定制高效键位", "Customize tactile keyboard shortcuts for writing and commands")},
+		{settingsImageHost, 1, settingsImageHostID, icons.CloudUpload, local("图片上传", "Image Upload"), local("管理本地 assets/ 保存，或配置自定义 HTTP / S3 对象存储自动上传", "Save images locally in assets/ or auto-upload to HTTP / S3 storage")},
+		{settingsSync, 1, settingsSyncID, icons.RefreshCw, local("备份与同步", "Vault & Sync"), local("端到端 AES-256-GCM 本地加密保险库与多端云同步", "End-to-end encrypted vault backups and multi-device sync")},
+		{settingsAI, 2, settingsAIID, icons.AIAssistant, local("AI 助手", "AI Assistant"), local("连接本地 CLI 与云端模型，作为你的写作搭档", "AI writing partner powered by local CLIs or model APIs")},
+	}
+	if state.labEnabled(labMCPServer) {
+		tabs = append(tabs, settingsTabSpec{settingsMCP, 2, settingsMCPID, icons.MCP, "MCP", local("向外部工具开放当前工作区或接入只读资料源", "Expose workspace over MCP or connect external read-only sources")})
+	}
+	tabs = append(tabs,
+		settingsTabSpec{settingsLabs, 2, settingsLabsID, icons.FlaskConical, local("实验室", "Labs"), local("默认关闭的实验性功能开关，按需开启", "Opt-in experimental features (off by default)")},
+		settingsTabSpec{settingsAbout, 2, settingsAboutID, icons.Info, local("关于与更新", "About & Updates"), local("版本印记、运行环境诊断与静默增量更新通道", "Edition colophon, diagnostics, and delta updates")},
+	)
+
+	// Reserve space for the longest translated label in its selected weight.
+	// Keep the content pane usable even at minimum window width.
 	sidebarWidth := min(float32(224), max(float32(198), viewport.Width*0.20))
+	maxRail := min(float32(252), viewport.Width-488)
+	for _, tab := range tabs {
+		textWidth := canvas.TextWidthWeight(tab.name, state.preferences.UISize(settingsNavTextSize), gfx.WeightSemibold)
+		sidebarWidth = max(sidebarWidth, min(maxRail, textWidth+2*settingsNavMargin+settingsNavTextInset+settingsNavTextEnd+2))
+	}
 	canvas.Fill(ui.Rect{X: viewport.X, Y: viewport.Y, Width: sidebarWidth, Height: viewport.Height}, palette.sidebar)
 	canvas.Fill(ui.Rect{X: viewport.X + sidebarWidth, Y: viewport.Y, Width: 1, Height: viewport.Height}, softCardBorder(palette))
 
 	panel := &state.settings
 	panel.ensureSearch()
-	local := state.local
-
 	// Quiet sidebar header clear of macOS traffic lights + subtle return button
 	view.canvas.DrawIcon(icons.MarkstackMark, ui.Rect{X: viewport.X + 16, Y: viewport.Y + topSafe + 6, Width: iconSizeMD, Height: iconSizeMD}, palette.inkSecondary)
 	view.label(local("墨栈设置", "Settings"), ui.Rect{X: viewport.X + 42, Y: viewport.Y + topSafe + 2, Width: sidebarWidth - 80, Height: 26}, 14.5, gfx.WeightSemibold, palette.ink)
@@ -114,29 +144,6 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 		canvas.SetEscapeTarget(settingsCloseID)
 	}
 
-	type settingsTabSpec struct {
-		section        settingsSection
-		group          uint8
-		id             gfx.ID
-		icon           gfx.Icon
-		name, subtitle string
-	}
-	tabs := []settingsTabSpec{
-		{settingsGeneral, 0, settingsGeneralID, icons.Settings2, local("外观与通用", "General"), local("全工作台日夜配色主题、界面语言与顶栏标签行为", "Whole-workbench appearance, paired themes, language, and titlebar behavior")},
-		{settingsWriting, 0, settingsWritingID, icons.Pencil, local("写作与导出", "Typography & Export"), local("正文字体与实时排版预览、格式栏开关、PDF 导出与富文本复制", "Body font, live specimen, formatting toolbar, PDF export & rich copy")},
-		{settingsExport, 0, settingsExportID, icons.FileDown, state.effectiveLocale().ExportTemplate("title"), state.effectiveLocale().ExportTemplate("intro")},
-		{settingsShortcuts, 0, settingsShortcutsID, icons.Keyboard, local("快捷键", "Shortcuts"), local("为写作、格式与命令面板定制高效键位", "Customize tactile keyboard shortcuts for writing and commands")},
-		{settingsImageHost, 1, settingsImageHostID, icons.CloudUpload, local("图片上传", "Image Upload"), local("管理本地 assets/ 保存，或配置自定义 HTTP / S3 对象存储自动上传", "Save images locally in assets/ or auto-upload to HTTP / S3 storage")},
-		{settingsSync, 1, settingsSyncID, icons.RefreshCw, local("备份与同步", "Vault & Sync"), local("端到端 AES-256-GCM 本地加密保险库与多端云同步", "End-to-end encrypted vault backups and multi-device sync")},
-		{settingsAI, 2, settingsAIID, icons.NotebookPen, local("AI 助手", "AI Assistant"), local("连接本地 CLI 与云端模型，作为你的写作搭档", "AI writing partner powered by local CLIs or model APIs")},
-	}
-	if state.labEnabled(labMCPServer) {
-		tabs = append(tabs, settingsTabSpec{settingsMCP, 2, settingsMCPID, icons.Workflow, "MCP", local("向外部工具开放当前工作区或接入只读资料源", "Expose workspace over MCP or connect external read-only sources")})
-	}
-	tabs = append(tabs,
-		settingsTabSpec{settingsLabs, 2, settingsLabsID, icons.FlaskConical, local("实验室", "Labs"), local("默认关闭的实验性功能开关，按需开启", "Opt-in experimental features (off by default)")},
-		settingsTabSpec{settingsAbout, 2, settingsAboutID, icons.Info, local("关于与更新", "About & Updates"), local("版本印记、运行环境诊断与静默增量更新通道", "Edition colophon, diagnostics, and delta updates")},
-	)
 	navEnabled := canDismiss && !panel.reset && !panel.shortcutsResetAll && panel.shortcuts.resetPending == keybindings.None
 	if navEnabled {
 		for _, item := range tabs {
@@ -154,11 +161,13 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 		local("资产与同步", "LIBRARY"),
 		local("智能与版本", "SYSTEM"),
 	}
-	microH := palette.scaled(15)
-	groupGap := palette.scaled(5)
+	// Spend spare height on section spacing before increasing the row pitch.
+	room := max(0, viewport.Height-44-(navY-viewport.Y)-float32(len(tabs))*30)
+	microH := min(palette.scaled(23), max(palette.scaled(15), room/5))
+	groupGap := min(palette.scaled(10), max(3, (room-3*microH)/2))
 	navSpace := viewport.Height - 44 - (navY - viewport.Y) - 3*microH - 2*groupGap
-	navStep := min(palette.scaled(34), navSpace/float32(len(tabs)))
-	navHeight := min(palette.scaled(30), navStep-2)
+	navStep := min(palette.scaled(36), navSpace/float32(len(tabs)))
+	navHeight := min(palette.scaled(32), navStep-2)
 	searching := strings.TrimSpace(panel.search.String()) != ""
 	activeTab := tabs[0]
 	var prevGroup uint8 = 255
@@ -170,11 +179,11 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 			if prevGroup != 255 {
 				navY += groupGap
 			}
-			view.label(groupLabels[item.group], ui.Rect{X: viewport.X + 18, Y: navY, Width: sidebarWidth - 32, Height: microH}, 10, gfx.WeightSemibold, palette.muted)
+			view.label(groupLabels[item.group], ui.Rect{X: viewport.X + 18, Y: navY, Width: sidebarWidth - 32, Height: microH}, 10.5, gfx.WeightSemibold, palette.muted)
 			navY += microH
 			prevGroup = item.group
 		}
-		bounds := ui.Rect{X: viewport.X + 10, Y: navY, Width: sidebarWidth - 20, Height: navHeight}
+		bounds := ui.Rect{X: viewport.X + settingsNavMargin, Y: navY, Width: sidebarWidth - 2*settingsNavMargin, Height: navHeight}
 		view.navigation(item.id, item.icon, item.name, bounds, !searching && panel.section == item.section, navEnabled)
 		navY += navStep
 	}
@@ -234,7 +243,10 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 			canvas.RequestFrameIn(notice.expires - now)
 		}
 	}
-	body := ui.Rect{X: colX, Y: viewport.Y + topSafe + 48, Width: bodyW, Height: max(80, viewport.Height-topSafe-54)}
+	titleH, subH := max(26, palette.scaled(26)), max(17, palette.scaled(17))
+	titleY := viewport.Y + topSafe - 2
+	bodyY := titleY + titleH + subH + 7
+	body := ui.Rect{X: colX, Y: bodyY, Width: bodyW, Height: max(80, viewport.Bottom()-bodyY-6)}
 	inlineBanner := false
 	var bannerRect ui.Rect
 	if feedback != "" {
@@ -248,8 +260,8 @@ func (state *model) paintSettings(canvas *gfx.Canvas, theme ui.Theme, palette co
 			bannerRect = ui.Rect{X: body.X + (body.Width-w)/2, Y: body.Y + body.Height - palette.scaled(42), Width: w, Height: palette.scaled(34)}
 		}
 	}
-	view.label(headerTitle, ui.Rect{X: colX, Y: viewport.Y + topSafe - 2, Width: headerW, Height: 26}, 20, gfx.WeightSemibold, palette.ink)
-	view.label(headerSub, ui.Rect{X: colX, Y: viewport.Y + topSafe + 23, Width: headerW, Height: 17}, 12, gfx.WeightRegular, palette.muted)
+	view.label(headerTitle, ui.Rect{X: colX, Y: titleY, Width: headerW, Height: titleH}, 20, gfx.WeightSemibold, palette.ink)
+	view.label(headerSub, ui.Rect{X: colX, Y: titleY + titleH, Width: headerW, Height: subH}, 12, gfx.WeightRegular, palette.muted)
 	if feedback != "" {
 		if inlineBanner {
 			view.paintFeedbackBanner(bannerRect, feedback, tone)

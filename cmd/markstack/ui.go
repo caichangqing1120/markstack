@@ -607,7 +607,7 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 	if state.chrome.topExportOpen {
 		state.chrome.fileMenuAnchor = exportBounds
 	}
-	iconButton(canvas, topExportMenuID, icons.FileDown, "", local("导出与发布 PDF / DOCX / HTML", "Export & publish PDF / DOCX / HTML"), exportBounds, state.chrome.fileMenuOpen && state.chrome.topExportOpen, !reg.canUseViewMode(renderedMode), palette, func() { toggleFilePopover(state, true, exportBounds) })
+	iconButton(canvas, topExportMenuID, icons.Export, "", local("导出与发布 PDF / DOCX / HTML", "Export & publish PDF / DOCX / HTML"), exportBounds, state.chrome.fileMenuOpen && state.chrome.topExportOpen, !reg.canUseViewMode(renderedMode), palette, func() { toggleFilePopover(state, true, exportBounds) })
 	iconButton(canvas, settingsToggleID, icons.Settings2, "", state.preferences.Shortcuts.Hint(local("设置", "Settings"), keybindings.AppSettings), next(controlWidth), state.settingsOpen, false, palette, func() {
 		if state.settingsOpen {
 			state.settingsOpen = false
@@ -617,7 +617,7 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 		}
 	})
 	iconButton(canvas, outlineToggleID, icons.PanelRight, "", state.preferences.Shortcuts.Hint(local("大纲与反向链接", "Outline & backlinks"), keybindings.ViewOutline), next(controlWidth), state.panes.Outline && !state.aiChat.selected, false, palette, state.aiCtrl().toggleOutlinePane)
-	iconButton(canvas, aiChatToggleID, icons.Sparkles, "", state.preferences.Shortcuts.Hint(local("AI 助手", "AI Assistant"), keybindings.ViewAIChat), next(controlWidth), state.panes.Outline && state.aiChat.selected, false, palette, state.aiCtrl().toggleAIChatPanel)
+	iconButton(canvas, aiChatToggleID, icons.AIAssistant, "", state.preferences.Shortcuts.Hint(local("AI 助手", "AI Assistant"), keybindings.ViewAIChat), next(controlWidth), state.panes.Outline && state.aiChat.selected, false, palette, state.aiCtrl().toggleAIChatPanel)
 }
 
 func (state *model) cmdReg() commandRegistry {

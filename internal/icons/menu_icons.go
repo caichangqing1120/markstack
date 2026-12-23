@@ -179,62 +179,6 @@ var FlaskConical = gfx.Icon{
 	},
 }
 
-// FolderInput is a 24x24 folder outline with a right-pointing entry arrow.
-var FolderInput = gfx.Icon{
-	ViewBox: 24.0,
-	Stroke:  1.65,
-	Cap:     gfx.CapRound,
-	Join:    gfx.JoinRound,
-	Commands: []gfx.PathCommand{
-		gfx.MoveTo(2.0, 9.0),
-		gfx.LineTo(2.0, 5.0),
-		gfx.CubicTo(2.0, 3.89543, 2.89543, 3.0, 4.0, 3.0),
-		gfx.LineTo(7.93, 3.0),
-		gfx.CubicTo(8.60259, 3.00011, 9.23008, 3.33828, 9.6, 3.9),
-		gfx.LineTo(10.41, 5.1),
-		gfx.CubicTo(10.7838, 5.66768, 11.4203, 6.00666, 12.1, 6.0),
-		gfx.LineTo(20.0, 6.0),
-		gfx.CubicTo(21.1046, 6.0, 22.0, 6.89543, 22.0, 8.0),
-		gfx.LineTo(22.0, 18.0),
-		gfx.CubicTo(22.0, 19.1046, 21.1046, 20.0, 20.0, 20.0),
-		gfx.LineTo(4.0, 20.0),
-		gfx.CubicTo(2.89543, 20.0, 2.0, 19.1046, 2.0, 18.0),
-		gfx.LineTo(2.0, 17.0),
-		gfx.MoveTo(2.0, 13.0),
-		gfx.LineTo(12.0, 13.0),
-		gfx.MoveTo(9.0, 16.0),
-		gfx.LineTo(12.0, 13.0),
-		gfx.LineTo(9.0, 10.0),
-	},
-}
-
-// FolderX is a 24x24 folder outline with an inner close mark.
-var FolderX = gfx.Icon{
-	ViewBox: 24.0,
-	Stroke:  1.65,
-	Cap:     gfx.CapRound,
-	Join:    gfx.JoinRound,
-	Commands: []gfx.PathCommand{
-		gfx.MoveTo(20.0, 20.0),
-		gfx.CubicTo(21.1046, 20.0, 22.0, 19.1046, 22.0, 18.0),
-		gfx.LineTo(22.0, 8.0),
-		gfx.CubicTo(22.0, 6.89543, 21.1046, 6.0, 20.0, 6.0),
-		gfx.LineTo(12.1, 6.0),
-		gfx.CubicTo(11.4203, 6.00666, 10.7838, 5.66768, 10.41, 5.1),
-		gfx.LineTo(9.6, 3.9),
-		gfx.CubicTo(9.23008, 3.33828, 8.60259, 3.00011, 7.93, 3.0),
-		gfx.LineTo(4.0, 3.0),
-		gfx.CubicTo(2.89543, 3.0, 2.0, 3.89543, 2.0, 5.0),
-		gfx.LineTo(2.0, 18.0),
-		gfx.CubicTo(2.0, 19.1046, 2.89543, 20.0, 4.0, 20.0),
-		gfx.ClosePath(),
-		gfx.MoveTo(9.5, 10.5),
-		gfx.LineTo(14.5, 15.5),
-		gfx.MoveTo(14.5, 10.5),
-		gfx.LineTo(9.5, 15.5),
-	},
-}
-
 // ImageDown is a 24x24 image frame with sun, mountain ridge, and downward export arrow.
 var ImageDown = gfx.Icon{
 	ViewBox: 24.0,

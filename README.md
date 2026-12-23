@@ -21,13 +21,13 @@ English | [简体中文](README.zh-CN.md)
 
 Try the sample documents in [examples/long-form-sample.md](examples/long-form-sample.md) and [examples/中文长文示例.md](examples/中文长文示例.md).
 
-## What's New in v1.2.20
+## What's New in v1.2.21
 
-- Long sequence diagrams now paginate while retaining participants, numbering and fragment context.
-- Publication preview can compare verified diagram repairs, choose orientation per diagram and measure wide tables.
-- Long code warnings are grouped, and unsupported supplementary-character labels have an explicit undoable compatibility preview.
+- `⌘F` / `Ctrl+F` now searches the current document by default. Workspace search includes unsaved edits, and you can preview regex replacements file by file.
+- Drag headings in the outline to move whole sections, or promote or demote a heading and all its subheadings together.
+- Export multi-chapter manuscripts in the background. PDFs support internal links, and DOCX files support native footnotes and page numbers in the footer.
 
-See the bilingual [release notes](CHANGELOG.md#v1220) for details.
+See the bilingual [release notes](CHANGELOG.md#v1221) for details.
 
 ## Screenshots
 

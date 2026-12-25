@@ -21,13 +21,14 @@ English | [简体中文](README.zh-CN.md)
 
 Try the sample documents in [examples/long-form-sample.md](examples/long-form-sample.md) and [examples/中文长文示例.md](examples/中文长文示例.md).
 
-## What's New in v1.2.22
+## What's New in v1.2.23
 
-- The workbench now uses a more consistent icon language with clearer optical centering, selected states and hover feedback across files, editing, tables, export and settings.
-- Settings navigation exposes proper tab semantics, selected state and accessible names for keyboard and screen-reader users.
-- Knowledge Graph automatically fits and recenters global and local views when they open, while preserving manual zoom and panning.
+- Choose persistent unordered and ordered list marker styles from the formatting toolbar without rewriting the source Markdown.
+- Select contiguous table rows or columns with Shift and drag the range safely as one transaction.
+- Merge Files and Outline into the left sidebar with a setting, while keeping backlinks, tags and AI in the right pane.
+- TIFF image import and MarkVerse-style PDF pagination regressions are included in this release.
 
-See the bilingual [release notes](CHANGELOG.md#v1222) for details.
+See the bilingual [release notes](CHANGELOG.md#v1223) for details.
 
 ## Screenshots
 

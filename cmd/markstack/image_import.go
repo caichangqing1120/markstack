@@ -87,7 +87,7 @@ func pickMarkdownImageMarkup(state *model, current *session.Document, start, end
 		return "", err
 	}
 	source := current.Editor.CommittedString()
-	paths, err := vivaapp.OpenFiles(vivaapp.OpenFileOptions{Title: state.local("插入本地图片", "Insert local images"), Filters: []vivaapp.FileFilter{{Name: state.local("图片", "Images"), Pattern: "*.png;*.jpg;*.jpeg;*.gif;*.webp;*.svg"}}})
+	paths, err := vivaapp.OpenFiles(vivaapp.OpenFileOptions{Title: state.local("插入本地图片", "Insert local images"), Filters: []vivaapp.FileFilter{{Name: state.local("图片", "Images"), Pattern: "*.png;*.jpg;*.jpeg;*.gif;*.webp;*.svg;*.tif;*.tiff"}}})
 	if err != nil || len(paths) == 0 {
 		return "", err
 	}

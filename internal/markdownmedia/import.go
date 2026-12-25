@@ -23,7 +23,7 @@ const (
 
 func IsSupportedDropImage(path string) bool {
 	switch strings.ToLower(filepath.Ext(path)) {
-	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg":
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".tif", ".tiff":
 		return true
 	default:
 		return false
@@ -85,6 +85,15 @@ func ReadImageAsset(path string) ([]byte, string, string, error) {
 		return nil, "", "", err
 	}
 	switch format {
+	case "tiff":
+		portable, portableFormat, err := imagecodec.ForExport(data)
+		if err != nil || portableFormat != "png" {
+			if err == nil {
+				err = errors.New("unsupported TIFF export format")
+			}
+			return nil, "", "", err
+		}
+		return portable, alt, ".png", nil
 	case "png":
 		return data, alt, ".png", nil
 	case "jpeg":
@@ -111,6 +120,8 @@ func ImageMimeForExt(ext string) string {
 		return "image/webp"
 	case ".svg":
 		return "image/svg+xml"
+	case ".tif", ".tiff":
+		return "image/tiff"
 	default:
 		return "image/png"
 	}

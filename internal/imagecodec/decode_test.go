@@ -14,6 +14,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"golang.org/x/image/tiff"
 )
 
 func TestDecodeAndExportKeepExistingRasterFormats(t *testing.T) {
@@ -43,6 +45,38 @@ func TestDecodeAndExportKeepExistingRasterFormats(t *testing.T) {
 				t.Fatal("validated existing raster bytes were unnecessarily rewritten")
 			}
 		})
+	}
+}
+
+func TestDecodeAndExportTIFFAsPortablePNG(t *testing.T) {
+	bitmap := image.NewNRGBA(image.Rect(0, 0, 3, 2))
+	bitmap.SetNRGBA(1, 0, color.NRGBA{R: 220, G: 30, B: 10, A: 180})
+	var encoded bytes.Buffer
+	if err := tiff.Encode(&encoded, bitmap, nil); err != nil {
+		t.Fatal(err)
+	}
+	decoded, format, err := Decode(encoded.Bytes())
+	if err != nil || format != "tiff" || decoded.Bounds() != image.Rect(0, 0, 3, 2) {
+		t.Fatalf("decode TIFF=%v format=%q err=%v", decoded, format, err)
+	}
+	output, outputFormat, err := ForExport(encoded.Bytes())
+	if err != nil || outputFormat != "png" || !bytes.HasPrefix(output, []byte("\x89PNG")) {
+		t.Fatalf("TIFF export format=%q err=%v", outputFormat, err)
+	}
+	portable, err := png.Decode(bytes.NewReader(output))
+	if err != nil || portable.Bounds() != image.Rect(0, 0, 3, 2) {
+		t.Fatalf("portable TIFF PNG=%v err=%v", portable, err)
+	}
+}
+
+func TestTIFFRejectsOversizedDimensionsBeforeRasterizing(t *testing.T) {
+	bitmap := image.NewNRGBA(image.Rect(0, 0, MaxDimension+1, 1))
+	var encoded bytes.Buffer
+	if err := tiff.Encode(&encoded, bitmap, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := Decode(encoded.Bytes()); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("oversized TIFF decode err=%v, want ErrTooLarge", err)
 	}
 }
 

@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"sort"
-	"strconv"
 
 	"github.com/vivaui/viva/base"
 	"github.com/vivaui/viva/components"
@@ -327,7 +326,14 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 				if isTask && view.mode == splitMode {
 					paintSplitTaskCheckbox(canvas, paint.X, top, block.inset, block.level, block.lineHeight, taskChecked, appearance)
 				} else {
-					paintMarkdownListMarker(canvas, block.number, part.X+block.technical[0].bounds.X, part.Y, block.inlineSize, block.lineHeight, part.Look.Muted, view.fontFace)
+					unordered, ordered := view.unorderedListStyle, view.orderedListStyle
+					if unordered == "" {
+						unordered = listStyleDisc
+					}
+					if ordered == "" {
+						ordered = listStyleOrderedDot
+					}
+					paintMarkdownListMarkerWithStyles(canvas, block.number, block.level, unordered, ordered, part.X+block.technical[0].bounds.X, part.Y, block.inlineSize, block.lineHeight, part.Look.Muted, view.fontFace)
 				}
 			}
 			paintTechnicalInline(canvas, block.technical, part, appearance, paint.Base, block.technicalEditable || selectionRange != nil)
@@ -454,14 +460,4 @@ func paintSplitTaskCheckbox(canvas *gfx.Canvas, baseX, top, inset float32, level
 		Height: boxSize,
 	}
 	paintTaskCheckboxBadge(canvas, box, checked, false, appearance.palette)
-}
-
-func paintMarkdownListMarker(canvas *gfx.Canvas, number int, textX, y, size, lineHeight float32, color gfx.Color, face gfx.FontFace) {
-	marker := "•"
-	if number > 0 {
-		marker = strconv.Itoa(number) + "."
-	}
-	style := gfx.TextStyle{Size: size, Color: color, Face: face}
-	width := canvas.TextWidthStyle(marker, style)
-	canvas.Label(marker, ui.Rect{X: textX - 6 - width, Y: y, Width: width + 2, Height: lineHeight}, style)
 }

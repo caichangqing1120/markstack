@@ -239,12 +239,14 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	state.preview.bodyFont = state.preferences.BodyFont
 	state.preview.equalTableColumns = !state.preferences.TableAutoWidth
 	state.preview.codeTabSize = state.preferences.TabWidth()
+	state.preview.unorderedListStyle = listMarkerStyle(state, false)
+	state.preview.orderedListStyle = listMarkerStyle(state, true)
 	state.preview.fontFace, state.preview.codeFace, state.preview.codeSize = state.bodyFace(), state.codeFace(), state.preferences.CodeFontSize()
 	state.preview.cjkVisualSpacing = state.preferences.CJKVisualSpacing
 	key := previewLayoutKey{
 		documentID: current.ID, path: current.Path, source: source,
 		width: width, size: readingSize, scale: canvas.PixelScale(), readingTheme: state.preferences.ReadingTheme, night: state.dark, mode: state.mode, editingInline: editingInline,
-		lineSpacing: state.preferences.LineSpacing, editorWidth: state.preferences.EditorWidth, bodyFont: state.preferences.BodyFont, formatted: formatted, cjkSpacing: state.preferences.CJKVisualSpacing,
+		lineSpacing: state.preferences.LineSpacing, editorWidth: state.preferences.EditorWidth, bodyFont: state.preferences.BodyFont, unorderedListStyle: state.preview.unorderedListStyle, orderedListStyle: state.preview.orderedListStyle, formatted: formatted, cjkSpacing: state.preferences.CJKVisualSpacing,
 		fontFace: state.bodyFace(), codeFace: state.codeFace(), codeSize: state.preferences.CodeFontSize(), fontGeneration: canvas.FontGeneration(),
 		equalTableColumns: !state.preferences.TableAutoWidth, codeTabSize: state.preferences.TabWidth(),
 		uiLocale: string(state.effectiveLocale()),

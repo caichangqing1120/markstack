@@ -105,8 +105,8 @@ var formatGroups = [][]formatTool{
 		{id: formatMoreInlineID, zh: "更多行内格式", en: "More inline formatting", icon: icons.Ellipsis},
 	},
 	{
-		{id: formatBulletListID, zh: "无序列表", en: "Bullet list", command: cmdBullet, icon: icons.List},
-		{id: formatOrderedListID, zh: "有序列表", en: "Ordered list", command: cmdOrdered, icon: icons.ListOrdered},
+		{id: formatBulletListID, zh: "无序列表", en: "Bullet list", command: cmdBullet, icon: icons.List, dropdown: true},
+		{id: formatOrderedListID, zh: "有序列表", en: "Ordered list", command: cmdOrdered, icon: icons.ListOrdered, dropdown: true},
 		{id: formatTaskListID, zh: "任务列表", en: "Task list", command: cmdTask, icon: icons.ListTodo},
 		{id: formatQuoteID, zh: "引用", en: "Block quote", command: cmdQuote, icon: icons.Quote},
 	},
@@ -518,6 +518,9 @@ func (state *model) paintFormatTool(canvas *gfx.Canvas, palette colors, tool for
 			}
 			switch tool.id {
 			case formatHeadingTriggerID, formatMoreInlineID, formatInsertMenuID, formatCalloutTriggerID, formatTableTriggerID, formatDiagramTriggerID:
+				state.menuCtrl().toggleMarkdownMenu(tool.id, bounds)
+			case formatBulletListID, formatOrderedListID:
+				state.runFormat(tool.command)
 				state.menuCtrl().toggleMarkdownMenu(tool.id, bounds)
 			case formatAIID:
 				state.aiCtrl().openAIQuickPrompt()

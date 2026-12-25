@@ -31,20 +31,21 @@ type previewBlockCacheKey struct {
 	digest      uint64
 }
 type previewStyleKey struct {
-	documentID                     int
-	width, size, lineHeight, scale float32
-	readingTheme, bodyFont         string
-	night                          bool
-	cjkSpacing                     bool
-	mode                           viewMode
-	monoFace                       gfx.MonoFace
-	fontFace                       gfx.FontFace
-	codeSize                       float32
-	fontGeneration                 uint32
-	technicalInteractive           bool
-	equalTableColumns              bool
-	codeTabSize                    int
-	uiLocale                       string
+	documentID                           int
+	width, size, lineHeight, scale       float32
+	readingTheme, bodyFont               string
+	unorderedListStyle, orderedListStyle listStyle
+	night                                bool
+	cjkSpacing                           bool
+	mode                                 viewMode
+	monoFace                             gfx.MonoFace
+	fontFace                             gfx.FontFace
+	codeSize                             float32
+	fontGeneration                       uint32
+	technicalInteractive                 bool
+	equalTableColumns                    bool
+	codeTabSize                          int
+	uiLocale                             string
 }
 type vectorCacheKey struct {
 	math           bool

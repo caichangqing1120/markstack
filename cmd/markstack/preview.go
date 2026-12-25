@@ -165,6 +165,8 @@ type previewView struct {
 	documentID              int
 	readingTheme            string
 	bodyFont                string
+	unorderedListStyle      listStyle
+	orderedListStyle        listStyle
 	fontFace                gfx.FontFace
 	codeFace                gfx.MonoFace
 	codeSize                float32
@@ -213,6 +215,7 @@ type previewLayoutKey struct {
 	width, size, scale                     float32
 	readingTheme, lineSpacing, editorWidth string
 	bodyFont                               string
+	unorderedListStyle, orderedListStyle   listStyle
 	fontFace                               gfx.FontFace
 	codeFace                               gfx.MonoFace
 	codeSize                               float32
@@ -321,7 +324,7 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 	}
 	styleKey := previewStyleKey{
 		documentID: view.documentID, width: width, size: style.Size, lineHeight: style.LineHeight,
-		scale: canvas.PixelScale(), readingTheme: view.readingTheme, bodyFont: view.bodyFont, night: view.night, cjkSpacing: view.cjkVisualSpacing, mode: view.mode, monoFace: style.MonoFace,
+		scale: canvas.PixelScale(), readingTheme: view.readingTheme, bodyFont: view.bodyFont, unorderedListStyle: view.unorderedListStyle, orderedListStyle: view.orderedListStyle, night: view.night, cjkSpacing: view.cjkVisualSpacing, mode: view.mode, monoFace: style.MonoFace,
 		fontFace: view.fontFace, codeSize: view.codeSize, fontGeneration: canvas.FontGeneration(),
 		technicalInteractive: view.technicalInteractive,
 		equalTableColumns:    view.equalTableColumns, codeTabSize: style.TabWidth,

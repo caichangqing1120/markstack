@@ -2485,5 +2485,13 @@
   "manuscript_audit.kind_broken_link": "Broken Link",
   "manuscript_audit.kind_duplicate_anchor": "Duplicate Anchor",
   "manuscript_audit.kind_terminology": "Terminology",
-  "manuscript_audit.kind_casing_drift": "Casing Drift"
+  "manuscript_audit.kind_casing_drift": "Casing Drift",
+  "ui.list.style.close": "Close list styles",
+  "ui.list.style.unordered": "Bullet list style",
+  "ui.list.style.ordered": "Ordered list style",
+  "settings.workbench.merge_outline_sidebar": "Merge outline into file sidebar",
+  "settings.workbench.merge_outline_sidebar_hint": "Switch between Files and Outline in the left sidebar instead of using a third column",
+  "ui.sidebar.files_hint": "File sidebar",
+  "ui.sidebar.outline": "Outline",
+  "ui.outline.document": "Document outline"
 }

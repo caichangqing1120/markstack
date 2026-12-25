@@ -57,3 +57,21 @@ func TestTableMoveRejectsRaggedAndPreservesFinalEscapedPipe(t *testing.T) {
 		t.Fatal("lost escaped pipe", patch, err)
 	}
 }
+
+func TestTableMultiMoveRowsAndColumnsKeepsHeaderAndEscapes(t *testing.T) {
+	const source = "| 名 | 价 | 库存 |\r\n| :--- | ---: | :---: |\r\n| 甲\\|一 | 1 | A |\r\n| 乙 | 2 | B |\r\n| 丙 | 3 | C |\r\n| 丁 | 4 | D |"
+	src := []byte(source)
+	block := Parse(src)[0]
+	rows, err := MoveTableRows(src, block, 1, 2, 0, 0)
+	if err != nil || string(rows.apply(src)) != source {
+		t.Fatalf("same row range changed source: %v %q", err, rows.apply(src))
+	}
+	rows, err = MoveTableRows(src, block, 1, 2, 1, 0)
+	if err != nil || string(rows.apply(src)) != "| 名 | 价 | 库存 |\r\n| :--- | ---: | :---: |\r\n| 丙 | 3 | C |\r\n| 甲\\|一 | 1 | A |\r\n| 乙 | 2 | B |\r\n| 丁 | 4 | D |" {
+		t.Fatalf("rows moved incorrectly: %v %q", err, rows.apply(src))
+	}
+	cols, err := MoveTableColumns(src, block, 0, 1, 1, 2)
+	if err != nil || string(cols.apply(src)) != "| 库存 | 名 | 价 |\r\n| :---: | :--- | ---: |\r\n| A | 甲\\|一 | 1 |\r\n| B | 乙 | 2 |\r\n| C | 丙 | 3 |\r\n| D | 丁 | 4 |" {
+		t.Fatalf("columns moved incorrectly: %v %q", err, cols.apply(src))
+	}
+}

@@ -196,7 +196,7 @@ func TestTableDragLeavesModifiedArrowsToEditor(t *testing.T) {
 	for _, target := range []gfx.ID{tableInputID, tableRowGripID, tableColumnGripID} {
 		for _, mod := range []gfx.Modifiers{gfx.ModifierAlt, gfx.ModifierShift} {
 			for _, key := range []gfx.Key{gfx.KeyDown, gfx.KeyLeft} {
-				if res := onTableControlKey(s, gfx.KeyEvent{Target: target, Modifiers: mod, Key: key}); res.Handled && target != tableInputID {
+				if res := onTableControlKey(s, gfx.KeyEvent{Target: target, Modifiers: mod, Key: key}); res.Handled && mod != gfx.ModifierShift && target != tableInputID {
 					t.Fatal("claimed modified arrow")
 				}
 				if s.table.moreOpen {
@@ -207,5 +207,53 @@ func TestTableDragLeavesModifiedArrowsToEditor(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestTableMultiSelectionDragMovesContiguousRowsSafely(t *testing.T) {
+	s, d := testDriver(t)
+	defer s.shutdownBackground()
+	doc := s.session.Current()
+	doc.Replace(strings.ReplaceAll(dragTableSource, "\r\n", "\n"))
+	clickID(t, d, renderedModeID)
+	clickID(t, d, renderedTableCells.At(4))
+	if res := s.onKey(gfx.KeyEvent{Target: tableRowGripID, Key: gfx.KeyDown, Modifiers: gfx.ModifierShift}); !res.Handled {
+		t.Fatal("shift-down did not extend row selection")
+	}
+	first, last := tableSelectionRange(&s.table, tableSelectionRows)
+	if first != 1 || last != 2 {
+		t.Fatalf("unexpected row range %d..%d", first, last)
+	}
+	handle := tableControlHit(t, d.Snapshot().Hits, tableRowGripID).Bounds
+	target := tableControlHit(t, d.Snapshot().Hits, renderedTableCells.At(10)).Bounds
+	pointer := int32(41)
+	if result := s.onPointer(gfx.PointerEvent{Kind: gfx.PointerDown, Target: tableRowGripID, PointerID: pointer, Button: gfx.PointerButtonPrimary, X: handle.X + handle.Width/2, Y: handle.Y + handle.Height/2}); !result.Handled {
+		t.Fatal("multi-row drag did not start")
+	}
+	if result := s.onPointer(gfx.PointerEvent{Kind: gfx.PointerMove, PointerID: pointer, X: target.X + target.Width/2, Y: target.Y + target.Height/2}); !result.Handled || s.table.reorder == nil || s.table.reorder.target != 3 {
+		t.Fatalf("multi-row drag target missing: handled=%v reorder=%+v", result.Handled, s.table.reorder)
+	}
+	if result := s.onPointer(gfx.PointerEvent{Kind: gfx.PointerUp, PointerID: pointer, Button: gfx.PointerButtonPrimary, X: target.X + target.Width/2, Y: target.Y + target.Height/2}); !result.Handled {
+		t.Fatal("multi-row drag did not finish")
+	}
+	want := "| 名 | 价 | 库存 |\n| :--- | ---: | :---: |\n| 丙 | 3 | C |\n| 甲 | 1 | A |\n| 乙 | 2 | B |\n"
+	if doc.Text() != want {
+		t.Fatalf("multi-row drag changed wrong rows: %q", doc.Text())
+	}
+}
+
+func TestTableMultiSelectionExtendsColumnsWithShift(t *testing.T) {
+	s, d := testDriver(t)
+	defer s.shutdownBackground()
+	doc := s.session.Current()
+	doc.Replace(strings.ReplaceAll(dragTableSource, "\r\n", "\n"))
+	clickID(t, d, renderedModeID)
+	clickID(t, d, renderedTableCells.At(4))
+	if res := s.onKey(gfx.KeyEvent{Target: tableColumnGripID, Key: gfx.KeyRight, Modifiers: gfx.ModifierShift}); !res.Handled {
+		t.Fatal("shift-right did not extend column selection")
+	}
+	first, last := tableSelectionRange(&s.table, tableSelectionColumns)
+	if first != 1 || last != 2 || doc.Text() != strings.ReplaceAll(dragTableSource, "\r\n", "\n") {
+		t.Fatalf("unexpected column selection %d..%d or source changed: %q", first, last, doc.Text())
 	}
 }

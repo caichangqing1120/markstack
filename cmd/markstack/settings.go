@@ -175,6 +175,7 @@ func (state *model) enablePreferences(store session.PreferencesStore) error {
 		}
 	}
 	state.panes.SidebarWidth = float32(loaded.SidebarWidth)
+	state.panes.OutlineInSidebar = loaded.OutlineInSidebar
 	state.dark = loaded.Dark
 	state.dark = effectiveDarkMode(state)
 	state.applyNativeAppearance()
@@ -237,6 +238,12 @@ func (state *model) commitPreferences(next session.Preferences, restored bool) e
 	prevGhost := state.preferences.AIGhostText
 	if next.SidebarWidth != state.preferences.SidebarWidth {
 		state.panes.SidebarWidth = float32(next.SidebarWidth)
+	}
+	if next.OutlineInSidebar != state.preferences.OutlineInSidebar {
+		state.panes.OutlineInSidebar = next.OutlineInSidebar
+		if next.OutlineInSidebar && state.panes.Outline {
+			state.panes.RightPane = "outline"
+		}
 	}
 	state.preferences = next
 	if restored {

@@ -75,10 +75,13 @@ type Preferences struct {
 	SingleDocumentMode       bool                  `json:"singleDocumentMode,omitempty"`
 	SidebarWidth             int                   `json:"sidebarWidth,omitempty"`
 	OutlineAutoOpen          bool                  `json:"outlineAutoOpen,omitempty"`
+	OutlineInSidebar         bool                  `json:"outlineInSidebar,omitempty"`
 	OpenExternalInReadMode   bool                  `json:"openExternalInReadMode,omitempty"`
 	DisableQuietChrome       bool                  `json:"disableQuietChrome,omitempty"`
 	HideNavigationExtensions bool                  `json:"hideNavigationExtensions,omitempty"`
 	PruneEmptyFolders        bool                  `json:"pruneEmptyFolders,omitempty"`
+	UnorderedListStyle       string                `json:"unorderedListStyle,omitempty"`
+	OrderedListStyle         string                `json:"orderedListStyle,omitempty"`
 	TableAutoWidth           bool                  `json:"tableAutoWidth"`
 	CodeTabSize              int                   `json:"codeTabSize"`
 	NewFileNewline           string                `json:"newFileNewline,omitempty"`
@@ -211,7 +214,31 @@ func normalizePreferences(state Preferences) Preferences {
 	if state.PunctCompression == "all" {
 		state.PunctCompression = ""
 	}
+	if !validUnorderedListStyle(state.UnorderedListStyle) {
+		state.UnorderedListStyle = ""
+	}
+	if !validOrderedListStyle(state.OrderedListStyle) {
+		state.OrderedListStyle = ""
+	}
 	return state
+}
+
+func validUnorderedListStyle(style string) bool {
+	switch style {
+	case "", "disc", "circle", "square", "triangle", "diamond", "star", "dash", "check":
+		return true
+	default:
+		return false
+	}
+}
+
+func validOrderedListStyle(style string) bool {
+	switch style {
+	case "", "ordered-dot", "ordered-paren", "lower-dot", "lower-paren", "upper-dot", "upper-paren", "chinese", "chinese-paren":
+		return true
+	default:
+		return false
+	}
 }
 
 func validReadingTheme(theme string) bool {
@@ -426,6 +453,7 @@ func validPreferences(state Preferences) bool {
 		(state.NewFileNewline == "" || state.NewFileNewline == "\n" || state.NewFileNewline == "\r\n") &&
 		(state.CloseBehavior == "" || state.CloseBehavior == "quit" || state.CloseBehavior == "minimize") &&
 		(state.SidebarWidth == 0 || state.SidebarWidth >= 190 && state.SidebarWidth <= 420) &&
+		validUnorderedListStyle(state.UnorderedListStyle) && validOrderedListStyle(state.OrderedListStyle) &&
 		(state.UpdateChannel == "" || state.UpdateChannel == "beta" || state.UpdateChannel == "stable") &&
 		(state.UpdateSource == "" || state.UpdateSource == "cnb" || state.UpdateSource == "github") &&
 		(state.PDFPreset == "standard" || state.PDFPreset == "compact" || state.PDFPreset == "academic" || state.PDFPreset == "tech" || state.PDFPreset == "official") &&

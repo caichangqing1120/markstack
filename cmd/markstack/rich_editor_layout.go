@@ -439,7 +439,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 				if layout.quoted {
 					markerColor = palette.muted
 				}
-				paintMarkdownListMarker(canvas, state.parsed.Blocks[index].Number, textX, row.Y, baseSize, lineHeight, markerColor, state.bodyFace())
+				paintMarkdownListMarkerWithStyles(canvas, state.parsed.Blocks[index].Number, state.parsed.Blocks[index].Level, listMarkerStyle(state, false), listMarkerStyle(state, true), textX, row.Y, baseSize, lineHeight, markerColor, state.bodyFace())
 			}
 			if block.Kind == markdownedit.Quote && !state.rich.activeMixedSpan(&state.parsed, &state.preview) {
 				canvas.Fill(ui.Rect{X: row.X + 2, Y: row.Y, Width: 3, Height: inputBounds.Height}, appearance.quoteBar)

@@ -42,6 +42,10 @@ func (state *model) openDocumentsFrom(paths []string, origin documentOpenOrigin)
 	}
 	if state.preferences.OutlineAutoOpen && current.Kind == workspace.MarkdownKind && len(markdownview.OutlineOf(current.Text())) > 0 {
 		state.panes.Outline = true
+		state.panes.RightPane = "outline"
+		if state.preferences.OutlineInSidebar {
+			state.sidebarTab = "outline"
+		}
 		state.aiCtrl().selectRightPane("outline")
 	}
 	state.recordRecentFiles(paths)

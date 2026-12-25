@@ -55,6 +55,17 @@ func TestPaneLayoutKeepsIndependentRightPanePreferences(t *testing.T) {
 	}
 }
 
+func TestMergedOutlineUsesSidebarOnlyForOutlineTab(t *testing.T) {
+	p := Panes{Sidebar: true, Outline: true, OutlineInSidebar: true, RightPane: "outline"}
+	if left, right := p.Widths(1200, false); left == 0 || right != 0 {
+		t.Fatalf("outline should live in the left sidebar: %v %v", left, right)
+	}
+	p.RightPane = "backlinks"
+	if _, right := p.Widths(1200, false); right == 0 {
+		t.Fatal("backlinks must keep the right pane when outline is merged")
+	}
+}
+
 func TestScrollFocusOnlyReturnsToItsOriginalEditor(t *testing.T) {
 	var f ScrollFocus[int]
 	f.Observe(true, false)

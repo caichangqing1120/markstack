@@ -63,6 +63,7 @@ type model struct {
 	tags                tagsPanel
 	updates             updatePanel
 	panes               chromestate.Panes
+	sidebarTab          string
 	tree                fileTreeController
 	searchInput         vivaapp.TextInput
 	find                findController
@@ -130,7 +131,8 @@ func newModel() *model {
 			uiDone:  make(chan struct{}),
 		},
 		session:     session.New(),
-		panes:       chromestate.Panes{Sidebar: true},
+		panes:       chromestate.Panes{Sidebar: true, RightPane: "outline"},
+		sidebarTab:  "files",
 		preferences: session.DefaultPreferences(),
 		persistence: persistenceState{
 			snapshots: session.SnapshotStore{Dir: session.DefaultSnapshotDir()},

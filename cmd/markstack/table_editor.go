@@ -80,6 +80,9 @@ type tableEditor struct {
 	layoutAnchor        *tableLayoutAnchor
 	selectionDrag       *tableSelectionDrag
 	reorder             *tableReorder
+	selectionAxis       tableSelectionAxis
+	selectionAnchor     int
+	selectionLead       int
 }
 
 type tableLayoutAnchor struct {

@@ -34,9 +34,15 @@ func paintSidebarBrand(canvas *gfx.Canvas, palette colors, bounds ui.Rect, local
 }
 
 const (
+	sidebarTabsHeight              = float32(34)
 	autoCollapseWorkspaceThreshold = 200
 	lazySubtreeScanLimit           = 2000
 	lazySubtreeAutoCollapseLimit   = 60
+)
+
+var (
+	sidebarFilesTabID   = controlTree.ID(page, "sidebar-files-tab")
+	sidebarOutlineTabID = controlTree.ID(page, "sidebar-outline-tab")
 )
 
 func resetTreeForWorkspace(state *model) {
@@ -133,6 +139,22 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 	}
 	paintSidebarBrand(canvas, palette, bounds, local, reserveRight)
 	iconButton(canvas, sidebarToggleID, icons.PanelLeft, "", state.preferences.Shortcuts.Hint(local("收起侧边栏", "Hide sidebar"), keybindings.ViewSidebar), ui.Rect{X: bounds.Width - 36, Y: (topBarHeight - 26) / 2, Width: 26, Height: 26}, true, false, palette, func() { state.panes.Sidebar = false })
+	mergedOutline := state.preferences.OutlineInSidebar && state.panes.Outline && state.panes.RightPane == "outline" && state.session.Root != ""
+	contentTop := float32(topBarHeight)
+	if mergedOutline {
+		paintSegmentedControl(canvas, ui.Rect{X: 8, Y: contentTop + 3, Width: max(80, bounds.Width-16), Height: 27}, state.sidebarTab, []settingOption{
+			{sidebarFilesTabID, "files", local("文件", "Files"), local("文件侧栏", "File sidebar")},
+			{sidebarOutlineTabID, "outline", local("目录", "Outline"), local("文档目录", "Document outline")},
+		}, true, palette, func(value string) {
+			state.sidebarTab = value
+			state.invalidator.Invalidate()
+		})
+		contentTop += sidebarTabsHeight
+		if state.sidebarTab == "outline" {
+			state.paintOutline(canvas, theme, palette, ui.Rect{X: 0, Y: contentTop, Width: bounds.Width - 1, Height: max(0, bounds.Height-contentTop)})
+			return
+		}
+	}
 
 	const footerHeight = float32(40)
 	footerTop := bounds.Y + bounds.Height - footerHeight
@@ -141,14 +163,14 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 	if state.session.Root == "" {
 		iconButton(canvas, workspaceOpenID, icons.Search, "", local("工作区全文搜索", "Search workspace content"), ui.Rect{X: bounds.Width - 66, Y: (topBarHeight - 26) / 2, Width: 26, Height: 26}, false, false, palette, state.openWorkspaceSearch)
 		state.tree.nameRect = ui.Rect{}
-		emptyTop := float32(topBarHeight + 8)
+		emptyTop := contentTop + 8
 		query := state.searchInput.Editor.String()
 		if canvas.Focused() == searchID || state.focusRequest == searchID || query != "" {
 			searchW := max(40, bounds.Width-20)
 			if query != "" {
 				searchW = max(40, bounds.Width-46)
 			}
-			searchBounds := ui.Rect{X: 10, Y: topBarHeight + 6, Width: searchW, Height: 28}
+			searchBounds := ui.Rect{X: 10, Y: contentTop + 6, Width: searchW, Height: 28}
 			searchTheme := theme
 			searchTheme.Metrics.FontSizeM = palette.textSize(12)
 			focused := canvas.Focused() == searchID
@@ -176,7 +198,7 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 	}
 
 	// Workspace header row: Folder switcher dropdown trigger + compact New File / New Folder / Refresh
-	headerY := float32(topBarHeight + 6)
+	headerY := contentTop + 6
 	state.tree.paintWorkspaceHeader(state, canvas, palette, bounds, headerY)
 
 	// Unified search bar: single rounded filter container with leading search icon, optional clear button, and embedded [全文] pill

@@ -313,7 +313,7 @@ func (view settingsView) paintWorkbenchPreferences(bounds ui.Rect) float32 {
 		{controlTree.ID(page, "close-minimize"), "minimize", local("最小化", "Minimize"), local("窗口和草稿继续保留；退出命令仍退出", "Keep the window and drafts; Quit still exits")},
 	}, func(next *session.Preferences, value string) { next.CloseBehavior = value })
 	bounds.Y = card.Y + card.Height + view.groupGap()
-	card = view.groupSized(bounds, local("导航与专注", "Navigation & Focus"), 4*view.subRowH())
+	card = view.groupSized(bounds, local("导航与专注", "Navigation & Focus"), 5*view.subRowH())
 	y = card.Y
 	label = local("打开文档时显示大纲", "Show outline when opening a file")
 	view.toggle(outlineAutoOpenID, view.rowAt(card, y, view.subRowH(), false, label, local("文档包含标题时自动展开大纲", "Open the outline for documents with headings"), 48), label, prefs.OutlineAutoOpen, func(next *session.Preferences) { next.OutlineAutoOpen = !next.OutlineAutoOpen })
@@ -326,6 +326,9 @@ func (view settingsView) paintWorkbenchPreferences(bounds ui.Rect) float32 {
 	y += view.subRowH()
 	label = local("隐藏空文件夹", "Hide empty folders")
 	view.toggle(controlTree.ID(page, "prune-empty-folders"), view.rowAt(card, y, view.subRowH(), true, label, local("保留含代码、HTML 文档和尚未加载的目录", "Keep folders containing code, HTML documents, or unloaded content"), 48), label, prefs.PruneEmptyFolders, func(next *session.Preferences) { next.PruneEmptyFolders = !next.PruneEmptyFolders })
+	y += view.subRowH()
+	label = local("将目录合并到文件侧栏", "Merge outline into file sidebar")
+	view.toggle(controlTree.ID(page, "outline-in-sidebar"), view.rowAt(card, y, view.subRowH(), true, label, local("在左侧以文件 / 目录标签切换，避免三栏并列", "Switch between Files and Outline in the left sidebar instead of using a third column"), 48), label, prefs.OutlineInSidebar, func(next *session.Preferences) { next.OutlineInSidebar = !next.OutlineInSidebar })
 	bounds.Y = card.Y + card.Height + view.groupGap()
 	return view.paintEditorBehavior(bounds)
 }

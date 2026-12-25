@@ -20,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-15, ubuntu-24.04, windows-2025]
+        runner: [macos-14, ubuntu-24.04, windows-2025]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
@@ -43,7 +43,7 @@ jobs:
         include:
           - target: darwin
             arch: all
-            runner: macos-15
+            runner: macos-14
           - target: windows
             arch: amd64
             runner: ubuntu-24.04
@@ -290,7 +290,7 @@ jobs:
     name: Copy the release to CNB
     if: github.repository == 'caichangqing1120/markstack'
     needs: publish
-    runs-on: macos-15
+    runs-on: macos-14
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1

@@ -25,6 +25,7 @@ func initFirstLaunchStarterWorkspace(state *model, docsDir string) (wsRoot, welc
 		created = true
 	}
 	if changed, err := state.session.RequestWorkspace(wsRoot); err == nil && changed {
+		resetTreeForWorkspace(state)
 		state.recordRecentWorkspace(state.session.Root)
 	}
 	if err := state.session.OpenMany([]string{welcomePath}); err == nil {

@@ -133,6 +133,7 @@ func TestTreePruneEmptyPreservesSupportedDocumentsAndLazyNodes(t *testing.T) {
 	state := newModel()
 	t.Cleanup(state.shutdownBackground)
 	state.session.Root, state.session.Nodes = root, nodes
+	state.tree.expanded[nodes[1].Path], state.tree.expanded[nodes[3].Path] = true, true
 	state.preferences.PruneEmptyFolders = true
 	shown := state.visibleNodes("")
 	if len(shown) != len(nodes)-1 || shown[0].Name == "empty" {

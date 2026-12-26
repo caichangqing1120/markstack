@@ -268,6 +268,7 @@ func newDetachedWindowModel(state *model) *model {
 	child.session.NewDocumentNewline = state.preferences.NewlineForNewFiles()
 	child.session.Current().InitializeEmptyNewline(child.session.NewDocumentNewline)
 	child.settingsStore = state.settingsStore
+	child.tree.history = state.tree.history
 	child.persistence.recentStore = state.persistence.recentStore
 	child.persistence.recents = session.RecentState{
 		Workspaces: append([]string(nil), state.persistence.recents.Workspaces...),

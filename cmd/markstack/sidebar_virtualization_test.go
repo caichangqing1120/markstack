@@ -99,34 +99,34 @@ func TestSidebarTreeVirtualizesLargeFileList(t *testing.T) {
 	}
 }
 
-func TestResetTreeForWorkspaceAutoCollapsesLargeWorkspaces(t *testing.T) {
+func TestResetTreeForWorkspaceCollapsesAllSizes(t *testing.T) {
 	state := newModel()
 	root := t.TempDir()
 	state.session.Root = root
 
-	// Small workspace stays expanded.
+	// A first visit shows only the top level, even for a small workspace.
 	state.session.Nodes = []workspace.Node{
 		{Path: filepath.Join(root, "sub"), Name: "sub", Depth: 1, Dir: true},
 		{Path: filepath.Join(root, "sub", "a.md"), Name: "a.md", Depth: 2},
 	}
 	resetTreeForWorkspace(state)
-	if len(state.tree.collapsed) != 0 {
-		t.Fatalf("small workspace unexpectedly collapsed: %+v", state.tree.collapsed)
+	if shown := state.visibleNodes(""); len(shown) != 1 || shown[0].Name != "sub" {
+		t.Fatalf("small workspace expanded on first visit: %+v", shown)
 	}
 
 	// Large workspace (>200 nodes) collapses subdirectories automatically.
-	large := make([]workspace.Node, 0, autoCollapseWorkspaceThreshold+20)
+	large := make([]workspace.Node, 0, 220)
 	sub := filepath.Join(root, "repo")
 	large = append(large, workspace.Node{Path: sub, Name: "repo", Depth: 1, Dir: true})
-	for i := range autoCollapseWorkspaceThreshold + 10 {
+	for i := range 210 {
 		large = append(large, workspace.Node{Path: filepath.Join(sub, fmt.Sprintf("%d.md", i)), Name: fmt.Sprintf("%d.md", i), Depth: 2})
 	}
 	large = append(large, workspace.Node{Path: filepath.Join(root, "top.md"), Name: "top.md", Depth: 1})
 	state.session.Nodes = large
 	state.tree.scroll = 320
 	resetTreeForWorkspace(state)
-	if !state.tree.collapsed[sub] || state.tree.scroll != 0 {
-		t.Fatalf("large workspace did not collapse/reset scroll: collapsed=%v scroll=%v", state.tree.collapsed, state.tree.scroll)
+	if state.tree.expanded[sub] || state.tree.scroll != 0 {
+		t.Fatalf("large workspace did not collapse/reset scroll: expanded=%v scroll=%v", state.tree.expanded, state.tree.scroll)
 	}
 	visible := state.visibleNodes("")
 	if len(visible) != 2 || visible[0].Name != "repo" || visible[1].Name != "top.md" {

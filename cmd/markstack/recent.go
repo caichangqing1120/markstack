@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/vivaui/viva/components"
@@ -302,6 +303,7 @@ func pruneMissingRecentEntry(state *model, path string, isFile bool) {
 		if isFile {
 			state.message = state.local("文件已不存在，已从最近列表移除：", "File not found; removed from recent: ") + base
 		} else {
+			state.tree.history.Remember(path, nil)
 			state.message = state.local("文件夹已不存在，已从最近列表移除：", "Folder not found; removed from recent: ") + base
 		}
 		return
@@ -314,6 +316,7 @@ func pruneMissingRecentEntry(state *model, path string, isFile bool) {
 }
 
 func pruneAllMissingRecents(state *model) {
+	previous := state.persistence.recents.Workspaces
 	removed, err := state.persistence.recents.PruneMissing(state.persistence.recentStore)
 	if err != nil {
 		state.message = state.local("失效记录未清理：", "Could not prune missing recents: ") + err.Error()
@@ -322,6 +325,11 @@ func pruneAllMissingRecents(state *model) {
 	if removed == 0 {
 		state.message = state.local("没有发现失效的最近记录", "No missing recent items found")
 		return
+	}
+	for _, path := range previous {
+		if !slices.Contains(state.persistence.recents.Workspaces, path) {
+			state.tree.history.Remember(path, nil)
+		}
 	}
 	state.message = fmt.Sprintf(state.local("已清理 %d 条失效的最近记录", "Removed %d missing recent item(s)"), removed)
 }

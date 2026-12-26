@@ -365,7 +365,7 @@ func (state *model) paintCodeBlock(canvas *gfx.Canvas, theme ui.Theme, palette c
 	snapshot := components.CodeEditorSnapshot{
 		ID: codeInputID, Label: state.local("围栏代码编辑器", "Fenced code editor"), Value: value,
 		TabWidth: state.preferences.TabWidth(),
-		Focused:  focused, ShowCaret: focused, Wrap: !state.preferences.DisableCodeWrap,
+		Focused:  focused, ShowCaret: focused, Wrap: state.codeWrapEnabled(code.renderedIndex),
 		LineNumbers: !state.preferences.HideCodeLineNumbers, CurrentLine: true, MatchBrackets: true,
 		Placeholder: state.local("输入代码…", "Type code…"),
 		FontSize:    state.preferences.CodeFontSize(), MonoFace: state.codeFace(), Language: code.block.Code.Info,

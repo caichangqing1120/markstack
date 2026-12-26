@@ -150,7 +150,8 @@ func newModel() *model {
 			linkInput: vivaapp.TextInput{Editor: text.NewEditor("")},
 		},
 		tree: fileTreeController{
-			collapsed: make(map[string]bool),
+			expanded:  make(map[string]bool),
+			history:   &session.TreeHistory{},
 			nameInput: vivaapp.TextInput{Editor: text.NewEditor("")},
 		},
 		focusRequest:    sourceID,

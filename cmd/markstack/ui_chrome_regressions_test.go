@@ -1182,8 +1182,6 @@ func TestTruncatedWorkspaceLazyFolderExpandAndOneClickOpenAsRoot(t *testing.T) {
 		{Path: docsDir, Name: "Documents", Depth: 1, Dir: true},
 	}
 	state.session.Nodes = append([]workspace.Node(nil), truncatedShells...)
-	state.tree.collapsed[desktopDir] = true
-	state.tree.collapsed[docsDir] = true
 	state.tree.invalidateTreeCache()
 	if err := driver.Resize(1200, 780); err != nil {
 		t.Fatal(err)
@@ -1191,9 +1189,11 @@ func TestTruncatedWorkspaceLazyFolderExpandAndOneClickOpenAsRoot(t *testing.T) {
 
 	// 1. Clicking Documents lazily populates and expands its subtree on demand.
 	clickID(t, driver, folderRows.At(1))
-	if state.tree.collapsed[docsDir] {
+	if !state.tree.expanded[docsDir] {
 		t.Fatal("expected Documents to expand on click")
 	}
+	requireTreeRows(t, state, "", "Desktop", "Documents", "work")
+	clickID(t, driver, folderRows.At(2))
 	foundPlan := false
 	for _, n := range state.visible {
 		if n.Path == planPath {

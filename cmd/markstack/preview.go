@@ -156,6 +156,11 @@ func (view *previewView) localText(zh, en string) string {
 	return zh
 }
 
+type codeWrapKey struct {
+	documentID int
+	blockStart int
+}
+
 type previewView struct {
 	asyncImage              previewAsyncImageState
 	layoutKey               previewLayoutKey
@@ -198,6 +203,7 @@ type previewView struct {
 	technicalInteractive    bool
 	equalTableColumns       bool
 	codeTabSize             int
+	codeWrapOverrides       map[codeWrapKey]bool
 	passiveImages           bool
 	editingInline           int
 	composingInline         bool

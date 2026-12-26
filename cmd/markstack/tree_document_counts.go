@@ -31,6 +31,6 @@ func (t *fileTreeController) computeVisibleNodes(root, query string, pruneEmpty 
 		Filter:     query,
 		PruneEmpty: pruneEmpty,
 		Nodes:      nodes,
-		Collapsed:  t.collapsed,
+		Expanded:   t.expanded,
 	})
 }

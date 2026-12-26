@@ -269,7 +269,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	code := &state.codeBlock
 	if state.mode == renderedMode && code.active && code.documentID == current.ID && code.input != nil && code.renderedIndex >= 0 {
 		codeVal := code.input.String()
-		wrap := !state.preferences.DisableCodeWrap
+		wrap := state.codeWrapEnabled(code.renderedIndex)
 		lineNumbers := !state.preferences.HideCodeLineNumbers
 		key.codeBlockActive, key.codeBlockIndex = true, code.renderedIndex
 		key.codeBlockWrap, key.codeBlockLineNums = wrap, lineNumbers

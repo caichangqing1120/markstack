@@ -1,11 +1,20 @@
 name: MarkStack release
 
 on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Retry an unpublished stable tag from main after a workflow-only fix'
+        required: true
+        type: string
   push:
     tags: ['v*.*.*', 'beta-v*.*.*']
 
 permissions:
   contents: read
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
 
 concurrency:
   group: markstack-release-${{ startsWith(github.ref_name, 'beta-v') && 'beta' || 'stable' }}
@@ -16,16 +25,46 @@ defaults:
     shell: bash
 
 jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      commit: ${{ steps.pin.outputs.commit }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Pin release source
+        id: pin
+        run: |
+          set -euo pipefail
+          source scripts/release-tag.sh
+          markstack_parse_release_tag "$RELEASE_TAG"
+          commit=$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main && "$MARKSTACK_RELEASE_CHANNEL" == stable ]]
+            markstack_verify_tag_on_main "$commit" "$GITHUB_SHA"
+            # A retry can repair the workflow, but must use the original release inputs.
+            git diff --exit-code "$commit" "$GITHUB_SHA" -- . \
+              ':(exclude).github/workflows/release.yml' ':(exclude).github/scripts/release-manifests.test.cjs'
+          else
+            [[ "$GITHUB_REF" == "refs/tags/$RELEASE_TAG" && "$commit" == "$GITHUB_SHA" ]]
+          fi
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
   native-tests:
+    needs: source
     strategy:
       fail-fast: false
       matrix:
-        runner: [macos-14, ubuntu-24.04, windows-2025]
+        runner: [macos-15-intel, ubuntu-24.04, windows-2025]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ needs.source.outputs.commit }}
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
@@ -36,6 +75,7 @@ jobs:
           go test -tags vivahead ./cmd/markstack -run '^TestM6Driver' -count=1
 
   packages:
+    needs: source
     name: packages (${{ matrix.target }}, ${{ matrix.arch }})
     strategy:
       fail-fast: false
@@ -43,7 +83,7 @@ jobs:
         include:
           - target: darwin
             arch: all
-            runner: macos-14
+            runner: macos-15
           - target: windows
             arch: amd64
             runner: ubuntu-24.04
@@ -61,6 +101,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ needs.source.outputs.commit }}
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
@@ -101,7 +142,7 @@ jobs:
           fi
           for arch in "${target_arches[@]}"; do
             rm -rf -- dist/MarkStack.app
-            MARKSTACK_BUILD_DMG=1 bash scripts/build-release-package.sh "$TARGET" "$arch" "$GITHUB_REF_NAME" dist
+            MARKSTACK_BUILD_DMG=1 bash scripts/build-release-package.sh "$TARGET" "$arch" "$RELEASE_TAG" dist
           done
           rm -rf -- dist/MarkStack.app
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -132,7 +173,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [packages, native-tests]
+    needs: [source, packages, native-tests]
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -140,6 +181,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ needs.source.outputs.commit }}
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
         with:
@@ -156,7 +198,7 @@ jobs:
           MARKSTACK_UPDATE_PUBLIC_KEY: ${{ vars.MARKSTACK_UPDATE_PUBLIC_KEY }}
         run: |
           source scripts/release-tag.sh
-          markstack_parse_release_tag "$GITHUB_REF_NAME"
+          markstack_parse_release_tag "$RELEASE_TAG"
           release_channel=$MARKSTACK_RELEASE_CHANNEL release_version=$MARKSTACK_RELEASE_VERSION
           if [[ "$release_channel" == beta ]]; then
             published=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
@@ -170,18 +212,18 @@ jobs:
             if ! markstack_parse_release_tag "$tag" || [[ "$MARKSTACK_RELEASE_CHANNEL" != "$release_channel" ]]; then
               continue
             fi
-            if [[ "$tag" == "$GITHUB_REF_NAME" ]]; then
+            if [[ "$tag" == "$RELEASE_TAG" ]]; then
               echo 'Release already exists; refusing to replace its signed assets.' >&2
               exit 1
             fi
-            if [[ $(printf '%s\n' "$GITHUB_REF_NAME" "$tag" | sort -V | head -n1) == "$GITHUB_REF_NAME" ]]; then
+            if [[ $(printf '%s\n' "$RELEASE_TAG" "$tag" | sort -V | head -n1) == "$RELEASE_TAG" ]]; then
               echo 'Refusing to move the update feed backwards.' >&2
               exit 1
             fi
             prior_tags+=("$tag")
           done <<< "$published"
 
-          if [[ "$GITHUB_REF_NAME" == beta-v* ]] && gh release view beta >/dev/null 2>&1; then
+          if [[ "$RELEASE_TAG" == beta-v* ]] && gh release view beta >/dev/null 2>&1; then
             mkdir -p previous-feed
             gh release download beta --dir previous-feed --pattern latest.json
             old_version=$(jq -r '.latest.version' previous-feed/latest.json)
@@ -231,8 +273,8 @@ jobs:
               done
             done
           done
-          bash scripts/build-update-feed.sh "$GITHUB_REF_NAME" dist \
-            "https://github.com/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME" "${patches[@]}"
+          bash scripts/build-update-feed.sh "$RELEASE_TAG" dist \
+            "https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG" "${patches[@]}"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         if: "!startsWith(github.ref_name, 'beta-v')"
         with:
@@ -242,7 +284,7 @@ jobs:
         run: |
           set -euo pipefail
           source scripts/release-tag.sh
-          markstack_parse_release_tag "$GITHUB_REF_NAME"
+          markstack_parse_release_tag "$RELEASE_TAG"
           [[ "$MARKSTACK_RELEASE_CHANNEL" == "stable" && -n "${MARKSTACK_RELEASE_VERSION:-}" ]]
           stage="$RUNNER_TEMP/packaging-manifests"
           rm -rf "$stage"
@@ -273,8 +315,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ "$GITHUB_REF_NAME" == beta-v* ]]; then
-            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --prerelease --generate-notes
+          current=$(gh api "repos/$GITHUB_REPOSITORY/commits/refs/tags/$RELEASE_TAG" --jq .sha)
+          [[ "$current" == "$(git rev-parse HEAD)" ]] || { echo "::error::Release tag moved during the build"; exit 1; }
+          if [[ "$RELEASE_TAG" == beta-v* ]]; then
+            gh release create "$RELEASE_TAG" dist/* --verify-tag --prerelease --generate-notes
             if gh release view beta >/dev/null 2>&1; then
               gh release upload beta dist/latest.json dist/latest.json.sig --clobber
             else
@@ -282,19 +326,20 @@ jobs:
                 --prerelease --title 'MarkStack beta update feed' --notes 'Signed update pointer for beta builds.'
             fi
           else
-            gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --latest \
-              --title "$GITHUB_REF_NAME" --notes-file dist/release-notes.md
+            gh release create "$RELEASE_TAG" dist/* --verify-tag --latest \
+              --title "$RELEASE_TAG" --notes-file dist/release-notes.md
           fi
 
   cnb:
     name: Copy the release to CNB
     if: github.repository == 'caichangqing1120/markstack'
-    needs: publish
-    runs-on: macos-14
+    needs: [source, publish]
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ needs.source.outputs.commit }}
           fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
@@ -321,16 +366,17 @@ jobs:
           else
             git fetch --force --tags origin '+refs/heads/main:refs/remotes/origin/main'
           fi
+          [[ "$(git rev-parse --verify "refs/tags/$RELEASE_TAG^{commit}")" == "$(git rev-parse HEAD)" ]]
           git push cnb "refs/remotes/origin/main:refs/heads/main" || git push cnb "HEAD:refs/heads/main" || true
-          git push cnb --force "refs/tags/${GITHUB_REF_NAME}:refs/tags/${GITHUB_REF_NAME}"
+          git push cnb --force "refs/tags/${RELEASE_TAG}:refs/tags/${RELEASE_TAG}"
 
           dir="$RUNNER_TEMP/cnb"
           mkdir -p "$dir/assets"
-          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" \
             --json tagName,name,body,targetCommitish,isPrerelease > "$dir/release.json"
-          gh release download "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --dir "$dir/assets"
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir "$dir/assets"
 
-          if [[ "$GITHUB_REF_NAME" == beta-v* ]]; then
+          if [[ "$RELEASE_TAG" == beta-v* ]]; then
             node scripts/sync-cnb-release.mjs \
               --github-release "$dir/release.json" \
               --assets-dir "$dir/assets"

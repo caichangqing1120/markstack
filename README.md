@@ -21,14 +21,14 @@ English | [简体中文](README.zh-CN.md)
 
 Try the sample documents in [examples/long-form-sample.md](examples/long-form-sample.md) and [examples/中文长文示例.md](examples/中文长文示例.md).
 
-## What's New in v1.2.23
+## What's New in v1.2.24
 
-- Choose persistent unordered and ordered list marker styles from the formatting toolbar without rewriting the source Markdown.
-- Select contiguous table rows or columns with Shift and drag the range safely as one transaction.
-- Merge Files and Outline into the left sidebar with a setting, while keeping backlinks, tags and AI in the right pane.
-- TIFF image import and MarkVerse-style PDF pagination regressions are included in this release.
+- The file tree opens collapsed and remembers each workspace's folder expansion choices across restarts.
+- Truncated large directories continue scanning when an expanded branch is reopened instead of staying partial.
+- Code wrapping can be toggled per code block without changing the global preference or Markdown source.
+- TIFF image import and MarkVerse-style PDF pagination regressions remain covered across macOS, Windows and Linux CI.
 
-See the bilingual [release notes](CHANGELOG.md#v1223) for details.
+See the bilingual [release notes](CHANGELOG.md#v1224) for details.
 
 ## Screenshots
 

@@ -21,14 +21,14 @@
 
 可直接打开仓库自带的双语长文示例体验：[examples/中文长文示例.md](examples/中文长文示例.md) ｜ [examples/long-form-sample.md](examples/long-form-sample.md)。
 
-## v1.2.23 更新
+## v1.2.24 更新
 
-- 工具栏支持持久化的无序和有序列表样式选择，选择样式不会改写原 Markdown。
-- 按住 Shift 可连续选择表格行或列，并安全拖动整段重排。
-- 设置项支持将文件和目录合并到左侧栏，反链、标签和 AI 仍保留在右侧面板。
-- 本版本包含 TIFF 图片导入和 MarkVerse 风格 PDF 分页回归。
+- 文件树首次打开默认收起，并按工作区记住目录展开选择，重启后仍可恢复。
+- 大目录的已展开不完整分支会在重新打开时继续补扫，不会停留在部分文件列表。
+- 代码块换行支持按块切换，不改变全局偏好或原 Markdown。
+- TIFF 图片导入和 MarkVerse 风格 PDF 分页回归继续覆盖 macOS、Windows 和 Linux CI。
 
-完整内容见[双语更新记录](CHANGELOG.md#v1223)。
+完整内容见[双语更新记录](CHANGELOG.md#v1224)。
 
 ## 界面预览
 

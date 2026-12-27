@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.2.24
+
+### 核心升级亮点（中文）
+
+- **文件树首次打开默认收起，并记住每个工作区的展开选择。** 关闭重开、切换工作区和重启应用后恢复。搜索只临时展开匹配路径，目录改名、删除和延迟扫描会同步维护状态。
+- **大目录截断恢复更稳。** 已加载但不完整的目录在再次展开时会继续补扫，不会停留在旧的部分文件列表。
+- **代码块换行改为按块切换。** 工具栏切换只影响当前代码块，其他代码块和全局偏好保持不变，切换不会改写 Markdown 原文。
+- **跨平台回归继续收口。** 保留 TIFF 图片导入与安全限制，补齐 MarkVerse 风格 PDF 长代码和长引用跨页回归，并通过 macOS、Windows、Linux CI。
+
+---
+
+### Highlights (English)
+
+- **The file tree opens collapsed and remembers expansion per workspace.** Choices survive reopen, workspace switches and application restarts. Search expands matching paths temporarily, while rename, deletion and deferred scans keep the saved state consistent.
+- **Truncated large directories recover more reliably.** An expanded directory with an incomplete snapshot continues scanning when reopened instead of staying stuck on a partial file list.
+- **Code wrapping is scoped per block.** The toolbar changes only the current code block, leaves other blocks and the global preference untouched, and never rewrites the Markdown source.
+- **Cross-platform coverage is tighter.** TIFF import and safety limits remain covered, MarkVerse-style long-code and long-blockquote PDF pagination regressions are included, and macOS, Windows and Linux CI passed.
+
 ## v1.2.23
 
 ### 核心升级亮点（中文）

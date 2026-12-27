@@ -83,7 +83,7 @@ jobs:
         include:
           - target: darwin
             arch: all
-            runner: macos-15
+            runner: macos-15-intel
           - target: windows
             arch: amd64
             runner: ubuntu-24.04

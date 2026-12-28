@@ -161,7 +161,7 @@ func (state *model) applyFileAction() {
 		}
 		if oldPath != "" && resultPath != "" && oldPath != resultPath {
 			state.rewriteWorkspaceMarkdownLinks(oldPath, resultPath)
-			state.tree.rebaseCollapsedNodes(oldPath, resultPath)
+			state.tree.rebaseExpandedNodes(oldPath, resultPath)
 			recentErr = state.persistence.recents.RewritePaths(state.persistence.recentStore, oldPath, resultPath)
 			state.navHistory.rename(oldPath, resultPath)
 			state.persistence.sessionWriter.markDirty()
@@ -217,25 +217,16 @@ func migrateSnapshotBuckets(store session.SnapshotStore, oldPath, newPath string
 	}
 }
 
-func (state *fileTreeController) rebaseCollapsedNodes(oldPath, newPath string) {
-	updated := make(map[string]bool, len(state.collapsed))
-	for path, value := range state.collapsed {
+func (state *fileTreeController) rebaseExpandedNodes(oldPath, newPath string) {
+	state.history.RewritePaths(oldPath, newPath)
+	updated := make(map[string]bool, len(state.expanded))
+	for path, value := range state.expanded {
 		if workspace.HasPathPrefix(path, oldPath) {
 			path = workspace.RebasePath(path, oldPath, newPath)
 		}
 		updated[path] = value
 	}
-	state.collapsed = updated
-	if len(state.lazyExpanded) > 0 {
-		lazy := make(map[string]bool, len(state.lazyExpanded))
-		for path, value := range state.lazyExpanded {
-			if workspace.HasPathPrefix(path, oldPath) {
-				path = workspace.RebasePath(path, oldPath, newPath)
-			}
-			lazy[path] = value
-		}
-		state.lazyExpanded = lazy
-	}
+	state.expanded = updated
 	state.invalidateTreeCache()
 }
 
@@ -251,14 +242,10 @@ func (state *model) confirmTreeTrash() {
 	}
 	old := state.tree.fileActionTarget
 	recentErr := state.persistence.recents.RewritePaths(state.persistence.recentStore, old, "")
-	for path := range state.tree.collapsed {
+	state.tree.history.RewritePaths(old, "")
+	for path := range state.tree.expanded {
 		if workspace.HasPathPrefix(path, old) {
-			delete(state.tree.collapsed, path)
-		}
-	}
-	for path := range state.tree.lazyExpanded {
-		if workspace.HasPathPrefix(path, old) {
-			delete(state.tree.lazyExpanded, path)
+			delete(state.tree.expanded, path)
 		}
 	}
 	state.tree.invalidateTreeCache()

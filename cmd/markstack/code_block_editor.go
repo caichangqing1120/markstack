@@ -87,6 +87,43 @@ var (
 	codeLanguageBackdropID  = controlTree.ID(page, "code-language-backdrop")
 )
 
+func (state *model) codeWrapEnabled(index int) bool {
+	enabled := !state.preferences.DisableCodeWrap
+	current := state.session.Current()
+	if current == nil || index < 0 || index >= len(state.parsed.Blocks) || state.parsed.Blocks[index].Kind != markdown.Code {
+		return enabled
+	}
+	if override, ok := state.preview.codeWrapOverrides[codeWrapKey{documentID: current.ID, blockStart: state.parsed.Blocks[index].Start}]; ok {
+		return override
+	}
+	return enabled
+}
+
+func (state *model) toggleCodeWrap(index int) {
+	current := state.session.Current()
+	if current == nil || index < 0 || index >= len(state.parsed.Blocks) || state.parsed.Blocks[index].Kind != markdown.Code {
+		return
+	}
+	if state.preview.codeWrapOverrides == nil {
+		state.preview.codeWrapOverrides = make(map[codeWrapKey]bool)
+	}
+	key := codeWrapKey{documentID: current.ID, blockStart: state.parsed.Blocks[index].Start}
+	next := !state.codeWrapEnabled(index)
+	if next == !state.preferences.DisableCodeWrap {
+		delete(state.preview.codeWrapOverrides, key)
+	} else {
+		state.preview.codeWrapOverrides[key] = next
+	}
+	if len(state.preview.codeWrapOverrides) > 128 {
+		for old := range state.preview.codeWrapOverrides {
+			delete(state.preview.codeWrapOverrides, old)
+			break
+		}
+	}
+	state.preview.layoutKey = previewLayoutKey{}
+	state.invalidator.Invalidate()
+}
+
 func (state *codeBlockEditor) codeBlockComposing() bool {
 	if state.input == nil {
 		return false
@@ -327,19 +364,19 @@ func (state *model) onCodeControl(target gfx.ID) gfx.EventResult {
 		return state.deleteCodeBlock(false)
 	}
 	_, lines := target.In(codeLineNumberButtons)
-	_, wrap := target.In(codeWrapButtons)
+	wrapIndex, wrap := target.In(codeWrapButtons)
 	if lines || wrap {
 		if focus := state.pendingFormatCompositionFocus(); !focus.IsZero() {
 			return gfx.EventResult{Handled: true, Focus: focus}
 		}
-		state.cmdReg().changeFormatPreference(func(next *session.Preferences) {
-			if lines {
+		if lines {
+			state.cmdReg().changeFormatPreference(func(next *session.Preferences) {
 				next.HideCodeLineNumbers = !next.HideCodeLineNumbers
-			}
-			if wrap {
-				next.DisableCodeWrap = !next.DisableCodeWrap
-			}
-		})
+			})
+		}
+		if wrap {
+			state.toggleCodeWrap(wrapIndex)
+		}
 		result := gfx.EventResult{Handled: true, Repaint: true}
 		if state.codeBlock.active {
 			result.Focus = codeInputID
@@ -445,7 +482,7 @@ func (state *model) paintCodeControls(canvas *gfx.Canvas, theme ui.Theme, palett
 			}
 			control(codeExitButtons.At(index), exitWidth, exitCaption, state.local("下方新段落", "Paragraph below"), gfx.Icon{}, false, false, false)
 			if layout.width >= 280 {
-				control(codeWrapButtons.At(index), 40, state.local("换行", "Wrap"), state.local("自动换行", "Word wrap"), gfx.Icon{}, true, !state.preferences.DisableCodeWrap, false)
+				control(codeWrapButtons.At(index), 40, state.local("换行", "Wrap"), state.local("自动换行", "Word wrap"), gfx.Icon{}, true, state.codeWrapEnabled(index), false)
 				lineCaption, lineWidth := "#", float32(28)
 				if layout.width >= max(360, palette.scaled(320)) {
 					lineCaption, lineWidth = state.local("行号", "Lines"), 40

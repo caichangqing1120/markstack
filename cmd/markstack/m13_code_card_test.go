@@ -119,7 +119,7 @@ func TestM13HeaderTogglesCopyFeedbackAndExit(t *testing.T) {
 	}
 	clickID(t, driver, codeLineNumberButtons.At(0))
 	clickID(t, driver, codeWrapButtons.At(0))
-	if !state.preferences.HideCodeLineNumbers || !state.preferences.DisableCodeWrap || state.preview.blocks[0].editorHeight >= wrappedHeight || state.codeBlock.view.ScrollY() != 0 || state.codeBlock.view.ScrollX() <= 0 || m12Hit(t, driver, codeLineNumberButtons.At(0)).Checked || m12Hit(t, driver, codeWrapButtons.At(0)).Checked {
+	if !state.preferences.HideCodeLineNumbers || state.preferences.DisableCodeWrap || state.preview.blocks[0].editorHeight >= wrappedHeight || state.codeBlock.view.ScrollY() != 0 || state.codeBlock.view.ScrollX() <= 0 || m12Hit(t, driver, codeLineNumberButtons.At(0)).Checked || m12Hit(t, driver, codeWrapButtons.At(0)).Checked {
 		t.Fatal("header toggles did not update the editor and their checked state")
 	}
 	if state.session.Current().Text() != source || driver.Snapshot().Focused != codeInputID {
@@ -646,4 +646,34 @@ func m12HitMaybe(frame app.Snapshot, id gfx.ID) (gfx.Hit, bool) {
 		}
 	}
 	return gfx.Hit{}, false
+}
+
+func TestCodeWrapToggleIsScopedPerBlockAndDoesNotChangePreference(t *testing.T) {
+	state, driver := testDriver(t)
+	line := strings.Repeat("example() ", 32)
+	source := "```js\n" + line + "\n```\n\n```go\n" + line + "\n```\n"
+	state.session.Current().Replace(source)
+	clickID(t, driver, renderedModeID)
+	clickID(t, driver, renderedRows.At(0))
+	if !m12Hit(t, driver, codeWrapButtons.At(0)).Checked {
+		t.Fatal("first code block did not inherit the default wrap state")
+	}
+	clickID(t, driver, codeWrapButtons.At(0))
+	if m12Hit(t, driver, codeWrapButtons.At(0)).Checked {
+		t.Fatal("first block did not keep its unwrapped override")
+	}
+	if state.preferences.DisableCodeWrap {
+		t.Fatal("per-block toggle changed the global code-wrap preference")
+	}
+	clickID(t, driver, renderedRows.At(1))
+	if !m12Hit(t, driver, codeWrapButtons.At(1)).Checked {
+		t.Fatal("second code block inherited the first block override")
+	}
+	clickID(t, driver, codeWrapButtons.At(1))
+	if m12Hit(t, driver, codeWrapButtons.At(1)).Checked {
+		t.Fatal("second block did not keep its independent override")
+	}
+	if state.session.Current().Text() != source {
+		t.Fatal("per-block wrap toggles changed Markdown source")
+	}
 }

@@ -240,7 +240,7 @@ func TestFileTreeRenameDistinguishesTargetFromSourceConflict(test *testing.T) {
 	}
 }
 
-func TestFileTreeRenameRebasesCollapsedFolderState(t *testing.T) {
+func TestFileTreeRenameRebasesExpandedFolderState(t *testing.T) {
 	root := t.TempDir()
 	if err := os.Mkdir(filepath.Join(root, "notes"), 0755); err != nil {
 		t.Fatal(err)
@@ -250,8 +250,7 @@ func TestFileTreeRenameRebasesCollapsedFolderState(t *testing.T) {
 		t.Fatalf("workspace changed=%v err=%v", changed, err)
 	}
 	old := filepath.Join(state.session.Root, "notes")
-	state.tree.collapsed[old] = true
-	state.tree.selection = old
+	toggleOrExpandTreeFolder(state, state.session.Nodes[0])
 	if err := driver.Resize(740, 520); err != nil {
 		t.Fatal(err)
 	}
@@ -267,11 +266,15 @@ func TestFileTreeRenameRebasesCollapsedFolderState(t *testing.T) {
 		t.Fatal(err)
 	}
 	newPath := filepath.Join(state.session.Root, "archive")
-	if !state.tree.collapsed[newPath] || state.tree.collapsed[old] || state.tree.selection != newPath {
-		t.Fatalf("collapsed folder not rebased: collapsed=%+v selection=%q", state.tree.collapsed, state.tree.selection)
+	if !state.tree.expanded[newPath] || state.tree.expanded[old] || state.tree.selection != newPath {
+		t.Fatalf("expanded folder not rebased: expanded=%+v selection=%q", state.tree.expanded, state.tree.selection)
 	}
 	if info, err := os.Stat(newPath); err != nil || !info.IsDir() {
 		t.Fatalf("renamed folder=%v err=%v", info, err)
+	}
+	resetTreeForWorkspace(state)
+	if !state.tree.expanded[newPath] || state.tree.expanded[old] {
+		t.Fatalf("restored stale folder after rename: %v", state.tree.expanded)
 	}
 }
 

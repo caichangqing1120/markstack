@@ -10,6 +10,7 @@ import (
 	_ "image/jpeg"
 	"image/png"
 
+	_ "golang.org/x/image/tiff"
 	_ "golang.org/x/image/webp"
 )
 
@@ -58,7 +59,7 @@ func ProbeDimensions(data []byte) (int, int, error) {
 	if !ValidDimensions(config.Width, config.Height) {
 		return 0, 0, ErrTooLarge
 	}
-	if format != "png" && format != "jpeg" && format != "gif" && format != "webp" {
+	if format != "png" && format != "jpeg" && format != "gif" && format != "webp" && format != "tiff" {
 		return 0, 0, image.ErrFormat
 	}
 	return config.Width, config.Height, nil
@@ -90,7 +91,7 @@ func Decode(data []byte) (image.Image, string, error) {
 	if !ValidDimensions(config.Width, config.Height) {
 		return nil, format, ErrTooLarge
 	}
-	if format != "png" && format != "jpeg" && format != "gif" && format != "webp" {
+	if format != "png" && format != "jpeg" && format != "gif" && format != "webp" && format != "tiff" {
 		return nil, format, image.ErrFormat
 	}
 	decoded, _, err := image.Decode(bytes.NewReader(data))
@@ -122,7 +123,7 @@ func ForExport(data []byte) ([]byte, string, error) {
 	if err != nil {
 		return nil, format, err
 	}
-	if format != "webp" && format != "svg" {
+	if format != "webp" && format != "svg" && format != "tiff" {
 		return data, format, nil
 	}
 	var output bytes.Buffer

@@ -78,7 +78,7 @@ func applyTabRename(state *model) {
 			}
 			if rel, relErr := filepath.Rel(root, oldPath); relErr == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 				state.rewriteWorkspaceMarkdownLinks(oldPath, newPath)
-				state.tree.rebaseCollapsedNodes(oldPath, newPath)
+				state.tree.rebaseExpandedNodes(oldPath, newPath)
 				if state.tree.selection == oldPath || state.tree.selection == beforeDocPath {
 					state.tree.selection = newPath
 				}

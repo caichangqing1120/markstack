@@ -495,6 +495,12 @@ func paintTableCellHits(state *model, canvas *gfx.Canvas, palette colors, blockI
 		for column, width := range table.columns {
 			cellIndex := row*len(table.columns) + column
 			bounds := ui.Rect{X: x + offsetX, Y: y + layout.top + offsetY, Width: width, Height: height}
+			if state.table.active && state.table.renderedIndex == blockIndex {
+				first, last := tableSelectionRange(&state.table, state.table.selectionAxis)
+				if state.table.selectionAxis == tableSelectionRows && row > 0 && row >= first && row <= last || state.table.selectionAxis == tableSelectionColumns && column >= first && column <= last {
+					canvas.Fill(bounds.Inset(gfx.All(1)), palette.accent.WithAlpha(.10))
+				}
+			}
 			if hoverCell && (row == hovered/len(table.columns) || column == hovered%len(table.columns)) {
 				canvas.Fill(bounds.Inset(gfx.All(1)), palette.accent.WithAlpha(.055))
 				if cellIndex == hovered {

@@ -156,6 +156,11 @@ func (view *previewView) localText(zh, en string) string {
 	return zh
 }
 
+type codeWrapKey struct {
+	documentID int
+	blockStart int
+}
+
 type previewView struct {
 	asyncImage              previewAsyncImageState
 	layoutKey               previewLayoutKey
@@ -165,6 +170,8 @@ type previewView struct {
 	documentID              int
 	readingTheme            string
 	bodyFont                string
+	unorderedListStyle      listStyle
+	orderedListStyle        listStyle
 	fontFace                gfx.FontFace
 	codeFace                gfx.MonoFace
 	codeSize                float32
@@ -196,6 +203,7 @@ type previewView struct {
 	technicalInteractive    bool
 	equalTableColumns       bool
 	codeTabSize             int
+	codeWrapOverrides       map[codeWrapKey]bool
 	passiveImages           bool
 	editingInline           int
 	composingInline         bool
@@ -213,6 +221,7 @@ type previewLayoutKey struct {
 	width, size, scale                     float32
 	readingTheme, lineSpacing, editorWidth string
 	bodyFont                               string
+	unorderedListStyle, orderedListStyle   listStyle
 	fontFace                               gfx.FontFace
 	codeFace                               gfx.MonoFace
 	codeSize                               float32
@@ -321,7 +330,7 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 	}
 	styleKey := previewStyleKey{
 		documentID: view.documentID, width: width, size: style.Size, lineHeight: style.LineHeight,
-		scale: canvas.PixelScale(), readingTheme: view.readingTheme, bodyFont: view.bodyFont, night: view.night, cjkSpacing: view.cjkVisualSpacing, mode: view.mode, monoFace: style.MonoFace,
+		scale: canvas.PixelScale(), readingTheme: view.readingTheme, bodyFont: view.bodyFont, unorderedListStyle: view.unorderedListStyle, orderedListStyle: view.orderedListStyle, night: view.night, cjkSpacing: view.cjkVisualSpacing, mode: view.mode, monoFace: style.MonoFace,
 		fontFace: view.fontFace, codeSize: view.codeSize, fontGeneration: canvas.FontGeneration(),
 		technicalInteractive: view.technicalInteractive,
 		equalTableColumns:    view.equalTableColumns, codeTabSize: style.TabWidth,

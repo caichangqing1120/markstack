@@ -95,8 +95,8 @@ type findController struct {
 // fileTreeController owns workspace sidebar tree expansion, inline rename, and trash confirmation state.
 type fileTreeController struct {
 	dropActive         bool
-	collapsed          map[string]bool
-	lazyExpanded       map[string]bool
+	expanded           map[string]bool
+	history            *session.TreeHistory
 	actionNode         string
 	scroll             float32
 	rect               ui.Rect

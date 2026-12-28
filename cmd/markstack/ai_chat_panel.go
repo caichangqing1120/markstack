@@ -131,6 +131,10 @@ func (ctrl aiController) selectRightPane(tab string) {
 		ctrl.restoreAIChatFocus()
 	}
 	ctrl.state.aiChat.selected = tab == "ai"
+	ctrl.state.panes.RightPane = tab
+	if ctrl.state.preferences.OutlineInSidebar && tab == "outline" {
+		ctrl.state.sidebarTab = "outline"
+	}
 	ctrl.state.panels.backlinks.selected = tab == "backlinks"
 	ctrl.state.tags.selected = tab == "tags"
 	ctrl.state.panels.backlinks.rows, ctrl.state.tags.rows, ctrl.state.outlinePanel.rowsRect = ui.Rect{}, ui.Rect{}, ui.Rect{}
@@ -152,6 +156,14 @@ func (ctrl aiController) toggleOutlinePane() {
 		ctrl.selectRightPane("outline")
 	} else {
 		ctrl.state.panes.Outline = !ctrl.state.panes.Outline
+		if ctrl.state.preferences.OutlineInSidebar {
+			if ctrl.state.panes.Outline {
+				ctrl.state.panes.RightPane = "outline"
+				ctrl.state.sidebarTab = "outline"
+			} else {
+				ctrl.state.sidebarTab = "files"
+			}
+		}
 		if ctrl.state.panes.Outline && ctrl.state.aiChat.selected {
 			ctrl.selectRightPane("outline")
 		}

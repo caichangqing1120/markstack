@@ -25,13 +25,14 @@ Try the sample documents in [examples/long-form-sample.md](examples/long-form-sa
 
 The [Lithe community plugin](plugin/lithe/README.md) opens a native Markdown tab. Open a local Markdown file, choose **MarkStack** in the right tool window and select **Open in MarkStack**. Lithe loads the native view from `lib/markstack.dylib`, `lib/markstack.so` or `lib/markstack.dll` and starts the packaged local process `bin/backend` (`bin/backend.exe` on Windows). The plugin uses Lithe's document buffer, permission prompts and save operations. It needs no network access or separate MarkStack installation.
 
-## What's New in v1.2.22
+## What's New in v1.2.24
 
-- The workbench now uses a more consistent icon language with clearer optical centering, selected states and hover feedback across files, editing, tables, export and settings.
-- Settings navigation exposes proper tab semantics, selected state and accessible names for keyboard and screen-reader users.
-- Knowledge Graph automatically fits and recenters global and local views when they open, while preserving manual zoom and panning.
+- The file tree opens collapsed and remembers each workspace's folder expansion choices across restarts.
+- Truncated large directories continue scanning when an expanded branch is reopened instead of staying partial.
+- Code wrapping can be toggled per code block without changing the global preference or Markdown source.
+- TIFF image import and MarkVerse-style PDF pagination regressions remain covered across macOS, Windows and Linux CI.
 
-See the bilingual [release notes](CHANGELOG.md#v1222) for details.
+See the bilingual [release notes](CHANGELOG.md#v1224) for details.
 
 ## Screenshots
 

@@ -4,8 +4,9 @@
 package treeindex
 
 import (
+	"io/fs"
+	"maps"
 	"path/filepath"
-	"slices"
 	"strings"
 	"unsafe"
 
@@ -25,7 +26,7 @@ type Query struct {
 	Filter     string
 	PruneEmpty bool
 	Nodes      []workspace.Node
-	Collapsed  map[string]bool
+	Expanded   map[string]bool
 }
 
 // Index caches the filtered visible tree rows and per-directory document counts
@@ -108,7 +109,7 @@ func FilterVisible(q Query, counts map[string]DocumentCount) []workspace.Node {
 			collapsedDepth = 0
 		}
 		shown = append(shown, node)
-		if node.Dir && q.Collapsed[node.Path] {
+		if node.Dir && !q.Expanded[node.Path] {
 			collapsedDepth = node.Depth
 		}
 	}
@@ -140,7 +141,7 @@ func (idx *Index) Visible(q Query) []workspace.Node {
 		Filter:     query,
 		PruneEmpty: q.PruneEmpty,
 		Nodes:      nodes,
-		Collapsed:  q.Collapsed,
+		Expanded:   q.Expanded,
 	}, idx.counts)
 	idx.visible = shown
 	idx.valid = true
@@ -205,53 +206,111 @@ func FolderChildRange(nodes []workspace.Node, folderPath string) (idx, childEnd 
 	return -1, -1, false
 }
 
-// SpliceSubtree marks nodes[folderIdx].ChildrenComplete and inserts subNodes
-// immediately after folderIdx in a new slice.
-func SpliceSubtree(nodes []workspace.Node, folderIdx int, subNodes []workspace.Node, complete bool) []workspace.Node {
-	nodes[folderIdx].ChildrenComplete = complete
-	spliced := make([]workspace.Node, 0, len(nodes)+len(subNodes))
-	spliced = append(spliced, nodes[:folderIdx+1]...)
-	spliced = append(spliced, subNodes...)
-	spliced = append(spliced, nodes[folderIdx+1:]...)
-	return spliced
+// ExpandFolder loads only the clicked branch, including any remembered
+// descendants which became visible when their parent was reopened.
+func ExpandFolder(nodes []workspace.Node, path string, expanded map[string]bool, scanLimit int) ([]workspace.Node, error) {
+	idx, end, found := FolderChildRange(nodes, path)
+	if !found {
+		return nodes, fs.ErrNotExist
+	}
+	folder := nodes[idx]
+	children := nodes[idx+1 : end]
+	load := !folder.ChildrenComplete
+	if load {
+		var err error
+		children, err = workspace.ScanSubtree(folder.Path, folder.Depth+1, scanLimit)
+		if err != nil {
+			return nodes, err
+		}
+		folder.ChildrenComplete = len(children) < scanLimit
+	}
+	restored := MergeLazyExpanded(children, expanded, scanLimit, workspace.ScanSubtree)
+	if !load && unsafe.SliceData(restored) == unsafe.SliceData(children) {
+		return nodes, nil
+	}
+	out := make([]workspace.Node, 0, len(nodes)-(end-idx-1)+len(restored))
+	out = append(out, nodes[:idx]...)
+	out = append(out, folder)
+	out = append(out, restored...)
+	return append(out, nodes[end:]...), nil
 }
 
-// MergeLazyExpanded re-applies lazily expanded subtrees onto a freshly scanned
-// workspace node list, pruning entries that no longer exist in scanned.
+// PruneMissing removes stale choices only when the corresponding branch was
+// scanned. An incomplete directory may still contain remembered descendants.
+func PruneMissing(nodes []workspace.Node, expanded map[string]bool) bool {
+	if len(expanded) == 0 {
+		return false
+	}
+	missing := maps.Clone(expanded)
+	incomplete := make(map[string]bool)
+	for _, node := range nodes {
+		if !node.Dir {
+			continue
+		}
+		delete(missing, node.Path)
+		if len(missing) == 0 {
+			return false
+		}
+		if !node.ChildrenComplete {
+			incomplete[node.Path] = true
+		}
+	}
+	before := len(expanded)
+paths:
+	for path := range missing {
+		for dir := filepath.Dir(path); dir != filepath.Dir(dir); dir = filepath.Dir(dir) {
+			if incomplete[dir] {
+				continue paths
+			}
+		}
+		delete(expanded, path)
+	}
+	return len(expanded) != before
+}
+
+// MergeLazyExpanded walks the scanner's pre-order output. Only visible,
+// explicitly opened directory shells can trigger I/O, never a saved path
+// alone. Bound the extra nodes across all restored branches as well.
 func MergeLazyExpanded(
 	scanned []workspace.Node,
-	collapsed, lazyExpanded map[string]bool,
+	expanded map[string]bool,
 	scanLimit int,
 	scanSubtree func(path string, depth, limit int) ([]workspace.Node, error),
 ) []workspace.Node {
-	if len(lazyExpanded) == 0 || scanSubtree == nil {
+	if len(expanded) == 0 || scanSubtree == nil || scanLimit <= 0 {
 		return scanned
 	}
-	paths := make([]string, 0, len(lazyExpanded))
-	for p := range lazyExpanded {
-		paths = append(paths, p)
-	}
-	slices.SortFunc(paths, func(a, b string) int {
-		if len(a) != len(b) {
-			return len(a) - len(b)
-		}
-		return strings.Compare(a, b)
-	})
 	nodes := scanned
-	for _, path := range paths {
-		idx, childEnd, found := FolderChildRange(nodes, path)
-		if !found {
-			delete(lazyExpanded, path)
+	remaining := workspace.MaxScanNodes
+	for index := 0; index < len(nodes) && remaining > 0; index++ {
+		node := nodes[index]
+		if !node.Dir {
 			continue
 		}
-		if collapsed[path] || childEnd > idx+1 {
+		childEnd := index + 1
+		for childEnd < len(nodes) && nodes[childEnd].Depth > node.Depth {
+			childEnd++
+		}
+		if !expanded[node.Path] {
+			index = childEnd - 1
 			continue
 		}
-		subNodes, err := scanSubtree(path, nodes[idx].Depth+1, scanLimit)
+		if node.ChildrenComplete {
+			continue
+		}
+		limit := min(scanLimit, remaining)
+		sub, err := scanSubtree(node.Path, node.Depth+1, limit)
 		if err != nil {
 			continue
 		}
-		nodes = SpliceSubtree(nodes, idx, subNodes, len(subNodes) < scanLimit)
+		complete := len(sub) < limit
+		replaced := make([]workspace.Node, 0, len(nodes)-(childEnd-index-1)+len(sub))
+		replaced = append(replaced, nodes[:index+1]...)
+		replaced[index].ChildrenComplete = complete
+		replaced = append(replaced, sub...)
+		replaced = append(replaced, nodes[childEnd:]...)
+		nodes = replaced
+		remaining -= len(sub)
 	}
 	return nodes
 }

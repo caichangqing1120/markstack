@@ -261,15 +261,16 @@ func (state *model) enableSessionManifest(store session.SessionStore, restore bo
 		}
 		state.resetDocumentView()
 		state.message = message
-		if state.session.Root != "" {
-			resetTreeForWorkspace(state)
-		}
 		if state.session.Current().Kind == workspace.RichHTMLKind {
 			state.mode = renderedMode
 		}
 		if len(warnings) > 0 {
 			state.message = fmt.Sprintf(state.local("会话恢复跳过 %d 个不可用标签", "Session restore skipped %d unavailable tabs"), len(warnings))
 		}
+	}
+	state.tree.history = store.OpenTreeHistory()
+	if state.session.Root != "" {
+		resetTreeForWorkspace(state)
 	}
 	if !restore && state.session.Current() != nil {
 		restoreLongDocument(state)
@@ -365,7 +366,7 @@ func (state *model) stopSessionManifest() error {
 	}
 	state.persistence.sessionWriter.lastKey.valid = false
 	state.scheduleSessionManifest()
-	err := state.persistence.sessionWriter.Close()
+	err := errors.Join(state.persistence.sessionWriter.Close(), state.tree.history.Close())
 	state.persistence.sessionWriter = nil
 	return err
 }

@@ -131,8 +131,7 @@ func closeWorkspace(state *model) bool {
 	state.tree.dismissMenu()
 	state.cancelFileAction()
 	state.tree.selection = ""
-	state.tree.collapsed = make(map[string]bool)
-	state.tree.lazyExpanded = nil
+	state.tree.expanded = make(map[string]bool)
 	state.tree.resetTreeCache()
 	state.tree.scroll = 0
 	state.visible = nil

@@ -23,14 +23,14 @@ function requiredAssetNames(version) {
 const releaseWorkflowPath = path.join(repoRoot, ".github", "workflows", "release.yml");
 const ciWorkflowPath = path.join(repoRoot, ".github", "workflows", "ci.yml");
 
-function extractPackagingStepScript(workflow) {
-	const marker = "      - name: Generate and verify packaging manifests\n";
+function extractPackagingStepScript(workflow, name = "Generate and verify packaging manifests") {
+	const marker = "      - name: " + name + "\n";
 	const start = workflow.indexOf(marker);
-	assert.ok(start >= 0, "packaging manifest step not found in release.yml");
+	assert.ok(start >= 0, name + " step not found in release.yml");
 	const after = workflow.slice(start + marker.length);
 	const runMarker = "        run: |\n";
 	const runStart = after.indexOf(runMarker);
-	assert.ok(runStart >= 0, "packaging manifest step has no run script");
+	assert.ok(runStart >= 0, name + " step has no run script");
 	const rest = after.slice(runStart + runMarker.length).split("\n");
 	const lines = [];
 	for (const line of rest) {
@@ -78,7 +78,7 @@ function runStepScript(t, root, tag, script) {
 	const env = { ...process.env };
 	delete env.MARKSTACK_RELEASE_VERSION;
 	delete env.MARKSTACK_RELEASE_CHANNEL;
-	env.GITHUB_REF_NAME = tag;
+	env.RELEASE_TAG = tag;
 	env.RUNNER_TEMP = path.join(root, "runner-temp");
 	fs.mkdirSync(env.RUNNER_TEMP, { recursive: true });
 	return spawnSync("bash", ["-c", script], { cwd: root, env, encoding: "utf8" });
@@ -91,7 +91,7 @@ test("release workflow wires self-contained stable packaging manifests and ci fe
 		"- uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce",
 		'if: "!startsWith(github.ref_name, \'beta-v\')"',
 		"source scripts/release-tag.sh",
-		'markstack_parse_release_tag "$GITHUB_REF_NAME"',
+		'markstack_parse_release_tag "$RELEASE_TAG"',
 		'[[ "$MARKSTACK_RELEASE_CHANNEL" == "stable" && -n "${MARKSTACK_RELEASE_VERSION:-}" ]]',
 		"node scripts/sync-packaging-manifests.mjs --version \"$MARKSTACK_RELEASE_VERSION\" --checksums dist/SHA256SUMS --root \"$stage\"",
 		"node scripts/sync-packaging-manifests.mjs --version \"$MARKSTACK_RELEASE_VERSION\" --checksums dist/SHA256SUMS --root \"$stage\" --check",
@@ -170,4 +170,58 @@ test("repository packaging placeholders and release tags stay untouched", () => 
 	const tags = spawnSync("git", ["-C", repoRoot, "tag", "-l", "v1.3.0", "beta-v1.3.0"], { encoding: "utf8" });
 	assert.equal(tags.status, 0);
 	assert.equal(tags.stdout.trim(), "", "test fixture tags must not exist in the repository");
+});
+
+test("release retries use the tagged code and reject changed source or an untrusted ref", (t) => {
+	const workflow = fs.readFileSync(releaseWorkflowPath, "utf8");
+	const pin = extractPackagingStepScript(workflow, "Pin release source");
+	assert.doesNotMatch(workflow, /macos-14\b|\$\{?GITHUB_REF_NAME\b/);
+	assert.equal(workflow.split("ref: ${{ needs.source.outputs.commit }}").length - 1, 4);
+	assert.match(workflow, /needs: \[source, packages, native-tests\]/);
+	const { root } = makeFixture(t);
+	function git(...args) {
+		const r = spawnSync("git", args, { cwd: root, encoding: "utf8" });
+		assert.equal(r.status, 0, r.stderr);
+		return r.stdout.trim();
+	}
+	git("init", "-q", "-b", "main");
+	git("config", "user.name", "test");
+	git("config", "user.email", "test@example.com");
+	git("add", "scripts");
+	git("commit", "-qm", "initial");
+	const sha = git("rev-parse", "HEAD");
+	git("tag", "-a", "v1.3.0", "-m", "stable");
+	git("tag", "beta-v1.3.0");
+	const output = path.join(root, "output");
+	function resolve(tag, ref = "refs/heads/main", event = "workflow_dispatch") {
+		fs.writeFileSync(output, "");
+		const r = spawnSync("bash", ["-e", "-c", pin], {
+			cwd: root, encoding: "utf8",
+			env: { ...process.env, RELEASE_TAG: tag, GITHUB_REF: ref, GITHUB_EVENT_NAME: event,
+				GITHUB_SHA: git("rev-parse", "HEAD"), GITHUB_OUTPUT: output },
+		});
+		assert.notEqual(r.status, null, String(r.error));
+		if (r.status !== 0) assert.equal(fs.readFileSync(output, "utf8"), "");
+		return r.status;
+	}
+	assert.equal(resolve("v1.3.0", "refs/tags/v1.3.0", "push"), 0);
+	assert.equal(resolve("beta-v1.3.0", "refs/tags/beta-v1.3.0", "push"), 0);
+	fs.mkdirSync(path.join(root, ".github/workflows"), { recursive: true });
+	fs.writeFileSync(path.join(root, ".github/workflows/release.yml"), workflow);
+	git("add", ".github");
+	git("commit", "-qm", "repair workflow");
+	assert.equal(resolve("v1.3.0"), 0);
+	assert.equal(fs.readFileSync(output, "utf8").trim(), "commit=" + sha);
+	for (const tag of ["", "main", "beta-v1.3.0", "v1.3.0^{}", "v1.3.1"]) assert.notEqual(resolve(tag), 0);
+	assert.notEqual(resolve("v1.3.0", "refs/heads/topic"), 0);
+	assert.notEqual(resolve("v1.3.0", "refs/tags/v1.3.0", "push"), 0);
+	git("checkout", "-qb", "side");
+	git("commit", "--allow-empty", "-qm", "outside main");
+	git("tag", "v1.3.2");
+	git("checkout", "-q", "main");
+	assert.notEqual(resolve("v1.3.2"), 0);
+	fs.writeFileSync(path.join(root, "app.go"), "package main\n");
+	git("add", "app.go");
+	git("commit", "-qm", "different application");
+	assert.notEqual(resolve("v1.3.0"), 0);
 });

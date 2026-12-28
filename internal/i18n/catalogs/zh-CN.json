@@ -2485,5 +2485,13 @@
   "manuscript_audit.kind_broken_link": "跨章断链",
   "manuscript_audit.kind_duplicate_anchor": "重复锚点",
   "manuscript_audit.kind_terminology": "术语规范",
-  "manuscript_audit.kind_casing_drift": "大小写漂移"
+  "manuscript_audit.kind_casing_drift": "大小写漂移",
+  "ui.list.style.close": "关闭列表样式",
+  "ui.list.style.unordered": "无序列表样式",
+  "ui.list.style.ordered": "有序列表样式",
+  "settings.workbench.merge_outline_sidebar": "将目录合并到文件侧栏",
+  "settings.workbench.merge_outline_sidebar_hint": "在左侧以文件 / 目录标签切换，避免三栏并列",
+  "ui.sidebar.files_hint": "文件侧栏",
+  "ui.sidebar.outline": "目录",
+  "ui.outline.document": "文档目录"
 }

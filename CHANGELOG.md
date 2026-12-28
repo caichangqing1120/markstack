@@ -1,5 +1,43 @@
 # Changelog
 
+## v1.2.24
+
+### 核心升级亮点（中文）
+
+- **文件树首次打开默认收起，并记住每个工作区的展开选择。** 关闭重开、切换工作区和重启应用后恢复。搜索只临时展开匹配路径，目录改名、删除和延迟扫描会同步维护状态。
+- **大目录截断恢复更稳。** 已加载但不完整的目录在再次展开时会继续补扫，不会停留在旧的部分文件列表。
+- **代码块换行改为按块切换。** 工具栏切换只影响当前代码块，其他代码块和全局偏好保持不变，切换不会改写 Markdown 原文。
+- **跨平台回归继续收口。** 保留 TIFF 图片导入与安全限制，补齐 MarkVerse 风格 PDF 长代码和长引用跨页回归，并通过 macOS、Windows、Linux CI。
+
+---
+
+### Highlights (English)
+
+- **The file tree opens collapsed and remembers expansion per workspace.** Choices survive reopen, workspace switches and application restarts. Search expands matching paths temporarily, while rename, deletion and deferred scans keep the saved state consistent.
+- **Truncated large directories recover more reliably.** An expanded directory with an incomplete snapshot continues scanning when reopened instead of staying stuck on a partial file list.
+- **Code wrapping is scoped per block.** The toolbar changes only the current code block, leaves other blocks and the global preference untouched, and never rewrites the Markdown source.
+- **Cross-platform coverage is tighter.** TIFF import and safety limits remain covered, MarkVerse-style long-code and long-blockquote PDF pagination regressions are included, and macOS, Windows and Linux CI passed.
+
+## v1.2.23
+
+### 核心升级亮点（中文）
+
+- **列表排版样式可选。** 工具栏新增无序与有序列表样式选择器，支持圆点、方块、三角、星号、字母和中文序号等样式。样式偏好会持久化，选择样式不会改写原 Markdown。
+- **表格支持连续行列多选和安全拖拽。** 按住 Shift 可扩展连续行或列选择，拖动后整段移动，保留表头、对齐方式、BOM、换行符和未触及单元格内容，文档状态变化时会自动取消不安全操作。
+- **文件与目录可以合并到左侧栏。** 新增设置项，可在左侧通过“文件 / 目录”标签切换，反链、标签和 AI 面板仍保持独立的右侧布局。
+- **出版分页回归更完整。** 增加长代码块和长引用跨页回归，确认代码、引用和尾部正文在 MarkVerse 风格分页场景下都能保留。
+- **媒体与跨平台验证继续收口。** 延续 TIFF 图片导入支持，并通过全仓 Go 测试、仓库策略、AST ratchet 以及 Windows/Linux 交叉构建。
+
+---
+
+### Highlights (English)
+
+- **Choose list marker styles.** The toolbar now offers unordered and ordered list style pickers with bullet, square, triangle, star, alphabetic and Chinese numbering styles. Choices are persisted without rewriting the source Markdown.
+- **Select and safely reorder contiguous table rows and columns.** Hold Shift to extend a row or column selection, then drag the range as one transaction. Headers, alignment markers, BOM, line endings and untouched cell content are preserved, and unsafe context changes cancel the drag.
+- **Merge files and outline into the left sidebar.** A new setting adds Files and Outline tabs to the left sidebar while backlinks, tags and the AI panel remain available in the independent right pane.
+- **Broader publication pagination coverage.** Added long-code and long-blockquote cross-page regressions to keep code, quotes and trailing body text intact in the MarkVerse-style pagination scenario.
+- **Continued media and cross-platform coverage.** TIFF image import remains included, with the full Go test suite, repository policy, AST ratchet and Windows/Linux cross-builds passing.
+
 ## v1.2.22
 
 ### 核心升级亮点（中文）

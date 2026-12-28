@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"maps"
 	"os"
 	"runtime"
 	"sync"
@@ -15,6 +16,7 @@ import (
 	"markstack/internal/mcpbridge"
 	"markstack/internal/syncbackup"
 	"markstack/internal/workspace"
+	"markstack/internal/workspace/treeindex"
 )
 
 type WindowDocumentIdentity struct {
@@ -128,13 +130,14 @@ func loadStartupCredentialsFromDisk(ctx context.Context) loadedStartupCredential
 }
 
 func (d *desktopWindowState) startDeferredWorkspaceScan(state *model, scanFn func(string) ([]workspace.Node, error)) {
-	if d == nil || state == nil || state.session.Root == "" || len(state.session.Nodes) > 0 {
+	if d == nil || state == nil || state.session.Root == "" || state.session.Nodes != nil {
 		return
 	}
 	if scanFn == nil {
 		scanFn = workspace.Scan
 	}
 	root := state.session.Root
+	expanded := maps.Clone(state.tree.expanded)
 	coord := d.ensureStartupCoord()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
@@ -152,11 +155,15 @@ func (d *desktopWindowState) startDeferredWorkspaceScan(state *model, scanFn fun
 		if err != nil || ctx.Err() != nil || state.runtime.isClosed() {
 			return
 		}
+		// A restored branch may require extra disk reads in a truncated workspace.
+		// Finish those on the scanner, without racing the UI's live choices.
+		nodes = treeindex.MergeLazyExpanded(nodes, expanded, lazySubtreeScanLimit, workspace.ScanSubtree)
 		_ = state.dispatchUIAsync(ctx, func() {
-			if state.runtime.isClosed() || state.session.Root != root {
+			if state.runtime.isClosed() || state.session.Root != root || state.session.Nodes != nil {
 				return
 			}
-			state.session.Nodes = mergeLazyExpandedSubtrees(state, nodes)
+			state.tree.pruneMissing(root, nodes)
+			state.session.Nodes = nodes
 			state.tree.resetTreeCache()
 			state.invalidator.Invalidate()
 		})

@@ -31,7 +31,8 @@ func (s *State[M, ID]) PanTabs(count int, delta float32) bool {
 // Panes stores the user's preferred widths independently from the actual
 // space in the current frame. An outline and a chat share the right slot.
 type Panes struct {
-	Sidebar, Outline                      bool
+	Sidebar, Outline, OutlineInSidebar    bool
+	RightPane                             string
 	SidebarWidth, OutlineWidth, ChatWidth float32
 }
 
@@ -55,7 +56,7 @@ func (p Panes) Widths(viewport float32, chat bool) (left, right float32) {
 		left = sidebarWidth(viewport, preferred)
 	}
 	remaining := viewport - left
-	if !p.Outline || remaining <= 620 || !chat && remaining <= 770 {
+	if !p.Outline || p.OutlineInSidebar && p.RightPane == "outline" || remaining <= 620 || !chat && remaining <= 770 {
 		return left, 0
 	}
 	preferred, fallback := p.OutlineWidth, float32(184)

@@ -56,6 +56,7 @@ func TestSidebarTreeRightClickRenameAndFolderActions(t *testing.T) {
 		t.Fatal(err)
 	}
 	clickID(t, driver, openFolderID)
+	clickID(t, driver, folderRows.At(0))
 	clickID(t, driver, fileRows.At(0))
 
 	// Right-click folder row exposes New File / New Folder / Rename / Copy Path / Reveal / Trash.

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/vivaui/viva/components"
@@ -34,67 +35,62 @@ func paintSidebarBrand(canvas *gfx.Canvas, palette colors, bounds ui.Rect, local
 }
 
 const (
-	autoCollapseWorkspaceThreshold = 200
-	lazySubtreeScanLimit           = 2000
-	lazySubtreeAutoCollapseLimit   = 60
+	sidebarTabsHeight    = float32(34)
+	lazySubtreeScanLimit = 2000
+)
+
+var (
+	sidebarFilesTabID   = controlTree.ID(page, "sidebar-files-tab")
+	sidebarOutlineTabID = controlTree.ID(page, "sidebar-outline-tab")
 )
 
 func resetTreeForWorkspace(state *model) {
-	state.tree.collapsed = make(map[string]bool)
-	state.tree.lazyExpanded = nil
+	state.tree.expanded = state.tree.history.Expanded(state.session.Root)
+	// A nil snapshot means the first scan was deferred. An empty slice is a completed scan.
+	if state.session.Nodes != nil {
+		state.session.Nodes = mergeLazyExpandedSubtrees(state, state.session.Nodes)
+	}
 	state.tree.scroll = 0
 	state.tree.resetTreeCache()
-	if len(state.session.Nodes) > autoCollapseWorkspaceThreshold {
-		for _, node := range state.session.Nodes {
-			if node.Dir {
-				state.tree.collapsed[node.Path] = true
-			}
-		}
-	}
 	if len(state.session.Nodes) >= workspace.MaxScanNodes {
 		state.message = fmt.Sprintf(state.local("工作区文件较多，已跳过依赖/构建目录并仅加载前 %d 项（建议打开具体子目录）", "Large workspace: skipped dependency/build folders and loaded first %d items (consider opening a subfolder)"), workspace.MaxScanNodes)
 	}
 }
+
 func toggleOrExpandTreeFolder(state *model, node workspace.Node) {
-	state.tree.selection = node.Path
-	if state.tree.collapsed == nil {
-		state.tree.collapsed = make(map[string]bool)
+	tree := &state.tree
+	tree.selection = node.Path
+	// Filtering reveals the ancestors of matches without editing the saved tree.
+	if strings.TrimSpace(state.searchInput.Editor.String()) != "" {
+		return
 	}
-	wasCollapsed := state.tree.collapsed[node.Path]
-	idx, childEnd, found := treeindex.FolderChildRange(state.session.Nodes, node.Path)
-	hasChildren := found && childEnd > idx+1
-	if wasCollapsed || !hasChildren {
-		if !hasChildren && found {
-			if subNodes, err := workspace.ScanSubtree(node.Path, node.Depth+1, lazySubtreeScanLimit); err == nil {
-				if len(subNodes) > lazySubtreeAutoCollapseLimit {
-					for _, sub := range subNodes {
-						if sub.Dir && sub.Depth > node.Depth {
-							state.tree.collapsed[sub.Path] = true
-						}
-					}
-				}
-				state.session.Nodes = treeindex.SpliceSubtree(state.session.Nodes, idx, subNodes, len(subNodes) < lazySubtreeScanLimit)
-				if state.tree.lazyExpanded == nil {
-					state.tree.lazyExpanded = make(map[string]bool)
-				}
-				state.tree.lazyExpanded[node.Path] = true
-				state.tree.collapsed[node.Path] = false
-				state.tree.invalidateTreeCache()
-				return
-			}
-		}
-		if wasCollapsed {
-			state.tree.collapsed[node.Path] = false
-			state.tree.invalidateTreeCache()
+	if tree.expanded[node.Path] {
+		delete(tree.expanded, node.Path)
+	} else {
+		nodes, err := treeindex.ExpandFolder(state.session.Nodes, node.Path, tree.expanded, lazySubtreeScanLimit)
+		if err != nil {
+			state.message = err.Error()
 			return
 		}
+		state.session.Nodes = nodes
+		tree.expanded[node.Path] = true
 	}
-	state.tree.collapsed[node.Path] = !wasCollapsed
-	state.tree.invalidateTreeCache()
+	tree.history.Remember(state.session.Root, tree.expanded)
+	tree.invalidateTreeCache()
 }
+
 func mergeLazyExpandedSubtrees(state *model, scanned []workspace.Node) []workspace.Node {
-	return treeindex.MergeLazyExpanded(scanned, state.tree.collapsed, state.tree.lazyExpanded, lazySubtreeScanLimit, workspace.ScanSubtree)
+	nodes := treeindex.MergeLazyExpanded(scanned, state.tree.expanded, lazySubtreeScanLimit, workspace.ScanSubtree)
+	state.tree.pruneMissing(state.session.Root, nodes)
+	return nodes
 }
+
+func (tree *fileTreeController) pruneMissing(root string, nodes []workspace.Node) {
+	if treeindex.PruneMissing(nodes, tree.expanded) {
+		tree.history.Remember(root, tree.expanded)
+	}
+}
+
 func visibleTreeRowRange(count int, scroll, viewportH, rowH float32) (int, int) {
 	if count <= 0 || viewportH <= 0 || rowH <= 0 {
 		return 0, 0
@@ -133,6 +129,22 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 	}
 	paintSidebarBrand(canvas, palette, bounds, local, reserveRight)
 	iconButton(canvas, sidebarToggleID, icons.PanelLeft, "", state.preferences.Shortcuts.Hint(local("收起侧边栏", "Hide sidebar"), keybindings.ViewSidebar), ui.Rect{X: bounds.Width - 36, Y: (topBarHeight - 26) / 2, Width: 26, Height: 26}, true, false, palette, func() { state.panes.Sidebar = false })
+	mergedOutline := state.preferences.OutlineInSidebar && state.panes.Outline && state.panes.RightPane == "outline" && state.session.Root != ""
+	contentTop := float32(topBarHeight)
+	if mergedOutline {
+		paintSegmentedControl(canvas, ui.Rect{X: 8, Y: contentTop + 3, Width: max(80, bounds.Width-16), Height: 27}, state.sidebarTab, []settingOption{
+			{sidebarFilesTabID, "files", local("文件", "Files"), local("文件侧栏", "File sidebar")},
+			{sidebarOutlineTabID, "outline", local("目录", "Outline"), local("文档目录", "Document outline")},
+		}, true, palette, func(value string) {
+			state.sidebarTab = value
+			state.invalidator.Invalidate()
+		})
+		contentTop += sidebarTabsHeight
+		if state.sidebarTab == "outline" {
+			state.paintOutline(canvas, theme, palette, ui.Rect{X: 0, Y: contentTop, Width: bounds.Width - 1, Height: max(0, bounds.Height-contentTop)})
+			return
+		}
+	}
 
 	const footerHeight = float32(40)
 	footerTop := bounds.Y + bounds.Height - footerHeight
@@ -141,14 +153,14 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 	if state.session.Root == "" {
 		iconButton(canvas, workspaceOpenID, icons.Search, "", local("工作区全文搜索", "Search workspace content"), ui.Rect{X: bounds.Width - 66, Y: (topBarHeight - 26) / 2, Width: 26, Height: 26}, false, false, palette, state.openWorkspaceSearch)
 		state.tree.nameRect = ui.Rect{}
-		emptyTop := float32(topBarHeight + 8)
+		emptyTop := contentTop + 8
 		query := state.searchInput.Editor.String()
 		if canvas.Focused() == searchID || state.focusRequest == searchID || query != "" {
 			searchW := max(40, bounds.Width-20)
 			if query != "" {
 				searchW = max(40, bounds.Width-46)
 			}
-			searchBounds := ui.Rect{X: 10, Y: topBarHeight + 6, Width: searchW, Height: 28}
+			searchBounds := ui.Rect{X: 10, Y: contentTop + 6, Width: searchW, Height: 28}
 			searchTheme := theme
 			searchTheme.Metrics.FontSizeM = palette.textSize(12)
 			focused := canvas.Focused() == searchID
@@ -176,7 +188,7 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 	}
 
 	// Workspace header row: Folder switcher dropdown trigger + compact New File / New Folder / Refresh
-	headerY := float32(topBarHeight + 6)
+	headerY := contentTop + 6
 	state.tree.paintWorkspaceHeader(state, canvas, palette, bounds, headerY)
 
 	// Unified search bar: single rounded filter container with leading search icon, optional clear button, and embedded [全文] pill
@@ -247,6 +259,7 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 	treeTop = state.paintStandaloneDocuments(canvas, palette, ui.Rect{X: 6, Y: treeTop, Width: bounds.Width - 12})
 	state.tree.rect = ui.Rect{X: 6, Y: treeTop, Width: bounds.Width - 12, Height: max(0, footerTop-treeTop-6)}
 	state.visible = state.visibleNodes(query)
+	filtering := strings.TrimSpace(query) != ""
 	rowH := palette.scaled(sidebarRowHeight)
 	state.tree.scroll = max(0, min(state.tree.scroll, max(0, float32(len(state.visible))*rowH-state.tree.rect.Height)))
 
@@ -302,7 +315,7 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 			index := folderIndex
 			folderIndex++
 			selected := state.tree.selection == node.Path
-			expanded := !state.tree.collapsed[node.Path]
+			expanded := filtering || state.tree.expanded[node.Path]
 			mark := canvas.Mark()
 			row := tree.Item(components.TreeItem{
 				ID: folderRows.At(index), DisclosureID: folderRows.At(index + 100000), Label: node.Name,

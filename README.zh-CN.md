@@ -25,13 +25,14 @@
 
 [Lithe 社区插件](plugin/lithe/README.md) 提供原生 Markdown 排版标签页。打开本地项目中的 Markdown 文件，从右侧 MarkStack 工具窗口点「打开排版页」。Lithe 加载原生视图 `lib/markstack.dylib`、`lib/markstack.so` 或 `lib/markstack.dll`，并启动包内的本地后端 `bin/backend`（Windows 为 `bin/backend.exe`）。文档读写和保存由 Lithe 管理，无需联网或安装 MarkStack 独立版。
 
-## v1.2.22 更新
+## v1.2.24 更新
 
-- 工作台统一了文件、编辑、表格、导出和设置图标的视觉语言，选中态、悬停态和光学居中更清晰。
-- 设置导航补齐 Tab 语义、选中状态和可读名称，更适合键盘和读屏操作。
-- 知识图谱打开时会自动适配节点范围并居中，全局和局部视图在小窗口中更容易阅读，同时保留手动缩放和拖拽。
+- 文件树首次打开默认收起，并按工作区记住目录展开选择，重启后仍可恢复。
+- 大目录的已展开不完整分支会在重新打开时继续补扫，不会停留在部分文件列表。
+- 代码块换行支持按块切换，不改变全局偏好或原 Markdown。
+- TIFF 图片导入和 MarkVerse 风格 PDF 分页回归继续覆盖 macOS、Windows 和 Linux CI。
 
-完整内容见[双语更新记录](CHANGELOG.md#v1222)。
+完整内容见[双语更新记录](CHANGELOG.md#v1224)。
 
 ## 界面预览
 

@@ -446,6 +446,12 @@ func (m menuBarController) paintMarkdownMenu(canvas *gfx.Canvas, theme ui.Theme,
 	case formatTableTriggerID:
 		m.paintFormatTableGrid(canvas, palette, viewport)
 		return
+	case formatBulletListID:
+		m.paintListStylePopover(canvas, palette, viewport, false)
+		return
+	case formatOrderedListID:
+		m.paintListStylePopover(canvas, palette, viewport, true)
+		return
 	default:
 		return
 	}
@@ -546,6 +552,69 @@ func (m menuBarController) paintMarkdownMenu(canvas *gfx.Canvas, theme ui.Theme,
 		canvas.PushFocusScope(options.Scope)
 		canvas.SetInitialFocus(first)
 		canvas.PopFocusScope()
+	}
+}
+
+func (m menuBarController) paintListStylePopover(canvas *gfx.Canvas, palette colors, viewport ui.Rect, ordered bool) {
+	state := m.state
+	styles := []listStyle{listStyleDisc, listStyleCircle, listStyleSquare, listStyleTriangle, listStyleDiamond, listStyleStar, listStyleDash, listStyleCheck}
+	if ordered {
+		styles = []listStyle{listStyleOrderedDot, listStyleOrderedParen, listStyleLowerDot, listStyleLowerParen, listStyleUpperDot, listStyleUpperParen, listStyleChinese, listStyleChineseParen}
+	}
+	const cols, cardW, cardH, gap, pad = 4, float32(92), float32(54), float32(6), float32(8)
+	rows := (len(styles) + cols - 1) / cols
+	width := float32(cols)*cardW + float32(cols-1)*gap + 2*pad
+	height := float32(rows)*cardH + float32(rows-1)*gap + 2*pad + 24
+	box := ui.Rect{X: max(6, min(state.chrome.formatMenu.anchor.X, viewport.Width-width-6)), Y: state.chrome.formatMenu.anchor.Y + state.chrome.formatMenu.anchor.Height + 5, Width: width, Height: height}
+	canvas.PushLayer(layerDropdownMenu)
+	defer canvas.PopLayer()
+	canvas.HitWithOptions(markdownMenuBackdropID, viewport, state.local("关闭列表样式", "Close list styles"), gfx.HitOptions{SkipFocus: true})
+	paintPopoverSurface(canvas, palette, box)
+	title := state.local("无序列表样式", "Bullet list style")
+	if ordered {
+		title = state.local("有序列表样式", "Ordered list style")
+	}
+	canvas.Label(title, ui.Rect{X: box.X + pad, Y: box.Y + 4, Width: width - 2*pad, Height: 18}, gfx.TextStyle{Size: palette.textSize(11), Weight: gfx.WeightSemibold, Color: palette.muted})
+	cardIDs := controlTree.Sub(page, controlTree.Name("list-style-card"))
+	for i, style := range styles {
+		r, c := i/cols, i%cols
+		card := ui.Rect{X: box.X + pad + float32(c)*(cardW+gap), Y: box.Y + 25 + float32(r)*(cardH+gap), Width: cardW, Height: cardH}
+		selected := (ordered && listMarkerStyle(state, true) == style) || (!ordered && listMarkerStyle(state, false) == style)
+		if selected {
+			canvas.RoundedBorder(card, radiusSM, 1.5, palette.accent.WithAlpha(.55), palette.selected)
+		} else {
+			canvas.RoundedBorder(card, radiusSM, 1, palette.border, palette.elevated)
+		}
+		if canvas.Hovered() == cardIDs.At(i) {
+			canvas.Rounded(card, radiusSM, palette.hover)
+		}
+		for sample := 0; sample < 3; sample++ {
+			marker := unorderedMarker(style, sample)
+			if ordered {
+				marker = orderedMarker(style, sample+1, sample)
+			}
+			markerStyle := gfx.TextStyle{Size: palette.textSize(11), Weight: gfx.WeightMedium, Color: palette.ink}
+			markerW := canvas.TextWidthStyle(marker, markerStyle)
+			canvas.Label(marker, ui.Rect{X: card.X + 8 - markerW, Y: card.Y + 7 + float32(sample)*13, Width: markerW + 2, Height: 13}, markerStyle)
+			lineX := card.X + 13
+			lineW := card.Width - 23 - float32(sample)*5
+			canvas.Rounded(ui.Rect{X: lineX, Y: card.Y + 11 + float32(sample)*13, Width: max(8, lineW), Height: 4}, 2, palette.borderControl.WithAlpha(.75))
+		}
+		id := cardIDs.At(i)
+		canvas.HitWithOptions(id, card, string(style), gfx.HitOptions{Role: gfx.RoleButton, Hint: string(style), Selected: selected})
+		if canvas.Clicked(id) {
+			chosen := style
+			canvas.AfterPaint(func() {
+				next := state.preferences
+				if ordered {
+					next.OrderedListStyle = string(chosen)
+				} else {
+					next.UnorderedListStyle = string(chosen)
+				}
+				state.changeSettings(next)
+				m.dismissMarkdownMenu()
+			})
+		}
 	}
 }
 

@@ -20,6 +20,34 @@ type tableReorder struct {
 	origin   ui.Point
 	target   int
 	line     ui.Rect
+	first    int
+	last     int
+	axis     tableSelectionAxis
+}
+
+type tableSelectionAxis uint8
+
+const (
+	tableSelectionNone tableSelectionAxis = iota
+	tableSelectionRows
+	tableSelectionColumns
+)
+
+func tableSelectionRange(table *tableEditor, axis tableSelectionAxis) (int, int) {
+	if table.selectionAxis != axis {
+		if axis == tableSelectionRows {
+			return table.row, table.row
+		}
+		return table.column, table.column
+	}
+	return min(table.selectionAnchor, table.selectionLead), max(table.selectionAnchor, table.selectionLead)
+}
+
+func setTableSelection(table *tableEditor, axis tableSelectionAxis, index int, extend bool) {
+	if !extend || table.selectionAxis != axis {
+		table.selectionAnchor = index
+	}
+	table.selectionAxis, table.selectionLead = axis, index
 }
 
 func canReorderTable(s *model) bool {
@@ -109,6 +137,17 @@ func onTableReorderPointer(s *model, event gfx.PointerEvent) gfx.EventResult {
 			grip: event.Target, pointer: event.PointerID, document: s.session.Current(), source: t.source,
 			viewport: s.previewRect, scroll: s.previewScroll, origin: ui.Point{X: event.X, Y: event.Y}, target: -1,
 		}
+		axis, index := tableSelectionRows, t.row
+		if event.Target == tableColumnGripID {
+			axis, index = tableSelectionColumns, t.column
+		}
+		first, last := tableSelectionRange(t, axis)
+		keepRange := t.selectionAxis == axis && index >= first && index <= last
+		if !keepRange || event.Modifiers&gfx.ModifierShift != 0 {
+			setTableSelection(t, axis, index, event.Modifiers&gfx.ModifierShift != 0)
+		}
+		t.reorder.axis = axis
+		t.reorder.first, t.reorder.last = tableSelectionRange(t, axis)
 		return result
 	}
 	drag := t.reorder
@@ -126,7 +165,7 @@ func onTableReorderPointer(s *model, event gfx.PointerEvent) gfx.EventResult {
 	if event.Kind == gfx.PointerUp {
 		t.reorder = nil
 		if drag.target >= 0 && event.Button == gfx.PointerButtonPrimary {
-			return moveActiveTable(s, drag.grip, drag.target)
+			return moveSelectedTable(s, drag)
 		}
 	}
 	return result
@@ -149,7 +188,9 @@ func (drag *tableReorder) update(s *model, p ui.Point) {
 	}
 	sizes, at, from, pos := layout.columns, left, t.column, p.X
 	if rows {
-		sizes, at, from, pos = layout.rows, top, t.row, p.Y
+		sizes, at, from, pos = layout.rows, top, drag.first, p.Y
+	} else if drag.axis == tableSelectionColumns {
+		from = drag.first
 	}
 	if pos < at {
 		return
@@ -160,6 +201,9 @@ func (drag *tableReorder) update(s *model, p ui.Point) {
 			continue
 		}
 		if i == from || rows && i == 0 {
+			return
+		}
+		if drag.first <= i && i <= drag.last {
 			return
 		}
 		if i > from {
@@ -179,8 +223,35 @@ func (drag *tableReorder) update(s *model, p ui.Point) {
 }
 
 func onTableGripKey(s *model, event gfx.KeyEvent) gfx.EventResult {
-	if event.Modifiers != 0 {
+	if event.Modifiers&^gfx.ModifierShift != 0 {
 		return gfx.EventResult{}
+	}
+	if event.Modifiers&gfx.ModifierShift != 0 {
+		axis, index := tableSelectionRows, s.table.row
+		if event.Target == tableColumnGripID {
+			axis, index = tableSelectionColumns, s.table.column
+		}
+		delta := -1
+		if event.Key == gfx.KeyDown || event.Key == gfx.KeyRight {
+			delta = 1
+		}
+		if axis == tableSelectionRows && event.Key != gfx.KeyUp && event.Key != gfx.KeyDown || axis == tableSelectionColumns && event.Key != gfx.KeyLeft && event.Key != gfx.KeyRight {
+			return gfx.EventResult{}
+		}
+		index += delta
+		layout := &s.preview.blocks[s.table.renderedIndex].table
+		if axis == tableSelectionRows && (index < 1 || index >= len(layout.rows)) || axis == tableSelectionColumns && (index < 0 || index >= len(layout.columns)) {
+			return gfx.EventResult{Handled: true, Focus: event.Target, Repaint: true}
+		}
+		if s.table.selectionAxis != axis {
+			s.table.selectionAxis = axis
+			s.table.selectionAnchor = s.table.row
+			if axis == tableSelectionColumns {
+				s.table.selectionAnchor = s.table.column
+			}
+		}
+		setTableSelection(&s.table, axis, index, true)
+		return gfx.EventResult{Handled: true, Focus: event.Target, Repaint: true}
 	}
 	var result gfx.EventResult
 	switch event.Key {
@@ -229,6 +300,42 @@ func moveActiveTable(s *model, grip gfx.ID, target int) gfx.EventResult {
 		column = target
 	}
 	patch, err := markdownedit.MoveTable([]byte(t.source), t.block, t.row, t.column, row, column)
+	if err != nil {
+		s.message = s.local("无法安全移动，请检查表格格式", "Cannot move safely. Check the table format.")
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: tableInputID}
+	}
+	return finishTablePatch(s, s.session.Current(), patch)
+}
+
+func moveSelectedTable(s *model, drag *tableReorder) gfx.EventResult {
+	if drag == nil || drag.first == drag.last {
+		return moveActiveTable(s, drag.grip, drag.target)
+	}
+	if !canReorderTable(s) || drag.target < 0 {
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: tableInputID}
+	}
+	t := &s.table
+	layout := &s.preview.blocks[t.renderedIndex].table
+	if drag.target >= drag.first && drag.target <= drag.last {
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: tableInputID}
+	}
+	insertAt := drag.target
+	if drag.target > drag.last {
+		insertAt -= drag.last - drag.first + 1
+	}
+	var patch markdownedit.TablePatch
+	var err error
+	if drag.axis == tableSelectionRows {
+		if drag.first < 1 || drag.last >= len(layout.rows) {
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: tableInputID}
+		}
+		patch, err = markdownedit.MoveTableRows([]byte(t.source), t.block, drag.first, drag.last, insertAt, t.column)
+	} else {
+		if drag.first < 0 || drag.last >= len(layout.columns) {
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: tableInputID}
+		}
+		patch, err = markdownedit.MoveTableColumns([]byte(t.source), t.block, drag.first, drag.last, insertAt, t.row)
+	}
 	if err != nil {
 		s.message = s.local("无法安全移动，请检查表格格式", "Cannot move safely. Check the table format.")
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: tableInputID}

@@ -6,7 +6,7 @@ const (
 	ID       = "io.github.caichangqing1120.markstack"
 	ViewID   = ID + ".editor"
 	Function = "markstack.document"
-	Version  = "0.1.0"
+	Version  = "0.2.0"
 	// Keep ordinary documents on one continuous native scroll surface. This
 	// only widens the projection window. The host snapshot remains bounded.
 	PageSize = 64

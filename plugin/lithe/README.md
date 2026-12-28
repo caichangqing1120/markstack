@@ -1,6 +1,22 @@
 # MarkStack for Lithe
 
-在 Lithe 的中央标签页阅读和分段编辑本地 Markdown。插件沿用 Lithe 的项目树、源码标签页、保存设置和撤销历史。需要手动安装并打开排版页。首版没有导出、发布、同步和 AI 功能。
+在 Lithe 的中央标签页阅读和分段编辑本地 Markdown。插件沿用 Lithe 的项目树、源码标签页、保存设置和撤销历史。需要手动安装并打开排版页。当前版本没有导出、发布、同步和 AI 功能。
+
+## 0.2.0 更新说明
+
+**编辑长文时，翻页次数更少了。** 排版编辑页从每页 12 个内容块增加到 64 个。标题、段落、列表项等都算内容块。一篇有 40 个内容块的文章，之前分成 4 页，现在可以在一页里从头滚到尾。第 65 个内容块从下一页开始。
+
+**段落输入框更轻了。** 编辑时采用透明背景，去掉常规边框和圆角。仍然点段落左侧的铅笔开始编辑，点「完成」查看排版。输入法、撤销和保存仍由 Lithe 提供。
+
+本次更新没有新增权限或全局快捷键。文档快照上限仍为 128 KiB，单段输入上限为 64 KiB。请在源码页处理拆段、清空整段等结构性修改。
+
+## What’s new in 0.2.0
+
+**Fewer page turns while editing.** Each editing page now holds up to 64 content blocks, up from 12. Headings, paragraphs and list items count as blocks. A 40-block article now fits on one scrollable page instead of four. Block 65 starts the next page.
+
+**A lighter paragraph editor.** The active field now has a transparent background with no regular border or rounded corners. Click the pencil beside a paragraph to edit it, then choose **Done** to see the formatting. Lithe still handles text input, undo and saving.
+
+No new permissions or global shortcuts are required. The limits remain 128 KiB per document snapshot and 64 KiB per paragraph input. Use the source tab for structural edits such as splitting or deleting an entire paragraph.
 
 ## 安装与开始写作
 
@@ -33,7 +49,7 @@
 
 ## 当前范围
 
-- 在 Apple 芯片 Mac 上验证了 Lithe Desktop 0.8.39 和 0.9.0。当前源码的编辑页每页最多显示 64 个块，已发布的 0.1.0 安装包每页为 12 个块。支持普通段落、标题、引用、列表、任务勾选、部分行内样式和可安全改写的围栏代码块。
+- 在 Apple 芯片 Mac 上验证了 Lithe Desktop 0.8.39 和 0.9.0。编辑页每页最多显示 64 个内容块。支持普通段落、标题、引用、列表、任务勾选、部分行内样式和可安全改写的围栏代码块。
 - 文档包含单独的 CR 换行时请使用源码页。支持 LF、CRLF 和这两者的混排。文档快照最多 128 KiB，原生输入框一次最多返回 64 KiB 的 UTF-8 文本。超长段落、复杂嵌套或不能保留原始标记的修改请用源码页处理。超限粘贴不会以截断内容替换原稿。
 - 复杂 HTML、图片、表格、公式和 Mermaid 的展示与编辑有限。图片可能只显示替代文字。原始文件仍从源码标签访问。
 - ZIP 使用社区清单。macOS 二进制使用本地临时签名，未经 Apple 公证。原生插件接口可能随宿主变化，升级 Lithe 后请先用副本验证。
@@ -44,7 +60,7 @@
 
 ```sh
 python3 -B scripts/package-lithe-plugin.py
-python3 -B scripts/package-lithe-plugin.py --verify build/lithe/markstack-lithe-0.1.0-darwin-arm64.zip
+python3 -B scripts/package-lithe-plugin.py --verify build/lithe/markstack-lithe-0.2.0-darwin-arm64.zip
 ```
 
 第二条命令使用 Apple 芯片 Mac 的产物举例。打包脚本在 `build/lithe/` 生成 ZIP 与同名 `.sha256`。交叉编译时用 `--os darwin|linux|windows` 和 `--arch arm64|amd64` 选择目标，并通过 `CC` 指定相应的 C 工具链。生成包名里的 `x64` 对应 `amd64`。

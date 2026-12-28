@@ -88,62 +88,59 @@ func TestPollerNotifiesOnceOnExternalChangeAndPreservesObservedAcrossSync(t *tes
 	}
 	base := workspace.ReadDiskRevision(p)
 
-	changedCh := make(chan []Observation, 8)
-	var callbacks atomic.Int64
+	// Observe only completed replacements. A background tick racing a rename
+	// can see a transient file identity on Windows. Exercise the same callback
+	// path explicitly so every Sync is followed by a known poll.
+	var batches [][]Observation
 	poller := NewPoller(Config{
-		Interval:        2 * time.Millisecond,
-		WatcherInterval: 5 * time.Millisecond,
-		OnChange: func(ctx context.Context, changed []Observation) {
-			callbacks.Add(1)
-			changedCh <- changed
+		Interval: time.Hour,
+		OnChange: func(_ context.Context, changed []Observation) {
+			batches = append(batches, changed)
 		},
 	})
 	t.Cleanup(poller.Stop)
-
+	poll := func() { poller.pollOnce(t.Context()) }
 	target := Target{DocID: 7, Path: p, Baseline: base}
 	poller.Sync([]Target{target}, false)
-
-	// Wait a few idle cycles first.
-	time.Sleep(15 * time.Millisecond)
-	if callbacks.Load() != 0 {
-		t.Fatalf("unexpected idle callback before edit: %d", callbacks.Load())
+	poll()
+	if len(batches) != 0 {
+		t.Fatalf("unexpected idle callback before edit: %d", len(batches))
 	}
 
-	// External atomic edit -> exactly one callback.
 	writeFileAtomic(t, p, []byte("v2-longer"))
-	select {
-	case obs := <-changedCh:
-		if len(obs) != 1 || obs[0].DocID != 7 || obs[0].Path != p || !obs[0].Baseline.Same(base) || obs[0].Observed.Same(base) {
-			t.Fatalf("unexpected observation: %+v", obs)
-		}
-		// The application acknowledges the observation on the UI thread. This
-		// prevents a second background cycle from racing ahead of delivery on
-		// filesystems with coarse timestamp updates.
-		poller.RecordObserved(7, p, base, obs[0].Observed)
-	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for external change callback")
+	v2Rev := workspace.ReadDiskRevision(p)
+	poll()
+	if len(batches) != 1 || len(batches[0]) != 1 {
+		t.Fatalf("expected exactly one observation, got %+v", batches)
 	}
-
-	// Repeated Sync with identical target must NOT reset lastObserved or re-trigger callback.
+	obs := batches[0][0]
+	if obs.DocID != 7 || obs.Path != p || !obs.Baseline.Same(base) || !obs.Observed.Same(v2Rev) || obs.Observed.Same(base) {
+		t.Fatalf("unexpected observation: %+v", obs)
+	}
+	poller.RecordObserved(7, p, base, obs.Observed)
 	for range 10 {
 		poller.Sync([]Target{target}, false)
+		poll()
 	}
-	time.Sleep(25 * time.Millisecond)
-	if got := callbacks.Load(); got != 1 {
-		t.Fatalf("expected exactly 1 callback after repeated Sync, got %d", got)
+	if len(batches) != 1 {
+		t.Fatalf("expected exactly 1 callback after repeated Sync, got %d", len(batches))
 	}
 
-	// Updating baseline (as after reload/save) resets lastObserved cleanly.
-	v2Rev := workspace.ReadDiskRevision(p)
-	poller.Sync([]Target{{DocID: 7, Path: p, Baseline: v2Rev}}, false)
+	target.Baseline = v2Rev
+	poller.Sync([]Target{target}, false)
+	poll()
+	if len(batches) != 1 {
+		t.Fatal("updating the baseline triggered a change")
+	}
 	writeFileAtomic(t, p, []byte("v3-even-longer"))
-	select {
-	case obs := <-changedCh:
-		if len(obs) != 1 || !obs[0].Baseline.Same(v2Rev) || obs[0].Observed.Same(v2Rev) {
-			t.Fatalf("unexpected second observation: %+v", obs)
-		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for second external change callback")
+	poll()
+	poll()
+	if len(batches) != 2 || len(batches[1]) != 1 {
+		t.Fatalf("expected one more observation, got %+v", batches)
+	}
+	obs = batches[1][0]
+	if obs.DocID != 7 || obs.Path != p || !obs.Baseline.Same(v2Rev) || !obs.Observed.Same(workspace.ReadDiskRevision(p)) || obs.Observed.Same(v2Rev) {
+		t.Fatalf("unexpected second observation: %+v", obs)
 	}
 }
 

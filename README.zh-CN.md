@@ -21,6 +21,10 @@
 
 可直接打开仓库自带的双语长文示例体验：[examples/中文长文示例.md](examples/中文长文示例.md) ｜ [examples/long-form-sample.md](examples/long-form-sample.md)。
 
+## MarkStack for Lithe
+
+[Lithe 社区插件](plugin/lithe/README.md) 提供原生 Markdown 排版标签页。打开本地项目中的 Markdown 文件，从右侧 MarkStack 工具窗口点「打开排版页」。Lithe 加载原生视图 `lib/markstack.dylib`、`lib/markstack.so` 或 `lib/markstack.dll`，并启动包内的本地后端 `bin/backend`（Windows 为 `bin/backend.exe`）。文档读写和保存由 Lithe 管理，无需联网或安装 MarkStack 独立版。
+
 ## v1.2.24 更新
 
 - 文件树首次打开默认收起，并按工作区记住目录展开选择，重启后仍可恢复。

@@ -1,0 +1,314 @@
+package main
+
+import "markstack/internal/editorhost/protocol"
+
+// The view has one outstanding request. Continued typing replaces the next
+// draft, never the immutable change currently awaiting the host's answer.
+type panel struct {
+	sourceAfterSave                        bool
+	fieldReady, offerClear                 bool
+	fieldSeed                              string
+	finding, focusFind, noMatch, selectHit bool
+	adding                                 bool
+	resumable, resuming, copyOnly          bool
+	title                                  string
+	chinese                                bool
+	doc                                    protocol.Reply
+	selected                               int
+	draft                                  string
+	start, end                             int
+	composing, focus, preview, resetScroll bool
+	serial                                 uint64
+	pending, command                       *protocol.Request
+	received                               *protocol.Reply
+	discardDraft                           string
+	dropping, rejectedInput                bool
+	code                                   string
+	blocked, saveNext                      bool
+}
+
+func newPanel() *panel { return &panel{selected: -1} }
+
+func (p *panel) load(r protocol.Reply) {
+	p.finding, p.focusFind, p.noMatch, p.selectHit = false, false, false, false
+	p.doc = r
+	p.fieldReady, p.offerClear, p.fieldSeed = false, false, ""
+	p.adding, p.resumable, p.copyOnly = false, false, false
+	p.selected = -1
+	p.draft = ""
+	p.rejectedInput = false
+	p.composing = false
+	p.start, p.end = 0, 0
+	p.blocked, p.saveNext = false, false
+	p.code = ""
+}
+
+func (p *panel) local() bool {
+	if p.adding {
+		return p.draft != ""
+	}
+	return p.selected >= 0 && p.selected < len(p.doc.Blocks) && p.draft != p.doc.Blocks[p.selected].Text
+}
+
+func (p *panel) idle() bool {
+	return !p.composing && p.pending == nil && p.command == nil && !p.saveNext && !p.local()
+}
+
+func (p *panel) selectBlock(i int) {
+	if !p.idle() || p.adding || i >= len(p.doc.Blocks) || i < -1 {
+		return
+	}
+	if i >= 0 {
+		if !p.doc.Blocks[i].Editable {
+			return
+		}
+		p.draft = p.doc.Blocks[i].Text
+	} else {
+		p.draft = ""
+	}
+	p.start, p.end = 0, 0
+	p.finding, p.focusFind, p.noMatch, p.selectHit = false, false, false, false
+	p.fieldReady, p.offerClear = false, false
+	p.selected, p.focus = i, i >= 0
+	p.rejectedInput = false
+	if !p.blocked {
+		p.code = ""
+	}
+}
+
+func (p *panel) input(text string, composing bool, start, end int) {
+	if p.selected < 0 && !p.adding {
+		return
+	}
+	p.composing = composing
+	if composing || text != p.draft {
+		p.sourceAfterSave = false
+	}
+	// A toolbar click can precede the editor in this same draw. Never
+	// format the previous selection after a text event has superseded it.
+	if (composing || text != p.draft) && p.command != nil && p.command.Op == "apply" {
+		p.command = nil
+	}
+	if composing {
+		return
+	}
+	p.start, p.end = start, end
+	if text != p.draft {
+		p.rejectedInput, p.offerClear = false, false
+		p.draft = text
+		if !p.copyOnly && (p.code == "unsafe" || p.code == "busy" || p.code == "limit") {
+			p.blocked = false
+		}
+		if !p.blocked {
+			p.code = ""
+		}
+	}
+}
+
+// The native field refuses an over-budget snapshot before declaring its
+// control. Re-seed the last readable input on the next draw. In particular,
+// never save the old value on behalf of a click in this rejected frame.
+func (p *panel) rejectInput() {
+	p.sourceAfterSave = false
+	p.fieldReady, p.offerClear = false, false
+	p.rejectedInput, p.focus, p.composing = true, true, false
+	p.saveNext, p.command = false, nil
+	p.dropping, p.discardDraft = false, ""
+}
+
+func (p *panel) navigate(op string, page int) {
+	// The host can finish writing the file one frame before we receive
+	// the acknowledgement. Keep the click until this exact save succeeds.
+	if op == "source" && p.pending != nil && p.pending.Op == "save" && !p.composing && !p.blocked {
+		p.sourceAfterSave = true
+		return
+	}
+	// Revealing the original tab does not replace this view's draft.
+	reveal := op == "source" && p.blocked && !p.composing && p.pending == nil && p.command == nil
+	if !p.idle() && !reveal {
+		return
+	}
+	p.command = &protocol.Request{Op: op, Page: max(0, page)}
+}
+
+func (p *panel) beginAppend() {
+	if !p.idle() || p.doc.ReadOnly || p.preview || p.blocked {
+		return
+	}
+	p.finding, p.focusFind, p.noMatch, p.selectHit = false, false, false, false
+	p.fieldReady, p.offerClear = false, false
+	p.selected, p.adding, p.focus, p.draft = -1, true, true, ""
+	p.rejectedInput = false
+	p.start, p.end = 0, 0
+}
+
+func (p *panel) isCode() bool {
+	return !p.adding && p.selected >= 0 && p.selected < len(p.doc.Blocks) && p.doc.Blocks[p.selected].Kind == "fenced-code"
+}
+
+func (p *panel) clearCode() {
+	if !p.isCode() || !p.offerClear || p.blocked || p.doc.ReadOnly || p.composing || p.pending != nil || p.command != nil {
+		return
+	}
+	p.input("", false, 0, 0)
+	p.focus, p.fieldReady, p.offerClear = true, false, false
+}
+
+func (p *panel) save() {
+	if p.composing || p.doc.ReadOnly || p.blocked || p.command != nil || p.preview || p.selected < 0 && p.adding && p.draft == "" {
+		return
+	}
+	if p.pending != nil {
+		switch p.pending.Op {
+		case "apply":
+			// Save after this write even when it is an append.
+		case "save":
+			// Coalesce duplicate clicks, but honor a new save after typing.
+			if p.pending.Change == nil && !p.local() ||
+				p.pending.Change != nil && p.pending.Change.Text == p.draft {
+				return
+			}
+		default:
+			return
+		}
+	}
+	p.saveNext = true
+	p.rejectedInput = false
+}
+
+func (p *panel) action(i int, kind string) {
+	if !p.idle() || p.adding || p.blocked || i < 0 || i >= len(p.doc.Blocks) || !p.doc.Blocks[i].Editable {
+		return
+	}
+	if (kind == "**" || kind == "*" || kind == "~~" || kind == "==" || kind == "`") && (i != p.selected || p.start == p.end) {
+		p.code = "selection"
+		return
+	}
+	p.command = &protocol.Request{Op: "apply", Page: p.doc.Page, Change: &protocol.Change{
+		Index: p.doc.Page*protocol.PageSize + i, Action: kind, Start: p.start, End: p.end}}
+}
+
+// next is called only after the current frame's text input state is known.
+func (p *panel) next() (protocol.Request, bool) {
+	if p.pending != nil || p.composing {
+		return protocol.Request{}, false
+	}
+	var q protocol.Request
+	if p.command != nil {
+		q = *p.command
+		p.command = nil
+	} else if !p.blocked && (p.local() && !p.adding || p.saveNext) {
+		q.Op, q.Page = "apply", p.doc.Page
+		if p.saveNext {
+			q.Op = "save"
+			p.saveNext = false
+		}
+		if p.local() {
+			if p.adding {
+				q.Change = &protocol.Change{Action: "append", Text: p.draft}
+			} else {
+				q.Change = &protocol.Change{Index: p.doc.Page*protocol.PageSize + p.selected, Text: p.draft}
+			}
+		}
+	} else {
+		return protocol.Request{}, false
+	}
+	q.Title, q.Target = p.title, p.doc.Target
+	p.serial++
+	p.pending = &q
+	return q, true
+}
+
+func (p *panel) complete(r protocol.Reply) {
+	q := p.pending
+	if q == nil {
+		return
+	}
+	p.pending = nil
+	if p.sourceAfterSave {
+		p.sourceAfterSave = false
+		defer func() {
+			if r.Saved && r.Code == "" && !p.blocked && p.idle() {
+				p.navigate("source", 0)
+			}
+		}()
+	}
+	// A transient failure revealing source must not clear a draft conflict.
+	if r.Code != "" && p.blocked && q.Op == "source" {
+		return
+	}
+	if r.Code != "" {
+		p.code, p.blocked, p.saveNext = r.Code, true, false
+		p.dropping, p.discardDraft = false, ""
+		if r.Code == "unsafe" && q.Change != nil && q.Change.Action == "" && p.draft != q.Change.Text {
+			p.blocked, p.code = false, ""
+		}
+		if !r.Applied {
+			return
+		}
+	}
+	switch q.Op {
+	case "open":
+		p.code, p.blocked = "opened", false
+	case "source":
+		if !p.blocked {
+			p.code = ""
+		}
+	case "read", "preview":
+		// A refresh can overlap user input. Only an explicit discard of
+		// this exact draft may replace a changed field with host data.
+		changed := p.dropping && p.discardDraft != p.draft
+		drop := p.dropping && !changed
+		p.dropping, p.discardDraft = false, ""
+		if changed || p.composing || (p.local() && !drop) {
+			return
+		}
+		p.preview = q.Op == "preview"
+		p.resetScroll = p.doc.Page != r.Page
+		first := p.doc.ID == ""
+		p.load(r)
+		if first || p.resuming {
+			p.resuming = false
+			drafts.recover(p)
+		}
+	case "apply", "save":
+		if r.ID == "" || r.ID != q.ID || r.Title != q.Title {
+			p.code, p.blocked, p.saveNext = "stale", true, false
+			return
+		}
+		if q.Change != nil && q.Change.Action == "append" && r.Applied {
+			if p.composing || p.draft != q.Change.Text {
+				// The appended text is already in the host. Keep the input
+				// alive and don't replay the whole paragraph as a new append.
+				p.doc = r
+				p.copyOnly = true
+				p.code, p.blocked, p.saveNext = "stale", true, false
+				return
+			}
+			saveAfterAppend := p.saveNext && r.Code == "" && !r.Saved
+			p.load(r)
+			p.saveNext = saveAfterAppend
+			p.code = r.Code
+			p.blocked = r.Code != ""
+			if r.Saved && !p.local() && !p.saveNext {
+				p.code = "saved"
+			}
+			return
+		}
+		// Never replace a newer draft with the text from an older response.
+		if p.selected >= 0 && (p.selected >= len(r.Blocks) || !r.Blocks[p.selected].Editable || r.Page != q.Page ||
+			q.Change != nil && q.Change.Action == "" && r.Blocks[p.selected].Text != q.Change.Text) {
+			p.blocked, p.code, p.saveNext = true, "stale", false
+			return
+		}
+		p.doc = r
+		if r.Code == "" {
+			p.code, p.blocked = "", false
+			if r.Saved && !p.local() && !p.saveNext {
+				p.code = "saved"
+			}
+		}
+	}
+}
+
+func main() {}

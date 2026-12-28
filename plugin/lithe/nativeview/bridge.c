@@ -1,0 +1,232 @@
+//go:build litheplugin && cgo
+
+#include "bridge.h"
+#include "_cgo_export.h"
+#include <string.h>
+
+static VivaStatus VIVA_CALL draw(VivaCtx ctx, void *instance) {
+    Panel *p = instance;
+    if (!p->handle || !p->invoke) return VIVA_ERR_NOT_ACTIVE;
+    return msDraw(p, ctx);
+}
+
+static VivaStatus VIVA_CALL stop(void *instance) {
+    Panel *p = instance;
+    p->invoke = NULL;
+    return VIVA_OK;
+}
+
+static VivaStatus VIVA_CALL destroy(void *instance) {
+    Panel *p = instance;
+    if (p->handle) msDestroy(p->handle);
+    free(p);
+    return VIVA_OK;
+}
+
+VIVA_PLUGIN_EXPORT VivaStatus VIVA_CALL viva_plugin_open(VivaCall call, uint64_t abi,
+        uint64_t owner, uint64_t generation, const VivaPlugin **table, void **instance) {
+    static const VivaPlugin plugin = {VIVA_ABI_MAJOR, VIVA_ABI_MINOR, sizeof(VivaPlugin),
+        VIVA_BUILD_ID, 0, draw, stop, destroy};
+    if (!call || !table || !instance) return VIVA_ERR_INVALID_ARG;
+    if ((abi & UINT64_C(0xffffffffffff)) != VIVA_HOST_ABI(VIVA_ABI_MAJOR, VIVA_ABI_MINOR, VIVA_BUILD_ID, 0))
+        return VIVA_ERR_INCOMPATIBLE;
+    Panel *p = calloc(1, sizeof *p);
+    if (!p) return VIVA_ERR_INTERNAL;
+    p->call = call;
+    p->owner = owner;
+    p->generation = generation;
+    *table = &plugin;
+    *instance = p;
+    return VIVA_OK;
+}
+
+// The view serializes edits. It does not queue a second write until Lithe
+// delivers the version from the first. Lithe cancels pending calls on teardown.
+VIVA_PLUGIN_EXPORT int32_t lithe_native_bind_v2(void *ptr, uint64_t owner, const char *surface,
+        const char *locale, LitheNativeInvoke invoke, LitheNativeCancel cancel, uint32_t limit) {
+    Panel *p = ptr;
+    if (!p || p->handle || owner != p->owner || !invoke || !cancel || !limit || !surface || !locale)
+        return LITHE_NATIVE_INVALID;
+    p->handle = msNew((char *)surface, (char *)locale);
+    if (!p->handle) return LITHE_NATIVE_INVALID;
+    p->invoke = invoke;
+    return LITHE_NATIVE_OK;
+}
+
+VIVA_PLUGIN_EXPORT int32_t lithe_native_editor_title(void *ptr, const char *title) {
+    Panel *p = ptr;
+    if (!p || !p->handle || !title || !*title) return LITHE_NATIVE_INVALID;
+    return msTitle(p->handle, (char *)title);
+}
+
+static void complete(void *ptr, uint64_t id, uint32_t status, const uint8_t *data, uint32_t len) {
+    Panel *p = ptr;
+    if (p->invoke) msComplete(p->handle, id, status, (void *)data, len);
+}
+
+uint32_t ms_request(Panel *p, uint64_t id, const char *name, const char *params, uint32_t len) {
+    if (!p->invoke) return LITHE_NATIVE_UNAVAILABLE;
+    return p->invoke(p->owner, id, name, (uint32_t)strlen(name), (const uint8_t *)params, len, complete);
+}
+
+void ms_wake(Panel *p) {
+    viva_request_redraw(p->call, p->owner, p->generation);
+}
+
+// Viva invokes these children synchronously inside the original draw.
+static VivaStatus VIVA_CALL children(VivaCtx ctx, void *ptr) {
+    return msChildren((uintptr_t)ptr, ctx);
+}
+
+VivaStatus ms_box(Panel *p, VivaCtx ctx, uint32_t key, int kind, float grow, float gap,
+                  float pad, int reset, uintptr_t body) {
+    if (pad > 0) {
+        VivaLayoutArgs a = {.size=sizeof a, .mask=VIVA_LAYOUT_PAD_LEFT | VIVA_LAYOUT_PAD_RIGHT |
+            VIVA_LAYOUT_PAD_TOP | VIVA_LAYOUT_PAD_BOTTOM, .pad_top=pad, .pad_bottom=pad,
+            .pad_left=pad, .pad_right=pad};
+        VivaStatus st = viva_layout(p->call, ctx, &a);
+        if (st) return st;
+    }
+    if (kind == 1) return viva_row(p->call,ctx,key,grow,gap,children,(void *)body);
+    if (kind == 2) {
+        VivaScrollArgs a = {.size=sizeof a, .key=key, .grow=grow, .gap=gap,
+            .direction=VIVA_SCROLL_DIRECTION_VERTICAL, .children=children, .user=(void *)body,
+            .flags=VIVA_SCROLL_FLAG_SCROLLBARS | (reset ? VIVA_SCROLL_FLAG_SET_OFFSET : 0)};
+        return viva_scroll(p->call,ctx,&a,NULL);
+    }
+    return viva_column(p->call,ctx,key,grow,gap,children,(void *)body);
+}
+
+VivaStatus ms_label(Panel *p, VivaCtx ctx, const char *v, uint32_t n, float size, int muted) {
+    VivaStr text={v,n,0};
+    VivaParagraphArgs a={.size=sizeof a, .text=&text, .font_size=size,
+        .mask=VIVA_TEXT_FONT_SIZE | VIVA_TEXT_WEIGHT | VIVA_TEXT_MAX_LINES | VIVA_TEXT_COLOR,
+        .weight=muted ? 0 : .23f, .max_lines=3,
+        .color={.token=muted ? VIVA_COLOR_MUTED_FOREGROUND : VIVA_COLOR_FOREGROUND}};
+    return viva_paragraph(p->call,ctx,&a);
+}
+
+VivaStatus ms_markdown(Panel *p, VivaCtx ctx, uint32_t key, const char *v, uint32_t n, const char *label) {
+    VivaStr text={v,n,0}, name={label,(uint32_t)strlen(label),0};
+    VivaMarkdownArgs a={.size=sizeof a,.key=key,.source=&text,.label=&name,.font_size=16,.line_height=26};
+    return viva_markdown(p->call,ctx,&a,NULL);
+}
+
+// Keep a real, named button for keyboard activation and accessibility.
+// Its paint hook replaces the repeated paragraph label with a quiet pencil.
+static VivaStatus VIVA_CALL pencil(VivaCtx ctx, uint64_t owner, uint64_t generation,
+                                   const VivaPaintInfo *info, void *user) {
+    Panel *p = user;
+    if (owner != p->owner || generation != p->generation) return VIVA_ERR_NOT_ACTIVE;
+    static const VivaPathCommand path[] = {
+        {VIVA_PATH_MOVE,4,20}, {VIVA_PATH_LINE,5,15}, {VIVA_PATH_LINE,16,4},
+        {VIVA_PATH_QUAD,19,4,17.5f,2.5f}, {VIVA_PATH_LINE,20,5},
+        {VIVA_PATH_QUAD,20,8,21.5f,6.5f}, {VIVA_PATH_LINE,9,19}, {VIVA_PATH_CLOSE},
+        {VIVA_PATH_MOVE,14,6}, {VIVA_PATH_LINE,18,10}
+    };
+    VivaPaintPathArgs a = {.size=sizeof a, .commands=path, .command_count=sizeof path/sizeof *path,
+        .cap=VIVA_CAP_ROUND, .join=VIVA_JOIN_ROUND, .width=16, .height=16, .view_box=24,
+        .x=(info->width-16)/2, .y=(info->height-16)/2, .stroke_width=1.65f,
+        .stroke={.token=info->state & (VIVA_STATE_HOVERED|VIVA_STATE_FOCUSED) ?
+            VIVA_COLOR_PRIMARY : VIVA_COLOR_MUTED_FOREGROUND}};
+    return viva_paint_path(p->call,ctx,&a);
+}
+
+static VivaStatus edit_icon(Panel *p, VivaCtx ctx, const char *label) {
+    VivaDrawArgs d={.size=sizeof d, .on_paint=pencil, .user=p,
+        .owner=p->owner,.generation=p->generation};
+    VivaStatus st=viva_draw(p->call,ctx,&d);
+    if (st) return st;
+    VivaLayoutArgs layout={.size=sizeof layout,.mask=VIVA_LAYOUT_WIDTH|VIVA_LAYOUT_HEIGHT,
+                           .width=30,.height=28};
+    st=viva_layout(p->call,ctx,&layout);
+    if (st) return st;
+    VivaStyleArgs style={.size=sizeof style,.mask=VIVA_STYLE_FOREGROUND,
+                         .foreground={.token=VIVA_COLOR_LITERAL,.a=0}};
+    st=viva_style(p->call,ctx,&style);
+    if (st) return st;
+    return viva_tooltip(p->call,ctx,VIVA_TOOLTIP_SIDE_TOP,label,(uint32_t)strlen(label));
+}
+
+VivaStatus ms_button(Panel *p, VivaCtx ctx, uint32_t key, const char *label, int primary, uint32_t *click) {
+    if (primary == 2) {
+        VivaStatus st=edit_icon(p,ctx,label);
+        if (st) return st;
+    }
+    return viva_button_variant(p->call,ctx,key,primary == 1 ? VIVA_BUTTON_PRIMARY : VIVA_BUTTON_GHOST,
+                               label,(uint32_t)strlen(label),click);
+}
+
+// Viva retains the editor and its undo stack by form path. A different
+// field kind at the same path retires that editor before a new session.
+// Reuse a bounded set of row paths instead of allocating a key per edit.
+VivaStatus ms_reset_field(Panel *p, VivaCtx ctx, uint32_t key) {
+    VivaLayoutArgs layout={.size=sizeof layout, .mask=VIVA_LAYOUT_HEIGHT|VIVA_LAYOUT_WIDTH,
+                           .height=0, .width=0};
+    VivaStatus st=viva_layout(p->call,ctx,&layout);
+    if (st) return st;
+    VivaTextInputArgs a={.size=sizeof a,.key=key,.flags=VIVA_INPUT_DISABLED|VIVA_INPUT_READONLY,
+                         .owner=p->owner,.generation=p->generation};
+    VivaInputState state={.size=sizeof state};
+    return viva_text_field(p->call,ctx,&a,&state);
+}
+
+VivaStatus ms_input(Panel *p, VivaCtx ctx, uint32_t key, const char *label, const char *seed,
+                    uint32_t n, int focus, int start, int end, VivaInputState *state) {
+    VivaStr text={seed,n,0}, name={label,(uint32_t)strlen(label),0};
+    VivaTextInputArgs a={.size=sizeof a,.key=key,.label=&name,.value=seed ? &text : NULL,
+        .owner=p->owner,.generation=p->generation};
+    if (start >= 0 && end >= start) {
+        a.flags = VIVA_INPUT_SET_SELECTION;
+        a.selection_start = (uint32_t)start;
+        a.selection_end = (uint32_t)end;
+    }
+    if (focus) {
+        VivaFocusArgs f={.size=sizeof f,.mask=VIVA_FOCUS_REQUEST,.owner=p->owner,.generation=p->generation};
+        VivaStatus st=viva_focus(p->call,ctx,&f);
+        if (st) return st;
+    }
+    // Keep the host-owned text area for IME, undo and accessibility, while
+    // making its surface read like the document canvas.
+    VivaStyleArgs style={.size=sizeof style,.mask=VIVA_STYLE_BACKGROUND|VIVA_STYLE_BORDER_WIDTH|VIVA_STYLE_RADIUS,
+        .background={.token=VIVA_COLOR_LITERAL,.a=0}, .border_width=0, .radius=0};
+    VivaStatus styled=viva_style(p->call,ctx,&style);
+    if (styled) return styled;
+    state->size=sizeof *state;
+    return viva_text_area(p->call,ctx,&a,state);
+}
+
+// Register only on frames in which the text area has keyboard focus.
+// A competing page shortcut must never take down the native view.
+int ms_save_shortcut(Panel *p, VivaCtx ctx) {
+    VivaStr chord={"s",1,0};
+    VivaShortcutArgs a={.size=sizeof a, .key=501, .flags=VIVA_SHORTCUT_PRIMARY,
+        .owner=p->owner, .generation=p->generation, .chord=&chord};
+    uint32_t result=0;
+    return viva_shortcut(p->call,ctx,&a,&result)==VIVA_OK &&
+        (result & VIVA_SHORTCUT_TRIGGERED) != 0;
+}
+
+VIVA_PLUGIN_EXPORT int32_t lithe_native_find(void *ptr) {
+    Panel *p = ptr;
+    if (!p || !p->handle || !p->invoke || !msFind(p->handle)) return LITHE_NATIVE_UNAVAILABLE;
+    ms_wake(p);
+    return LITHE_NATIVE_OK;
+}
+
+VivaStatus ms_find_field(Panel *p, VivaCtx ctx, const char *label, int focus, VivaInputState *state) {
+    VivaStr name={label,(uint32_t)strlen(label),0};
+    VivaLayoutArgs layout={.size=sizeof layout,.mask=VIVA_LAYOUT_GROW|VIVA_LAYOUT_MIN_WIDTH,
+                           .grow=1,.min_width=80};
+    VivaStatus layout_status=viva_layout(p->call,ctx,&layout);
+    if (layout_status) return layout_status;
+    VivaTextInputArgs a={.size=sizeof a,.key=502,.label=&name,.placeholder=&name,
+        .owner=p->owner,.generation=p->generation};
+    if (focus) {
+        VivaFocusArgs f={.size=sizeof f,.mask=VIVA_FOCUS_REQUEST,.owner=p->owner,.generation=p->generation};
+        VivaStatus st=viva_focus(p->call,ctx,&f);
+        if (st) return st;
+    }
+    state->size=sizeof *state;
+    return viva_text_field(p->call,ctx,&a,state);
+}

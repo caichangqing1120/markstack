@@ -300,7 +300,7 @@ jobs:
     name: macOS verification and UI preview gallery
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: macos-15
+    runs-on: macos-15-intel
     # Full headless suite plus native and gallery checks can exceed 25 minutes
     # on a cold macOS runner. Keep the job alive long enough to report results.
     timeout-minutes: 45
@@ -319,10 +319,10 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
         with:
           path: ~/Library/Caches/go-build
-          key: go-macos-verify-${{ hashFiles('go.sum') }}-${{ github.run_id }}
+          key: go-macos-verify-${{ runner.arch }}-${{ hashFiles('go.sum') }}-${{ github.run_id }}
           restore-keys: |
-            go-macos-verify-${{ hashFiles('go.sum') }}-
-            go-macos-verify-
+            go-macos-verify-${{ runner.arch }}-${{ hashFiles('go.sum') }}-
+            go-macos-verify-${{ runner.arch }}-
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
         with:
           node-version: '22'

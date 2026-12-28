@@ -446,6 +446,8 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	}
 	state.preview.reuse.readingCanvas = canvas
 	if state.mode == readMode {
+		// A partially visible paragraph must not take clicks from the title bar or another pane.
+		canvas.Clip(paint.Clip)
 		for index := state.preview.firstVisible(bounds.Y - paint.Y); index < len(state.preview.blocks); index++ {
 			block := &state.preview.blocks[index]
 			top := paint.Y + block.top
@@ -465,6 +467,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 			}
 			canvas.HitWithOptions(readingRows.At(index), ui.Rect{X: x, Y: top, Width: width, Height: block.height}, label, gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorText})
 		}
+		canvas.Unclip()
 	}
 	resetTechnicalViewportFrames(&state.preview)
 	firstHit := len(canvas.Hits())

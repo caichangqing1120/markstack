@@ -94,9 +94,16 @@ func (rp *referencePaneState) split(s *model, canvas *gfx.Canvas, theme ui.Theme
 		return bounds
 	}
 	main = rp.paintHeader(s, canvas, p, main, false)
+	// The grip extends three pixels into each pane. Keep content below its
+	// input layer, including the last visible line of the upper pane.
+	canvas.PushLayer(layerChromeSurface)
+	defer canvas.PopLayer()
 	canvas.Fill(divider, p.border)
 	handle := divider
 	if g.Stacked {
+		if !rp.layout.Leading {
+			main.Height -= 3
+		}
 		handle.X += (divider.Width - 26) / 2
 		handle.Width = 26
 		handle.Y--

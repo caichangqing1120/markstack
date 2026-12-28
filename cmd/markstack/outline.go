@@ -288,6 +288,10 @@ func (state *model) paintOutline(canvas *gfx.Canvas, theme ui.Theme, palette col
 }
 
 func (state *model) paintOutlineRow(canvas *gfx.Canvas, palette colors, row ui.Rect, index int, entry markdownview.Entry, active, foldable bool) {
+	if doc := state.session.Current(); doc.Kind == workspace.MarkdownKind && row.Width > 98 {
+		paintSideAction(canvas, palette, refOutlineButtons.At(index), row, state.local("在旁边打开", "Open to the Side")+" · "+entry.Title, state.outlinePanel.drag == nil, func() { state.referenceDocument(doc, entry.Start) })
+		row.Width -= 24
+	}
 	left := row.X + 8 + float32(entry.Level-1)*9
 	if state.session.Current().Kind != workspace.MarkdownKind {
 		left = row.X + 8 + float32(entry.Level-1)*10
@@ -365,6 +369,8 @@ func (state *model) paintOutlineRow(canvas *gfx.Canvas, palette colors, row ui.R
 	if canvas.Clicked(outlineRows.At(index)) {
 		if panel.suppressClick {
 			panel.suppressClick = false
+		} else if state.lastPointerModifiers&gfx.ModifierAlt != 0 && state.session.Current().Kind == workspace.MarkdownKind {
+			state.referenceDocument(state.session.Current(), entry.Start)
 		} else {
 			state.navigateOutline(index)
 			if state.mode == editMode {

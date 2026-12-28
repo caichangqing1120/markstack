@@ -1,17 +1,20 @@
 package main
 
 import (
-	"os"
-	"path/filepath"
-	"unicode/utf8"
+	"sort"
+	"strings"
 
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
 
-	"markstack/internal/icons"
+	"markstack/internal/chromestate"
+	"markstack/internal/imagecodec"
+	"markstack/internal/markdownmedia"
 	"markstack/internal/markdownview"
+	"markstack/internal/session"
+	"markstack/internal/viewportmotion"
 	"markstack/internal/workspace"
 )
 
@@ -22,141 +25,319 @@ var (
 )
 
 type referencePaneState struct {
-	open        bool
-	path        string
-	title       string
-	source      string
-	scroll      float32
-	extent      float32
-	rect        ui.Rect
-	bodyRect    ui.Rect
-	parsed      markdown.Document
-	preview     previewView
-	layoutHash  string
-	layoutW     float32
-	layoutSize  float32
-	layoutDark  bool
-	layoutFont  string
-	layoutThm   string
-	layoutFonts fontLayoutIdentity
+	open bool
+	session.Reference
+	root               string
+	imageScan          panelScan[map[string]imagecodec.Preview]
+	imageAccess        markdownmedia.Access
+	imageDestinations  []string
+	imageCache         map[string]imagecodec.Preview
+	imageRefs          []markdownmedia.ImageReference
+	layout             chromestate.ReferenceLayout
+	target             *chromestate.ReferenceAnchor
+	back               *chromestate.ReferenceAnchor
+	left               float32
+	landing            *chromestate.ReferenceAnchor
+	dropActive         bool
+	geometry           chromestate.ReferenceGeometry
+	bounds, mainBounds ui.Rect
+	windowWidth        float32
+	mainTarget         *chromestate.ReferenceAnchor
+	mainID             int
+	restoreSplit       bool
+	reading            chromestate.ReadingSelection
+	glide              viewportmotion.Controller
+	bar                components.ScrollAreaGeometry
+	grab               *float32
+	caret              *session.ViewTarget
+	query              string
+	headings           []markdownview.Entry
+	scroll             float32
+	extent             float32
+	rect               ui.Rect
+	bodyRect           ui.Rect
+	parsed             markdown.Document
+	preview            previewView
 }
 
-func (state *model) pinCurrentToReferencePane() {
-	cur := state.session.Current()
-	if cur == nil {
+// A block and its relative screen position survive a width change, unlike
+// an absolute scroll pixel or a ratio of the complete document height.
+func (v *previewView) referenceAnchor(parsed *markdown.Document, y float32) chromestate.ReferenceAnchor {
+	n := min(len(v.blocks), len(parsed.Blocks))
+	if n == 0 {
+		return chromestate.ReferenceAnchor{}
+	}
+	i := max(0, sort.Search(n, func(i int) bool { return v.blocks[i].top > y })-1)
+	b := &v.blocks[i]
+	offset, exact := v.embeds.SourceOffset(parsed.Blocks[i].Start)
+	inside := 0
+	if !exact && offset >= 0 {
+		inside = parsed.Blocks[i].Start - v.embeds.PreviewOffset(offset)
+	}
+	return chromestate.ReferenceAnchor{Byte: max(0, offset), Inside: inside, Fraction: (y - b.top) / max(1, b.height)}
+}
+
+func (v *previewView) referenceScroll(parsed *markdown.Document, a chromestate.ReferenceAnchor) float32 {
+	n := min(len(v.blocks), len(parsed.Blocks))
+	if n == 0 {
+		return 0
+	}
+	offset := v.embeds.PreviewOffset(a.Byte)
+	if a.Inside > 0 {
+		if raw, exact := v.embeds.SourceOffset(offset + a.Inside); !exact && raw == a.Byte {
+			offset += a.Inside
+		}
+	}
+	i := sort.Search(n, func(i int) bool { return parsed.Blocks[i].End > offset })
+	if i == n {
+		i--
+	}
+	b := &v.blocks[i]
+	if a.Fraction == 0 && offset > parsed.Blocks[i].Start && b.height > 2*b.lineHeight {
+		a.Fraction = min(1, float32(offset-parsed.Blocks[i].Start)/float32(max(1, parsed.Blocks[i].End-parsed.Blocks[i].Start)))
+	}
+	return b.top + a.Fraction*max(1, b.height)
+}
+
+func (state *model) currentReferenceAnchor() chromestate.ReferenceAnchor {
+	if state.mode == editMode {
+		if at, ok := state.source.OffsetAtY(state.source.ScrollY()); ok {
+			return chromestate.ReferenceAnchor{Byte: at}
+		}
+	}
+	return state.preview.referenceAnchor(&state.parsed, state.previewScroll)
+}
+
+func (rp *referencePaneState) position() chromestate.ReferenceAnchor {
+	if rp.target != nil {
+		return *rp.target
+	}
+	// The final section may be too short to reach the top of the viewport.
+	// Preserve its exact destination for Edit here and for subsequent reflow.
+	if rp.landing != nil && rp.scroll == rp.extent {
+		return *rp.landing
+	}
+	return rp.preview.referenceAnchor(&rp.parsed, rp.scroll)
+}
+
+func (rp *referencePaneState) show(note session.Reference, where chromestate.ReferenceAnchor) {
+	same := rp.Document == note.Document && (note.Document != nil || rp.Path == note.Path)
+	if rp.open && same {
+		prev := rp.position()
+		rp.back = &prev
+	} else {
+		rp.back = nil
+	}
+	if !same {
+		rp.preview.layoutKey = previewLayoutKey{}
+	}
+	rp.open = true
+	rp.stopInput()
+	rp.reading = chromestate.ReadingSelection{}
+	rp.caret = nil
+	if !same {
+		rp.query = ""
+	}
+	rp.Reference = note
+	rp.target = &where
+}
+
+func (rp *referencePaneState) begin(s *model) bool {
+	cur := s.session.Current()
+	if cur == nil || s.session.Pending() != nil || !s.pendingCompositionFocus().IsZero() {
+		return false
+	}
+	if s.mode == splitMode {
+		if !s.prepareDocumentNavigation() {
+			return false
+		}
+		s.cmdReg().setViewMode(renderedMode)
+		if s.mode != renderedMode {
+			return false
+		}
+		rp.restoreSplit = true
+	}
+	rp.root = s.session.Root
+	if !rp.open && s.mode != editMode && s.preview.documentID == cur.ID && len(s.preview.blocks) > 0 {
+		anchor := s.currentReferenceAnchor()
+		rp.mainID, rp.mainTarget = cur.ID, &anchor
+	}
+	if focus := (eventRouter{state: s}).activeEditorFocus(); !focus.IsZero() {
+		s.focusRequest = focus
+		s.focusReset = false
+	}
+	return true
+}
+
+func (state *model) toggleReferencePane() {
+	rp := &state.panels.refPane
+	if rp.open {
+		state.closeReferencePane()
 		return
 	}
-	rp := &state.panels.refPane
-	title := cur.Title
-	if title == "" && cur.Path != "" {
-		title = filepath.Base(cur.Path)
-	}
-	if title == "" {
-		title = state.local("未命名参考", "Untitled Reference")
-	}
-	samePinned := rp.open && ((cur.Path != "" && rp.path == cur.Path) || (cur.Path == "" && rp.path == "" && rp.title == title))
-	if samePinned {
-		rp.open = false
-		rp.path = ""
-		rp.title = ""
-		rp.source = ""
-		msg := state.local("已关闭左侧对照栏", "Closed Reference Split")
-		state.message = msg
-		state.showToast(msg, msg)
+	if rp.Document != nil || rp.Path != "" {
+		refreshed, err := rp.Reference.Reopen(state.session)
+		if err != nil {
+			state.message = err.Error()
+			state.showToast(state.message, state.message)
+			return
+		}
+		if !rp.begin(state) {
+			return
+		}
+		anchor := rp.position()
+		anchor.Rebase(rp.Source, refreshed.Source)
+		rp.show(refreshed, anchor)
 		state.invalidator.Invalidate()
 		return
 	}
-	rp.open = true
-	rp.path = cur.Path
-	rp.title = title
-	rp.source = cur.Text()
-	rp.scroll = 0
-	rp.layoutHash = ""
-	msg := state.local("已固定到左侧对照栏：", "Pinned to Reference Split: ") + rp.title
-	state.message = msg
-	state.showToast(msg, msg)
+	state.pinCurrentToReferencePane()
+}
+
+func (rp *referencePaneState) clear() {
+	rp.imageScan.stop()
+	*rp = referencePaneState{layout: rp.layout}
+}
+
+func (state *model) pinCurrentToReferencePane() {
+	rp := &state.panels.refPane
+	if !rp.begin(state) {
+		return
+	}
+	cur := state.session.Current()
+	if rp.Document == cur {
+		if rp.open {
+			state.closeReferencePane()
+			return
+		}
+		rp.open = true
+	} else {
+		rp.show(session.ReferenceFor(cur), state.currentReferenceAnchor())
+	}
 	state.invalidator.Invalidate()
 }
 
 func (state *model) openPathInReferencePane(absPath string) bool {
-	if absPath == "" {
+	note, err := state.session.ReadReference(absPath, state.session.Root)
+	if err != nil {
+		state.message = err.Error()
 		return false
 	}
-	clean := workspace.CleanResolvedPath(absPath)
-	for _, tab := range state.session.Tabs {
-		if tab.Path != "" && workspace.CleanResolvedPath(tab.Path) == clean {
-			rp := &state.panels.refPane
-			rp.open = true
-			rp.path = clean
-			rp.title = filepath.Base(clean)
-			rp.source = tab.Text()
-			rp.scroll = 0
-			rp.layoutHash = ""
-			state.invalidator.Invalidate()
-			return true
-		}
-	}
-	raw, err := os.ReadFile(clean)
-	if err != nil || len(raw) > 8<<20 || !utf8.Valid(raw) {
-		return false
-	}
-	rp := &state.panels.refPane
-	rp.open = true
-	rp.path = clean
-	rp.title = filepath.Base(clean)
-	rp.source = string(raw)
-	rp.scroll = 0
-	rp.layoutHash = ""
-	state.invalidator.Invalidate()
-	return true
+	return state.showReference(note, chromestate.ReferenceAnchor{})
 }
 
 func (state *model) closeReferencePane() {
-	state.panels.refPane.open = false
-	state.panels.refPane.rect = ui.Rect{}
-	state.panels.refPane.bodyRect = ui.Rect{}
+	rp := &state.panels.refPane
+	if !rp.open || !state.pendingCompositionFocus().IsZero() {
+		return
+	}
+	rp.open = false
+	rp.dropActive = false
+	rp.stopInput()
+	rp.imageScan.stop()
+	rp.imageDestinations = nil
+	rp.imageCache = nil
+	rp.imageRefs = nil
+	anchor := rp.position()
+	rp.target = &anchor
+	rp.headings = nil
+	rp.preview = previewView{}
+	rp.parsed = markdown.Document{}
+	if focus := (eventRouter{state: state}).activeEditorFocus(); !focus.IsZero() {
+		state.focusRequest = focus
+		state.focusReset = false
+	}
+	rp.reading = chromestate.ReadingSelection{}
+	rp.rect, rp.bodyRect = ui.Rect{}, ui.Rect{}
+	if rp.restoreSplit {
+		rp.restoreSplit = false
+		if state.mode == renderedMode {
+			state.cmdReg().setViewMode(splitMode)
+		}
+	}
 	state.invalidator.Invalidate()
 }
 
 func (state *model) activateReferencePaneTab() {
-	if state.panels.refPane.path == "" {
+	rp := &state.panels.refPane
+	current := state.session.Current()
+	if !rp.open || current == nil || current.Kind != workspace.MarkdownKind || current.ReadOnly() || !state.prepareDocumentNavigation() {
 		return
 	}
-	if state.prepareDocumentNavigation() && state.openFile(state.panels.refPane.path) {
-		state.deferEditingFocus()
+	from, to := state.currentReferenceAnchor(), rp.position()
+	prior := session.ReferenceFor(current)
+	var remembered *session.ViewTarget
+	if state.mode == renderedMode {
+		target := state.captureViewTarget(current)
+		if target.Index >= 0 {
+			remembered = &target
+		}
 	}
-}
-
-func (state *studioPanelsState) onReferencePaneScroll(event gfx.ScrollEvent) gfx.EventResult {
-	rp := &state.refPane
-	if !rp.open {
-		return gfx.EventResult{}
+	if err := state.session.ActivateReference(rp.Reference); err != nil {
+		state.message = state.local("参考文档已变化或不可编辑，请重新打开", "Reference changed or cannot be edited. Reopen it.")
+		state.showToast(state.message, state.message)
+		return
 	}
-	pt := ui.Point{X: event.X, Y: event.Y}
-	if !contains(rp.rect, pt) {
-		return gfx.EventResult{}
+	next := state.session.Current()
+	target := rp.visibleCaret()
+	point := rp.editPoint()
+	if next.CommittedText() != rp.Source {
+		to.Rebase(rp.Source, next.CommittedText())
+		target, point = nil, nil
 	}
-	if rp.extent <= 0 {
-		return gfx.EventResult{Handled: true}
+	if next != current {
+		state.retainSingleDocumentTabs()
+		state.resetDocumentView()
+		if state.preferences.SingleDocumentMode && !prior.Refresh(state.session) {
+			if prior.Path == "" {
+				state.closeReferencePane()
+				return
+			}
+			prior = prior.Detached(state.session.Root)
+		}
+	} else {
+		(activeSurfaceController{state: state}).DeactivateAll()
+		state.reading = chromestate.ReadingSelection{}
 	}
-	next := max(0, min(rp.extent, rp.scroll+event.StepY(28)))
-	changed := next != rp.scroll
-	rp.scroll = next
-	return gfx.EventResult{Handled: true, Repaint: changed}
+	if state.mode == editMode && !next.ReadOnly() {
+		state.cmdReg().setViewMode(renderedMode)
+	}
+	state.viewport.Stop()
+	state.viewport.PendingAnchor = -1
+	state.anchor = scrollMotion{}
+	state.writing = writingMotion{}
+	state.historyReveal = false
+	rp.show(prior, from)
+	rp.back = nil
+	rp.layout.Leading = !rp.layout.Leading
+	rp.caret = remembered
+	rp.mainTarget, rp.mainID = &to, next.ID
+	if state.mode == renderedMode {
+		rp.editAt(state, next, to, target, point)
+	}
+	state.invalidator.Invalidate()
 }
 
 func (state *model) paintReferencePane(canvas *gfx.Canvas, theme ui.Theme, palette colors, bounds ui.Rect) {
 	rp := &state.panels.refPane
 	rp.rect = bounds
-	local := state.local
-
-	// Live-sync source if the referenced file is currently open in a tab.
-	if rp.path != "" {
-		for _, tab := range state.session.Tabs {
-			if tab.Path != "" && workspace.CleanResolvedPath(tab.Path) == rp.path {
-				rp.source = tab.Text()
-				break
-			}
+	rp.advance(canvas, state.viewport.Enabled)
+	anchor := rp.position()
+	before := rp.Source
+	if !rp.Refresh(state.session) {
+		rp.clear()
+		state.invalidator.Invalidate()
+		return
+	}
+	if before != rp.Source {
+		rp.stopInput()
+		rp.reading = chromestate.ReadingSelection{}
+		rp.rebaseCaret(before)
+		if anchor.Rebase(before, rp.Source) {
+			state.showToast("原段落已变动，已定位到附近正文", "The paragraph changed. Showing nearby text.")
+		}
+		if rp.back != nil {
+			rp.back.Rebase(before, rp.Source)
 		}
 	}
 
@@ -165,65 +346,86 @@ func (state *model) paintReferencePane(canvas *gfx.Canvas, theme ui.Theme, palet
 	pagePal := appearance.palette
 	canvas.Fill(bounds, pagePal.background)
 
-	headerH := float32(34)
-	header := ui.Rect{X: bounds.X, Y: bounds.Y, Width: bounds.Width, Height: headerH}
-	canvas.Fill(header, palette.bar)
-	canvas.Fill(ui.Rect{X: bounds.X, Y: bounds.Y + headerH, Width: bounds.Width, Height: 1}, palette.border)
-
-	canvas.DrawIcon(icons.BookOpen, ui.Rect{X: header.X + 12, Y: header.Y + 9, Width: 15, Height: 15}, palette.accent)
-	closeRect := ui.Rect{X: header.Right() - 32, Y: header.Y + 5, Width: 24, Height: 24}
-	iconButton(canvas, refPaneCloseID, icons.X, "", local("关闭对照栏", "Close reference pane"), closeRect, false, false, palette, state.closeReferencePane)
-
-	openBtnW := float32(0)
-	if rp.path != "" && workspace.KindOf(rp.path) != workspace.UnsupportedKind {
-		openBtnW = 68
-		openRect := ui.Rect{X: closeRect.X - openBtnW - 6, Y: header.Y + 5, Width: openBtnW, Height: 24}
-		paintStyledButton(canvas, refPaneOpenTabID, local("打开编辑", "Edit"), local("在右侧编辑器打开此参考文档", "Open reference note in main editor"), gfx.Icon{}, openRect, btnSecondary, false, false, palette, state.activateReferencePaneTab)
+	body := bounds
+	body.Y += referenceHeader
+	body.Height -= referenceHeader
+	if rp.bodyRect != body {
+		rp.stopInput()
 	}
-
-	titleW := max(24, closeRect.X-openBtnW-12-(header.X+33))
-	badgeTitle := local("对照 · ", "Ref · ") + rp.title
-	canvas.Label(ellipsizeWeight(canvas, badgeTitle, titleW, palette.textSize(12), gfx.WeightSemibold), ui.Rect{
-		X: header.X + 33, Y: header.Y + 7, Width: titleW, Height: 20,
-	}, gfx.TextStyle{Size: palette.textSize(12), Weight: gfx.WeightSemibold, Color: palette.ink})
-
-	body := ui.Rect{X: bounds.X, Y: bounds.Y + headerH + 1, Width: bounds.Width, Height: max(0, bounds.Height-headerH-1)}
 	rp.bodyRect = body
 	if body.Width < 60 || body.Height < 40 {
 		return
 	}
-
-	padX := float32(24)
-	colW := max(80, body.Width-2*padX)
+	left, colW := state.markdownColumn(body)
+	rp.left = left
 	readSize := float32(state.preferences.ReadingSize)
 	lineH := state.preferences.BodyLineHeight(readSize)
-	expandedSrc := state.session.ExpandPathTransclusions(rp.path, rp.source)
-	fonts := state.fontLayoutIdentity(canvas)
-	if rp.layoutHash != expandedSrc || rp.layoutW != colW || rp.layoutSize != readSize || rp.layoutDark != state.dark || rp.layoutFont != state.preferences.BodyFont || rp.layoutThm != state.preferences.ReadingTheme || rp.layoutFonts != fonts || rp.preview.hooks.locale != string(state.effectiveLocale()) {
-		rp.preview.formulas, rp.preview.displayMath = markdownview.Parse(&rp.parsed, expandedSrc, true)
+	expandedSrc := rp.Source
+	rp.preview.embeds = nil
+	if state.session.Root != "" && strings.Contains(rp.Source, "![[") {
+		root, rel := workspace.DocumentReferenceRoot(state.session.Root, rp.Path)
+		expanded, mapping := workspace.ExpandTransclusionsMapped(root, rel, []byte(rp.Source), 3)
+		expandedSrc = string(expanded)
+		rp.preview.embeds = mapping
+	}
+	id := 0
+	if rp.Document != nil {
+		id = rp.Document.ID
+	}
+	key := rp.preview.typographyKey(state, canvas, id, rp.Path, expandedSrc, colW, readSize, readMode, -1, false)
+	imagesChanged := rp.syncImages(state, expandedSrc)
+	if imagesChanged || rp.preview.layoutKey != key {
+		if rp.preview.source != expandedSrc || rp.preview.layoutKey.width == 0 {
+			rp.reading.Reset()
+			rp.preview.formulas, rp.preview.displayMath = markdownview.Parse(&rp.parsed, expandedSrc, true)
+			rp.preview.centeredHeadings = markdownview.CenteredHeadings(&rp.parsed, expandedSrc)
+			var headings markdownview.Outline
+			if expandedSrc == rp.Source {
+				headings.Rebuild(rp.Source, &rp.parsed)
+			} else {
+				headings.Rebuild(rp.Source, nil)
+			}
+			rp.headings = headings.Entries
+		}
+		rp.preview.documentID = id
 		rp.preview.night = state.dark
 		rp.preview.readingTheme = state.preferences.ReadingTheme
 		rp.preview.mode = readMode
+		rp.preview.passiveImages = true
+		rp.preview.editingInline = -1 // Read-only preview has no active editor, including the first block.
 		rp.preview.source = expandedSrc
 		rp.preview.topOffset = 0
 		rp.preview.hooks.local, rp.preview.hooks.locale = state.local, string(state.effectiveLocale())
-		rp.preview.Layout(canvas, state.markdownStyle(readSize, lineH), &rp.parsed, colW, nil, nil, nil)
-		rp.layoutHash = expandedSrc
-		rp.layoutW = colW
-		rp.layoutSize = readSize
-		rp.layoutDark = state.dark
-		rp.layoutFont = state.preferences.BodyFont
-		rp.layoutThm = state.preferences.ReadingTheme
-		rp.layoutFonts = fonts
+		var images map[int]markdownPreviewImage
+		var mixed map[int][]inlinePreviewPart
+		if len(rp.imageRefs) != 0 {
+			images = make(map[int]markdownPreviewImage)
+			mixed = make(map[int][]inlinePreviewPart)
+			state.mapPreviewImages(&rp.parsed, expandedSrc, rp.imageRefs, rp.bitmap, false, images, mixed)
+		}
+		rp.preview.Layout(canvas, state.markdownStyle(readSize, lineH), &rp.parsed, colW, images, mixed, nil)
+		rp.preview.layoutKey = key
 	}
 
-	totalH := rp.preview.Height() + 36
-	rp.extent = max(0, totalH-body.Height)
-	rp.scroll = min(rp.scroll, rp.extent)
-
-	canvas.Clip(body)
-	defer canvas.Unclip()
+	rp.scroll = rp.preview.referenceScroll(&rp.parsed, anchor)
+	if rp.target != nil || rp.landing != nil {
+		rp.landing = nil
+		if anchor.Byte > 0 && anchor.Fraction == 0 {
+			rp.landing = &anchor
+		}
+	}
+	rp.target = nil
 	rp.preview.ensureVisibleLaidOut(canvas, rp.scroll, body.Height)
+	rp.extent = max(0, rp.preview.Height()+referenceTop+18-body.Height)
+	rp.scroll = max(0, min(rp.preview.referenceScroll(&rp.parsed, anchor), rp.extent))
+	rp.paintHeader(state, canvas, palette, bounds, true)
+	clip := rp.inputBounds()
+	// Keep the row before a directly requested chapter out of its top margin.
+	if rp.landing != nil && rp.scroll > 0 && rp.scroll < rp.extent && body.Height > referenceTop*3 {
+		clip.Y += referenceTop - 2
+		clip.Height -= referenceTop - 2
+	}
+	canvas.Clip(clip)
 	look := components.MarkdownLookFor(theme)
 	look.Text = pagePal.ink
 	look.Muted = pagePal.muted
@@ -232,7 +434,27 @@ func (state *model) paintReferencePane(canvas *gfx.Canvas, theme ui.Theme, palet
 	look.InlineCodeFill = appearance.inlineCodeBackground
 	look.Line = pagePal.border
 	appearance.applyCodeLook(&look, state.dark)
-	rp.preview.Paint(canvas, components.MarkdownPaint{
-		X: body.X + padX, Y: body.Y + 18 - rp.scroll, Clip: body, Look: look, Links: refPaneLinks,
-	})
+	rp.preview.reuse.readingCanvas = canvas
+	paint := components.MarkdownPaint{X: left, Y: body.Y + referenceTop - rp.scroll, Clip: clip, Look: look, Links: refPaneLinks}
+	hit := clip
+	if rp.extent > 0 {
+		hit.Width -= referenceTrackWidth
+	}
+	canvas.HitWithOptions(refPaneBodyID, hit, state.local("参考正文，只读", "Reference text, read-only"), gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorText})
+	if !rp.reading.Selection.Empty() {
+		paint.Look.Selection = palette.accent.WithAlpha(0.25)
+		selection := readingHighlight(&rp.reading)
+		rp.preview.PaintSelectionRange(canvas, paint, &selection)
+	} else {
+		rp.preview.Paint(canvas, paint)
+	}
+	canvas.Unclip()
+	rp.paintScrollbar(canvas, theme, state.local("滚动参考栏", "Scroll reference"))
+	if rp.dropActive {
+		hint := state.local("拖入一份 Markdown，在此查阅", "Drop one Markdown file to read here")
+		canvas.PushLayer(layerChromeSurface)
+		canvas.RoundedBorder(body.Inset(gfx.All(4)), radiusCard, 1.5, palette.accent, palette.selected.WithAlpha(.92))
+		canvas.LabelCenter(ellipsize(canvas, hint, body.Width-24, 13), body, gfx.TextStyle{Size: 13, Weight: gfx.WeightMedium, Color: palette.accent})
+		canvas.PopLayer()
+	}
 }

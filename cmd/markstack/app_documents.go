@@ -272,6 +272,10 @@ func (state *model) prepareDocumentNavigation() bool {
 }
 
 func (state *model) resetDocumentView() {
+	rp := &state.panels.refPane
+	if rp.root != state.session.Root || (rp.Document != nil && !slices.Contains(state.session.Tabs, rp.Document)) {
+		rp.clear()
+	}
 	state.syncDocumentGenerations()
 	for id := range state.cards.metadata {
 		if !slices.ContainsFunc(state.session.Tabs, func(doc *session.Document) bool { return doc.ID == id }) {

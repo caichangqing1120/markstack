@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 
@@ -38,18 +37,7 @@ func (state *model) followMarkdownLink(destination string) gfx.EventResult {
 	current := state.session.Current()
 	isWikiLink := strings.HasPrefix(destination, workspace.WikiLinkSchemePrefix)
 	if parsed.Path != "" {
-		var relative string
-		var err error
-		root, fromRel := workspace.DocumentReferenceRoot(state.session.Root, current.Path)
-		if isWikiLink {
-			if resolved, ok := workspace.ResolveWikiLinkTarget(root, fromRel, parsed.Path); ok {
-				relative = filepath.FromSlash(resolved)
-			} else {
-				err = os.ErrNotExist
-			}
-		} else {
-			relative, err = workspace.RelativeMarkdownPath(root, current.Path, parsed.Path)
-		}
+		_, relative, err := state.session.RelativeLink(parsed.Path, isWikiLink)
 		if err == nil {
 			if !state.prepareDocumentNavigation() {
 				return result
@@ -176,7 +164,7 @@ func (state *model) markdownLinkAt(event gfx.PointerEvent) string {
 		return ""
 	}
 	point := ui.Point{X: event.X, Y: event.Y}
-	primary := event.Modifiers&primaryModifier() != 0
+	primary := event.Modifiers&(primaryModifier()|gfx.ModifierAlt) != 0
 	if primary && event.Target == sourceID && contains(state.sourceRect, point) {
 		if offset, ok := state.source.OffsetAt(point); ok {
 			source := current.Text()
@@ -248,6 +236,10 @@ func (state *model) onMarkdownLinkPointer(event gfx.PointerEvent) gfx.EventResul
 		state.linkPress = ""
 		if pressed != "" {
 			if pressed == state.markdownLinkAt(event) {
+				if event.Modifiers&gfx.ModifierAlt != 0 || state.lastPointerModifiers&gfx.ModifierAlt != 0 {
+					state.referenceLink(pressed)
+					return gfx.EventResult{Handled: true, Repaint: true}
+				}
 				return state.followMarkdownLink(pressed)
 			}
 			return gfx.EventResult{Handled: true}
@@ -265,7 +257,7 @@ func (state *model) captureMarkdownLinkHits(canvas *gfx.Canvas, first int) {
 		}
 		destination := state.preview.Link(index)
 		state.previewLinkHits = append(state.previewLinkHits, markdownLinkHit{bounds: hit.Bounds, destination: destination})
-		if state.mode == readMode && canvas.Clicked(hit.ID) {
+		if state.mode == readMode && canvas.Clicked(hit.ID) && state.lastPointerModifiers&gfx.ModifierAlt == 0 {
 			canvas.AfterPaint(func() { state.followMarkdownLink(destination); state.invalidator.Invalidate() })
 		}
 	}

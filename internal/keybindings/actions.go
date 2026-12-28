@@ -98,6 +98,7 @@ const (
 	InterfaceReset
 	CopyPlain
 	FormatTable
+	ViewReference
 	actionCount
 )
 
@@ -174,7 +175,8 @@ var definitions = [...]definition{
 	TabPrevious:           {"tab.previous", "上一个标签", "Previous Tab", "navigation", scopeGlobal, [3]keymap.Chord{char(P|modShift, '['), named(modControl|modShift, keyTab)}},
 	TabNext:               {"tab.next", "下一个标签", "Next Tab", "navigation", scopeGlobal, [3]keymap.Chord{char(P|modShift, ']'), named(modControl, keyTab)}},
 	ViewSource:            {"view.source", "源码模式", "Source Mode", "view", scopeGlobal, [3]keymap.Chord{char(P|modAlt, '1')}},
-	ViewSplit:             {"view.split", "分栏模式", "Split Mode", "view", scopeGlobal, [3]keymap.Chord{char(P|modAlt, '2')}},
+	ViewSplit:             {"view.split", "源码与预览", "Source and Preview", "view", scopeGlobal, [3]keymap.Chord{char(P|modAlt, '2')}},
+	ViewReference:         {"view.pin_reference", "并排阅读", "Side-by-side Reading", "view", scopeGlobal, [3]keymap.Chord{char(P|modAlt, 'p')}},
 	ViewRead:              {"view.read", "阅读模式", "Read Mode", "view", scopeGlobal, [3]keymap.Chord{char(P|modAlt, '3')}},
 	ViewRendered:          {"view.rendered", "排版模式", "Rendered Mode", "view", scopeGlobal, [3]keymap.Chord{}},
 	ViewSidebar:           {"view.sidebar", "切换侧边栏", "Toggle Sidebar", "view", scopeGlobal, [3]keymap.Chord{char(P|modShift, 'b')}},

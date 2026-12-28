@@ -40,13 +40,15 @@ func (state *model) paintDocument(canvas *gfx.Canvas, theme ui.Theme, palette co
 		state.panels.refPane.rect, state.panels.refPane.bodyRect = ui.Rect{}, ui.Rect{}
 		return
 	}
-	if state.panels.refPane.open && bounds.Width >= 660 {
-		refW := min(float32(520), bounds.Width*0.44)
-		state.paintReferencePane(canvas, theme, palette, ui.Rect{X: bounds.X, Y: bounds.Y, Width: refW, Height: bounds.Height})
-		canvas.Fill(ui.Rect{X: bounds.X + refW, Y: bounds.Y, Width: 1, Height: bounds.Height}, palette.border)
-		bounds = ui.Rect{X: bounds.X + refW + 1, Y: bounds.Y, Width: bounds.Width - refW - 1, Height: bounds.Height}
+	rp := &state.panels.refPane
+	if rp.open && state.mode != splitMode {
+		bounds = rp.split(state, canvas, theme, palette, bounds)
+		rp.trackMain(state, bounds)
 	} else {
-		state.panels.refPane.rect, state.panels.refPane.bodyRect = ui.Rect{}, ui.Rect{}
+		if rp.mainID != 0 {
+			rp.trackMain(state, bounds)
+		}
+		rp.rect, rp.bodyRect = ui.Rect{}, ui.Rect{}
 	}
 	if current.ReadOnly() {
 		top := float32(12)
@@ -236,21 +238,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	}
 	cacheable := !state.rich.needsPlaceholder(&state.parsed) && state.selection.anchorVirtual == nil
 	formatted := state.mode == renderedMode && state.chrome.formatBarRect.Height > 0
-	state.preview.bodyFont = state.preferences.BodyFont
-	state.preview.equalTableColumns = !state.preferences.TableAutoWidth
-	state.preview.codeTabSize = state.preferences.TabWidth()
-	state.preview.unorderedListStyle = listMarkerStyle(state, false)
-	state.preview.orderedListStyle = listMarkerStyle(state, true)
-	state.preview.fontFace, state.preview.codeFace, state.preview.codeSize = state.bodyFace(), state.codeFace(), state.preferences.CodeFontSize()
-	state.preview.cjkVisualSpacing = state.preferences.CJKVisualSpacing
-	key := previewLayoutKey{
-		documentID: current.ID, path: current.Path, source: source,
-		width: width, size: readingSize, scale: canvas.PixelScale(), readingTheme: state.preferences.ReadingTheme, night: state.dark, mode: state.mode, editingInline: editingInline,
-		lineSpacing: state.preferences.LineSpacing, editorWidth: state.preferences.EditorWidth, bodyFont: state.preferences.BodyFont, unorderedListStyle: state.preview.unorderedListStyle, orderedListStyle: state.preview.orderedListStyle, formatted: formatted, cjkSpacing: state.preferences.CJKVisualSpacing,
-		fontFace: state.bodyFace(), codeFace: state.codeFace(), codeSize: state.preferences.CodeFontSize(), fontGeneration: canvas.FontGeneration(),
-		equalTableColumns: !state.preferences.TableAutoWidth, codeTabSize: state.preferences.TabWidth(),
-		uiLocale: string(state.effectiveLocale()),
-	}
+	key := state.preview.typographyKey(state, canvas, current.ID, current.Path, source, width, readingSize, state.mode, editingInline, formatted)
 	if composing {
 		key.composing = true
 		key.composingText = state.rich.input.String()
@@ -433,6 +421,10 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	state.anchorInlineReveal(canvas, bounds)
 	restoreTableLayoutAnchor(state, bounds, current)
 	state.revealRenderedHistoryTarget(canvas, theme, bounds)
+	state.panels.refPane.restoreMain(state, canvas, bounds)
+	if !state.panels.refPane.open {
+		state.panels.refPane.mainID = 0
+	}
 	minimum, maximum := state.preview.scrollLimits(state.mode == renderedMode && state.preferences.TypewriterMode, bounds)
 	state.previewScroll = max(minimum, min(state.previewScroll, maximum))
 	state.preview.ensureVisibleLaidOut(canvas, state.previewScroll, bounds.Height)
@@ -577,6 +569,25 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		canvas.Unclip()
 	}
 	return source, sourceBlocks
+}
+
+// The editable and reference panes share font, spacing and sizing rules.
+func (view *previewView) typographyKey(state *model, canvas *gfx.Canvas, id int, path, source string, width, readingSize float32, mode viewMode, editingInline int, formatted bool) previewLayoutKey {
+	view.bodyFont = state.preferences.BodyFont
+	view.equalTableColumns = !state.preferences.TableAutoWidth
+	view.codeTabSize = state.preferences.TabWidth()
+	view.unorderedListStyle = listMarkerStyle(state, false)
+	view.orderedListStyle = listMarkerStyle(state, true)
+	view.fontFace, view.codeFace, view.codeSize = state.bodyFace(), state.codeFace(), state.preferences.CodeFontSize()
+	view.cjkVisualSpacing = state.preferences.CJKVisualSpacing
+	return previewLayoutKey{
+		documentID: id, path: path, source: source,
+		width: width, size: readingSize, scale: canvas.PixelScale(), readingTheme: state.preferences.ReadingTheme, night: state.dark, mode: mode, editingInline: editingInline,
+		lineSpacing: state.preferences.LineSpacing, editorWidth: state.preferences.EditorWidth, bodyFont: state.preferences.BodyFont, unorderedListStyle: view.unorderedListStyle, orderedListStyle: view.orderedListStyle, formatted: formatted, cjkSpacing: state.preferences.CJKVisualSpacing,
+		fontFace: state.bodyFace(), codeFace: state.codeFace(), codeSize: state.preferences.CodeFontSize(), fontGeneration: canvas.FontGeneration(),
+		equalTableColumns: !state.preferences.TableAutoWidth, codeTabSize: state.preferences.TabWidth(),
+		uiLocale: string(state.effectiveLocale()),
+	}
 }
 
 func codeDecimalDigits(value int) int {

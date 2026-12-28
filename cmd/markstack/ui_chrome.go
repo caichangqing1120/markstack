@@ -135,7 +135,11 @@ func (state *model) paintTabs(canvas *gfx.Canvas, palette colors, main ui.Rect) 
 			Hint:     session.TabTooltipHint(document, state.local),
 		})
 		if canvas.Clicked(tabRows.At(index)) {
-			changeDocument(func() { state.session.Active = index })
+			if state.lastPointerModifiers&gfx.ModifierAlt != 0 && document.Kind == workspace.MarkdownKind {
+				state.referenceDocument(document, -1)
+			} else {
+				changeDocument(func() { state.session.Active = index })
+			}
 		}
 		closeRect := ui.Rect{X: tab.X + tab.Width - 23, Y: tab.Y + (tab.Height-19)/2, Width: 19, Height: 19}
 		showClose := tabHovered || (isActive && !document.Dirty()) || canvas.FocusVisible() == closeID
@@ -337,6 +341,10 @@ func paintInPaperTOC(state *model, canvas *gfx.Canvas, palette colors, railBound
 			Selected: isActive,
 		})
 		if canvas.Clicked(id) {
+			if state.lastPointerModifiers&gfx.ModifierAlt != 0 {
+				state.referenceDocument(state.session.Current(), entry.Start)
+				continue
+			}
 			state.navigateOutline(i)
 			if state.mode == editMode {
 				state.deferEditingFocus()

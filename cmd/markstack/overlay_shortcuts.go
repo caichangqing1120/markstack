@@ -115,6 +115,10 @@ func (d overlayDispatcher) dispatchInlineControlKey(event gfx.KeyEvent) (gfx.Eve
 		}
 		switch event.Key {
 		case gfx.KeyEnter:
+			if event.Modifiers == gfx.ModifierAlt && s.session.Current() != nil && s.session.Current().Kind == workspace.MarkdownKind {
+				s.referenceFindMatch()
+				return gfx.EventResult{Handled: true, Repaint: true, Focus: s.focusRequest}, true
+			}
 			direction := 1
 			if event.Modifiers&gfx.ModifierShift != 0 {
 				direction = -1

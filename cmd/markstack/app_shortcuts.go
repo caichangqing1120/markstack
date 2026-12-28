@@ -220,6 +220,13 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		}
 		return gfx.EventResult{Handled: true}
 	}
+	if !event.Release && event.Target == refPaneBodyID && state.panels.refPane.open && state.preferences.Shortcuts.Matches(keybindings.SearchDocument, keybindingsEvent(event)) {
+		state.paletteCtrl().openReference()
+		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
+	}
+	if result := state.panels.refPane.shortcut(state, event); result.Handled {
+		return result
+	}
 	if result := state.onRenderedDocumentHistoryShortcut(event); result.Handled {
 		return result
 	}
@@ -321,7 +328,7 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 			return gfx.EventResult{Handled: true, Repaint: true}
 		}
 	}
-	if action == keybindings.ViewRendered || action == keybindings.ViewSource || action == keybindings.ViewSplit || action == keybindings.ViewRead {
+	if action == keybindings.ViewRendered || action == keybindings.ViewSource || action == keybindings.ViewSplit || action == keybindings.ViewRead || action == keybindings.ViewReference {
 		if focus := state.pendingCompositionFocus(); focus != (gfx.ID{}) {
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}
 		}
@@ -342,6 +349,10 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 			}
 		case keybindings.ViewSplit:
 			state.cmdReg().toggleSplitMode()
+		case keybindings.ViewReference:
+			if !event.Repeat && state.cmdReg().enabled(cmdIDViewPinReference) {
+				state.toggleReferencePane()
+			}
 		case keybindings.ViewRead:
 			state.cmdReg().toggleReadMode()
 		}

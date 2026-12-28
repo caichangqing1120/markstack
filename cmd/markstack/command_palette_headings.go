@@ -17,6 +17,7 @@ const (
 	paletteModeFiles
 	paletteModeCommands
 	paletteModeHeadings
+	paletteModeReference
 )
 
 func parsePaletteQuery(raw string) (paletteMode, string) {
@@ -84,6 +85,13 @@ func (p paletteController) headingEntries() []paletteEntry {
 				state.navigateOutline(idx)
 			},
 		})
+		if cur.Kind == workspace.MarkdownKind {
+			entries[len(entries)-1].beside = func() {
+				if cur.CommittedText() == source {
+					state.referenceDocument(cur, entry.Start)
+				}
+			}
+		}
 	}
 	return entries
 }

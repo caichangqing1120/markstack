@@ -206,6 +206,14 @@ func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 	if result := state.onHTMLPointer(event); result.Handled || !result.Focus.IsZero() {
 		return result
 	}
+	if event.Kind == gfx.PointerDown && state.panels.refPane.open && contains(state.panels.refPane.rect, ui.Point{X: event.X, Y: event.Y}) {
+		if focus := state.pendingCompositionFocus(); !focus.IsZero() {
+			return gfx.EventResult{Handled: true, Focus: focus}
+		}
+	}
+	if result := state.panels.refPane.pointer(event); result.Handled {
+		return result
+	}
 	if result := state.onReadingSelectionPointer(event); result.Handled {
 		return result
 	}
@@ -305,6 +313,15 @@ func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 	}
 	if event.Target == newFileID {
 		return state.newDocument()
+	}
+	if (event.Modifiers|state.lastPointerModifiers)&gfx.ModifierAlt != 0 {
+		for _, group := range []gfx.Scope{outlineRows, inPaperTOCRows, inPaperTOCPopRows} {
+			if index, ok := event.Target.In(group); ok && index >= 0 && index < len(state.outlines) {
+				state.referenceDocument(state.session.Current(), state.outlines[index].Start)
+				state.chrome.inPaperTOCPopover = false
+				return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
+			}
+		}
 	}
 	if index, ok := event.Target.In(outlineRows); ok && state.navigateOutline(index) {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: (eventRouter{state: state}).activeEditorFocus()}

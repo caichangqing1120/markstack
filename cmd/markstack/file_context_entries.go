@@ -47,6 +47,9 @@ func buildFileContextEntries(state *model) []fileMenuEntry {
 					state.openFile(path)
 				},
 			})
+			if workspace.IsMarkdown(path) {
+				entries = append(entries, state.panels.refPane.menuEntry(state, nil, path))
+			}
 		}
 		entries = append(entries,
 			fileMenuEntry{separator: true},
@@ -130,6 +133,9 @@ func buildFileContextEntries(state *model) []fileMenuEntry {
 				},
 				action: func() { openTabRenameModal(state, tabIdx) },
 			},
+		}
+		if doc.Kind == workspace.MarkdownKind {
+			entries = append(entries, state.panels.refPane.menuEntry(state, doc, ""))
 		}
 		if doc.Path != "" {
 			docPath := doc.Path

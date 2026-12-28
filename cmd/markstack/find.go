@@ -44,6 +44,11 @@ func (find *findController) compositionFocus() gfx.ID {
 
 func openDocumentFind(state *model) {
 	if current := state.session.Current(); current != nil {
+		if !state.find.open {
+			state.find.origin = state.currentReferenceAnchor()
+			state.find.originSelection = current.Editor.Selection()
+			state.find.originScroll = state.source.ScrollY()
+		}
 		switch {
 		case current.Kind == workspace.CodeKind || current.Kind == workspace.PlainKind:
 			selection := current.Editor.Selection()
@@ -593,7 +598,11 @@ func paintDocumentFind(state *model, canvas *gfx.Canvas, theme ui.Theme, palette
 	if replaceable {
 		controlsWidth = 212 + wordWidth - 24
 	}
-	field := ui.Rect{X: bar.X + 8, Y: bar.Y + 8, Width: bar.Width - controlsWidth, Height: 28}
+	field := ui.Rect{X: bar.X + 8, Y: bar.Y + 8, Width: max(28, bar.Width-controlsWidth), Height: 28}
+	side := state.session.Current() != nil && state.session.Current().Kind == workspace.MarkdownKind && field.Width >= 86
+	if side {
+		field.Width -= 26
+	}
 	findTheme := theme
 	findTheme.Metrics.FontSizeM = palette.textSize(12)
 	if state.find.err != "" {
@@ -612,6 +621,10 @@ func paintDocumentFind(state *model, canvas *gfx.Canvas, theme ui.Theme, palette
 	canvas.LabelCenter(count, ui.Rect{X: field.X + field.Width + 4, Y: bar.Y + 8, Width: 40, Height: 28}, gfx.TextStyle{Size: palette.textSize(11), Color: palette.muted})
 	x := field.X + field.Width + 46
 	fieldsReady := state.find.compositionFocus().IsZero()
+	if side {
+		paintSideAction(canvas, palette, refPaneFindMatchID, ui.Rect{X: x, Y: bar.Y + 8, Width: 22, Height: 28}, state.local("在旁边打开匹配项", "Open match to the side")+" · "+besideKeyLabel(), fieldsReady && len(state.find.matches) > 0, func() { state.referenceFindMatch() })
+		x += 26
+	}
 	step := func(direction int) {
 		if focus, moved := state.find.step(direction); !focus.IsZero() {
 			state.focusRequest = focus

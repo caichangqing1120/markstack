@@ -314,6 +314,7 @@ func (m menuBarController) buildFileMenuEntries() []fileMenuEntry {
 		reg.fileEntry(controlTree.ID(page, "menu-retry-backup"), cmdIDFileRetryBackup),
 		{separator: true},
 		reg.fileEntry(splitModeID, cmdIDViewSplit),
+		reg.fileEntry(refPaneMenuToggleID, cmdIDViewPinReference),
 		reg.fileEntry(mediaMenuID, cmdIDFileManageImages),
 		reg.fileEntry(menuVaultHealthID, cmdIDFileVaultHealth),
 	}

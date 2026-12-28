@@ -335,6 +335,7 @@ func (state *model) shutdownBackground() {
 	state.persistence.stopDiskWatch()
 	state.panels.stopVaultGraph()
 	state.panels.backlinks.scan.stop()
+	state.panels.refPane.clear()
 	state.tags.scan.stop()
 	state.panels.publication.stop()
 	state.media.closeMediaManager()

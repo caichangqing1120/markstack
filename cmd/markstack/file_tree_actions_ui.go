@@ -53,6 +53,10 @@ func paintTreeRowActions(state *model, canvas *gfx.Canvas, palette colors, row u
 		})
 		right -= 2
 	}
+	if !isDir && workspace.IsMarkdown(nodePath) && state.session.Current() != nil {
+		rect := ui.Rect{X: right - btnSize, Y: y, Width: btnSize, Height: btnSize}
+		paintSideAction(canvas, palette, refTreeOpenID, rect, state.local("在旁边打开", "Open to the Side"), state.pendingCompositionFocus().IsZero(), func() { state.openPathInReferencePane(nodePath) })
+	}
 	if isDir {
 		right -= btnSize
 		target := nodePath

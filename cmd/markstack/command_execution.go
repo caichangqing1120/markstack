@@ -63,6 +63,10 @@ func (r commandRegistry) setViewMode(mode viewMode) {
 	if !r.canUseViewMode(mode) || !(activeSurfaceController{state: state}).FlushDraft() {
 		return
 	}
+	if mode == splitMode && state.panels.refPane.open {
+		state.panels.refPane.restoreSplit = false
+		state.closeReferencePane()
+	}
 	state.sourceLocation.clearIfClean(&state.sourceLocation)
 	if state.mode != mode {
 		(activeSurfaceController{state: state}).DeactivateAll()

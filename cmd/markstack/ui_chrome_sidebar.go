@@ -268,7 +268,7 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 	hoveredPath := ""
 	if node, ok := resolveVisibleTreeNode(state.visible, hovered); ok {
 		hoveredPath = node.Path
-	} else if hovered == treeOpenRootID || hovered == treeRenameID || hovered == treeTrashID {
+	} else if isTreeRowAction(hovered) {
 		hoveredPath = state.tree.actionNode
 	}
 	actionPath := hoveredPath
@@ -276,7 +276,7 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 		focused := canvas.Focused()
 		if node, ok := resolveVisibleTreeNode(state.visible, focused); ok {
 			actionPath = node.Path
-		} else if focused == treeOpenRootID || focused == treeRenameID || focused == treeTrashID {
+		} else if isTreeRowAction(focused) {
 			actionPath = state.tree.actionNode
 		}
 	}
@@ -305,7 +305,7 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 		showActions := node.Path != "" && node.Path == actionPath
 		rightReserve := float32(8)
 		if showActions {
-			if node.Dir {
+			if node.Dir || workspace.IsMarkdown(node.Path) && state.session.Current() != nil {
 				rightReserve = 76
 			} else {
 				rightReserve = 52
@@ -387,8 +387,12 @@ func (state *model) paintSidebar(canvas *gfx.Canvas, theme ui.Theme, palette col
 			paintTreeRowActions(state, canvas, palette, ui.Rect{X: state.tree.rect.X, Y: row.Content.Y, Width: state.tree.rect.Width, Height: row.Content.Height}, node.Path, false)
 		}
 		if canvas.Clicked(fileRows.At(index)) {
-			state.tree.selection = node.Path
-			state.openFile(node.Path)
+			if state.lastPointerModifiers&gfx.ModifierAlt != 0 && workspace.IsMarkdown(node.Path) {
+				state.openPathInReferencePane(node.Path)
+			} else {
+				state.tree.selection = node.Path
+				state.openFile(node.Path)
+			}
 		}
 	}
 	canvas.Unclip()

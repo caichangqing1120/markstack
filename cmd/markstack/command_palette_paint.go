@@ -12,14 +12,25 @@ import (
 	"markstack/internal/keybindings"
 )
 
-func paintPaletteFooter(canvas *gfx.Canvas, box ui.Rect, footerY, footerH float32, local func(string, string) string, palette colors) {
-	items := [...]struct {
+func besideKeyLabel() string {
+	if keybindings.CurrentPlatform() == keybindings.PlatformDarwin {
+		return "⌥↵"
+	}
+	return "Alt+Enter"
+}
+
+func paintPaletteFooter(canvas *gfx.Canvas, box ui.Rect, footerY, footerH float32, local func(string, string) string, palette colors, beside bool) {
+	type action struct {
 		key, label string
-	}{
+	}
+	items := []action{
 		{"↑↓", local("选择", "Select")},
 		{"↵", local("执行", "Run")},
-		{"Esc", local("关闭", "Close")},
 	}
+	if beside {
+		items = append(items, action{besideKeyLabel(), local("在旁边打开", "Open to the Side")})
+	}
+	items = append(items, action{"Esc", local("关闭", "Close")})
 	capH, _, _ := kbdMetrics(true, palette)
 	centerY := footerY + footerH/2
 	labelFont := palette.textSize(11)
@@ -73,6 +84,9 @@ func (p paletteController) paint(canvas *gfx.Canvas, theme ui.Theme, palette col
 	title := local("命令面板", "Command Palette")
 	placeholder := local("搜索命令、文档、大纲或主题…", "Search commands, files, headings, or themes…")
 	switch panel.mode {
+	case paletteModeReference:
+		title = local("在参考栏中查找", "Find in reference")
+		placeholder = local("输入正文，留空查看章节…", "Find text or leave blank for headings…")
 	case paletteModeFiles:
 		title = local("快速打开文件", "Quick Open File")
 	case paletteModeHeadings:
@@ -80,16 +94,18 @@ func (p paletteController) paint(canvas *gfx.Canvas, theme ui.Theme, palette col
 		placeholder = local("过滤当前文档大纲标题…", "Filter headings in current document…")
 	}
 
-	rows := min(paletteVisibleRows, max(1, len(panel.entries)))
+	rows := min(paletteVisibleRows, max(1, len(panel.results)))
 	maxAvailRows := max(1, int((viewport.Height-24-paletteHeaderH-paletteFooterH-12)/paletteRowHeight))
 	rows = min(rows, maxAvailRows)
 
 	width := min(paletteModalWidth, max(240, viewport.Width-32))
 	height := paletteHeaderH + paletteFooterH + float32(rows*paletteRowHeight) + 12
 	maxY := max(12, viewport.Height-height-12)
+	// Anchor the field while the result list shrinks as the user types.
+	fullHeight := paletteHeaderH + paletteFooterH + float32(min(paletteVisibleRows, maxAvailRows)*paletteRowHeight) + 12
 	box := ui.Rect{
 		X:      viewport.X + (viewport.Width-width)/2,
-		Y:      min(maxY, max(36, (viewport.Height-height)*0.34)),
+		Y:      min(maxY, max(36, (viewport.Height-fullHeight)*0.34)),
 		Width:  width,
 		Height: height,
 	}
@@ -110,7 +126,11 @@ func (p paletteController) paint(canvas *gfx.Canvas, theme ui.Theme, palette col
 	canvas.Block(box)
 
 	// Spotlight / Linear unified search header
-	canvas.DrawIcon(icons.Search, ui.Rect{X: box.X + 14, Y: box.Y + (paletteHeaderH-16)/2, Width: 16, Height: 16}, palette.muted)
+	searchIcon := icons.Search
+	if panel.mode == paletteModeReference {
+		searchIcon = icons.FindInPage
+	}
+	canvas.DrawIcon(searchIcon, ui.Rect{X: box.X + 14, Y: box.Y + (paletteHeaderH-16)/2, Width: 16, Height: 16}, palette.muted)
 	escW := paintKbdRight(canvas, "Esc", box.X+width-14, box.Y+paletteHeaderH/2, false, false, palette)
 
 	field := ui.Rect{X: box.X + 38, Y: box.Y + 8, Width: max(60, width-38-escW-22), Height: paletteHeaderH - 16}
@@ -144,6 +164,9 @@ func (p paletteController) paint(canvas *gfx.Canvas, theme ui.Theme, palette col
 			canvas.Rounded(row, radiusMD, palette.hover)
 		}
 
+		if entry.beside != nil {
+			row.Width -= 31
+		}
 		// 6px inner horizontal padding inside the 8px-radius row
 		inner := row.Inset(gfx.Insets{Left: 6, Right: 6})
 		curX := inner.X
@@ -289,6 +312,9 @@ func (p paletteController) paint(canvas *gfx.Canvas, theme ui.Theme, palette col
 		}
 
 		canvas.HitWithOptions(id, rowSlot, label, gfx.HitOptions{Role: gfx.RoleButton, SkipFocus: true, Selected: selected, Hint: entry.detail})
+		if entry.beside != nil {
+			paintSideAction(canvas, palette, refPaletteButtons.At(index), rowSlot.Inset(gfx.Insets{Right: 5}), local("在旁边打开", "Open to the Side")+" · "+besideKeyLabel(), !composing, func() { p.finishBeside(index) })
+		}
 		if !composing && canvas.Clicked(id) {
 			chosen := index
 			canvas.AfterPaint(func() { p.finish(chosen) })
@@ -297,7 +323,8 @@ func (p paletteController) paint(canvas *gfx.Canvas, theme ui.Theme, palette col
 
 	footerY := box.Y + height - paletteFooterH
 	canvas.Fill(ui.Rect{X: box.X + 1, Y: footerY, Width: width - 2, Height: 1}, palette.border)
-	paintPaletteFooter(canvas, box, footerY, paletteFooterH, local, palette)
+	beside := panel.selected >= 0 && panel.selected < len(panel.results) && panel.entries[panel.results[panel.selected]].beside != nil && !composing
+	paintPaletteFooter(canvas, box, footerY, paletteFooterH, local, palette, beside)
 }
 func (state *model) paletteCtrl() paletteController {
 	return paletteController{state: state}

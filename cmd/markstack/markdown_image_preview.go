@@ -192,12 +192,19 @@ func (state *model) markdownPreviewImagesForSource(current *session.Document, so
 		}
 		return bitmap, ok
 	}
+	state.mapPreviewImages(&state.parsed, source, references, load, state.preview.asyncImages(), state.media.markdownBlocks, state.media.markdownInlineBlocks)
+	state.preview.prepareAsyncImages(state.media.markdownBlocks, state.media.markdownInlineBlocks, source, current.Path, failed)
+	return state.media.markdownBlocks
+}
+
+// Keep image spans, alignment and alt text identical in both projections.
+func (state *model) mapPreviewImages(parsed *markdown.Document, source string, references []markdownmedia.ImageReference, load func(string) (gfx.Bitmap, bool), pending bool, images map[int]markdownPreviewImage, mixed map[int][]inlinePreviewPart) {
 	findBlock := func(start, end int) int {
-		pos := sort.Search(len(state.parsed.Blocks), func(i int) bool {
-			return state.parsed.Blocks[i].Start >= start
+		pos := sort.Search(len(parsed.Blocks), func(i int) bool {
+			return parsed.Blocks[i].Start >= start
 		})
-		for i := pos; i < len(state.parsed.Blocks) && state.parsed.Blocks[i].Start == start; i++ {
-			block := state.parsed.Blocks[i]
+		for i := pos; i < len(parsed.Blocks) && parsed.Blocks[i].Start == start; i++ {
+			block := parsed.Blocks[i]
 			if block.Kind == markdown.Paragraph && block.End == end {
 				return i
 			}
@@ -206,7 +213,7 @@ func (state *model) markdownPreviewImagesForSource(current *session.Document, so
 	}
 	for _, candidate := range markdownmedia.StandaloneImages([]byte(source)) {
 		if index := findBlock(candidate.Start, candidate.End); index >= 0 {
-			if bitmap, ok := load(candidate.Destination); ok || markdownmedia.IsRemoteImage(candidate.Destination) || state.preview.asyncImages() {
+			if bitmap, ok := load(candidate.Destination); ok || markdownmedia.IsRemoteImage(candidate.Destination) || pending {
 				image := markdownPreviewImage{bitmap: bitmap, alt: candidate.Alt}
 				if !ok {
 					image.remoteLabel = remoteImageLabel(state, candidate.Destination)
@@ -218,20 +225,20 @@ func (state *model) markdownPreviewImagesForSource(current *session.Document, so
 				if position < len(references) && references[position].Start == candidate.Start {
 					image.ref = references[position]
 				}
-				state.media.markdownBlocks[index] = image
+				images[index] = image
 			}
 		}
 	}
-	for index := range state.parsed.Blocks {
-		if _, exists := state.media.markdownBlocks[index]; exists {
+	for index := range parsed.Blocks {
+		if _, exists := images[index]; exists {
 			continue
 		}
-		blk := state.parsed.Blocks[index]
+		blk := parsed.Blocks[index]
 		if blk.Kind != markdown.Paragraph || blk.Start < 0 || blk.End <= blk.Start || blk.End > len(source) {
 			continue
 		}
 		if src, alt, wPx, wPct, align, ok := markdownsyntax.ParseHTMLImgBlock(source[blk.Start:blk.End]); ok {
-			if bitmap, loadedOK := load(src); loadedOK || markdownmedia.IsRemoteImage(src) || state.preview.asyncImages() {
+			if bitmap, loadedOK := load(src); loadedOK || markdownmedia.IsRemoteImage(src) || pending {
 				var reference markdownmedia.ImageReference
 				for _, candidate := range references {
 					if candidate.Start >= blk.Start && candidate.End <= blk.End && candidate.Destination == src {
@@ -239,7 +246,7 @@ func (state *model) markdownPreviewImagesForSource(current *session.Document, so
 						break
 					}
 				}
-				state.media.markdownBlocks[index] = markdownPreviewImage{
+				images[index] = markdownPreviewImage{
 					bitmap:   bitmap,
 					alt:      alt,
 					align:    align,
@@ -248,12 +255,12 @@ func (state *model) markdownPreviewImagesForSource(current *session.Document, so
 					ref:      reference,
 				}
 				if !loadedOK {
-					image := state.media.markdownBlocks[index]
+					image := images[index]
 					image.remoteLabel = remoteImageLabel(state, src)
 					if alt != "" {
 						image.remoteLabel = alt + " · " + image.remoteLabel
 					}
-					state.media.markdownBlocks[index] = image
+					images[index] = image
 				}
 			}
 		}
@@ -289,11 +296,9 @@ func (state *model) markdownPreviewImagesForSource(current *session.Document, so
 					parts = append(parts, inlinePreviewPart{text: "▧ 图片不可用: " + alt})
 				}
 			}
-			state.media.markdownInlineBlocks[index] = parts
+			mixed[index] = parts
 		}
 	}
-	state.preview.prepareAsyncImages(state.media.markdownBlocks, state.media.markdownInlineBlocks, source, current.Path, failed)
-	return state.media.markdownBlocks
 }
 
 func previewImageBitmap(state *model, current *session.Document, destination string) (gfx.Bitmap, bool) {

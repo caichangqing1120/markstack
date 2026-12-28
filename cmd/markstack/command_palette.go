@@ -14,6 +14,7 @@ import (
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/session"
+	"markstack/internal/workspace"
 )
 
 var (
@@ -189,6 +190,7 @@ var basePaletteCommandIDs = [...]commandID{
 
 type paletteEntry struct {
 	command                  commandID
+	aliases                  string
 	frequent                 bool
 	zh, en, detail, shortcut string
 	badge                    string
@@ -197,27 +199,32 @@ type paletteEntry struct {
 	icon                     gfx.Icon
 	current                  bool
 	run                      func()
+	beside                   func()
 }
 
 type commandPalette struct {
-	query       *text.Editor
-	input       vivaapp.TextInput
-	files       bool
-	mode        paletteMode
-	returnFocus gfx.ID
-	entries     []paletteEntry
-	results     []int
-	lastQuery   string
-	selected    int
-	first       int
-	scroll      float32
-	list        ui.Rect
+	query           *text.Editor
+	input           vivaapp.TextInput
+	files           bool
+	mode            paletteMode
+	returnFocus     gfx.ID
+	entries         []paletteEntry
+	results         []int
+	lastQuery       string
+	referenceSource string
+	selected        int
+	first           int
+	scroll          float32
+	list            ui.Rect
 }
 
 func decoratedPaletteEntry(reg commandRegistry, id commandID) paletteEntry {
 	entry := reg.paletteEntry(id)
 	entry.command = id
 	entry.category = classifyPaletteCommand(id)
+	if id == cmdIDViewPinReference {
+		entry.aliases = "对照 对照栏 分屏 分栏 多开 同一文件 双栏 双窗口 side by side split reference compare open beside"
+	}
 	return entry
 }
 
@@ -332,6 +339,21 @@ func (p paletteController) files() []paletteEntry {
 	entries := make([]paletteEntry, 0, len(files))
 	for _, file := range files {
 		entry := paletteEntry{zh: file.Title, en: file.Title, detail: file.Detail, category: paletteCatFile, icon: icons.FileText, current: file.Current}
+		if file.Document != nil && file.Document.Kind == workspace.MarkdownKind {
+			entry.beside = func() { state.referenceDocument(file.Document, -1) }
+		} else if file.Document == nil && workspace.IsMarkdown(file.Path) {
+			entry.beside = func() {
+				if file.Recent {
+					if note, e := state.session.ReadReference(file.Path, ""); e == nil {
+						state.showReference(note, chromestate.ReferenceAnchor{})
+					} else {
+						state.message = e.Error()
+					}
+				} else {
+					state.openPathInReferencePane(file.Path)
+				}
+			}
+		}
 		if file.Recent {
 			entry.icon = icons.History
 			entry.badge = state.local("最近", "Recent")
@@ -378,7 +400,7 @@ func (panel *commandPalette) filterQuery(rawQuery string) {
 			if entry.en != entry.zh {
 				enScore = chromestate.PaletteScore(characters, entry.en)
 			}
-			if score := max(chromestate.PaletteScore(characters, entry.zh), enScore, chromestate.PaletteScore(characters, entry.badge), chromestate.PaletteScore(characters, entry.detail)/2); score > 0 {
+			if score := max(chromestate.PaletteScore(characters, entry.zh), enScore, chromestate.PaletteScore(characters, entry.badge), chromestate.PaletteScore(characters, entry.detail)/2, chromestate.PaletteScore(characters, entry.aliases)); score > 0 {
 				matches = append(matches, match{index, score})
 			}
 		}
@@ -396,6 +418,10 @@ func (p paletteController) filter() {
 		return
 	}
 	if _, composing := panel.query.Composition(); composing {
+		return
+	}
+	if panel.mode == paletteModeReference {
+		p.filterReference()
 		return
 	}
 	mode, stripped := parsePaletteQuery(panel.query.String())
@@ -463,6 +489,9 @@ func (p paletteController) onKey(event gfx.KeyEvent) gfx.EventResult {
 	case gfx.KeyEnter:
 		if len(panel.results) == 0 {
 			return gfx.EventResult{Handled: true}
+		}
+		if event.Modifiers == gfx.ModifierAlt {
+			return p.finishBeside(panel.selected)
 		}
 		return p.finish(panel.selected)
 	case gfx.KeyDown, gfx.KeyUp:

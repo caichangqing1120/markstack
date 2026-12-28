@@ -174,7 +174,7 @@ func (state *model) paintVaultGraphModal(canvas *gfx.Canvas, theme ui.Theme, pal
 
 	// Footer hint
 	footer := ui.Rect{X: dialog.X + 16, Y: stage.Bottom() + 6, Width: dialog.Width - 32, Height: 20}
-	hint := local("点击节点打开笔记 · Alt+点击固定到左侧对照栏 · 滚轮缩放 · 空白处拖拽平移", "Click node to open · Alt+Click to open in Reference Split · Wheel to zoom · Drag canvas to pan")
+	hint := local("点击节点打开笔记 · Alt+点击在旁边打开 · 滚轮缩放 · 空白处拖拽平移", "Click node to open · Alt+Click to open to the side · Wheel to zoom · Drag canvas to pan")
 	canvas.Label(ellipsize(canvas, hint, footer.Width, 11), footer, gfx.TextStyle{Size: 11, Color: palette.muted})
 }
 func (state *model) onVaultGraphKey(event gfx.KeyEvent) (gfx.EventResult, bool) {

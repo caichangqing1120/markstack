@@ -332,12 +332,20 @@ func (state *model) paintWorkspaceSearch(canvas *gfx.Canvas, theme ui.Theme, pal
 			if workspace.KindOf(hit.Path) == workspace.UnsupportedKind {
 				color = palette.muted
 			}
+			if workspace.IsMarkdown(hit.Path) {
+				paintSideAction(canvas, palette, refSearchButtons.At(index), rowRect, local("在旁边打开", "Open to the Side")+" · "+strconv.Itoa(hit.Line), true, func() { state.referenceWorkspaceResult(hit) })
+				rowRect.Width -= 24
+			}
 			paintWorkspaceResultPreview(canvas, palette, rowRect, hit, caption, color)
 			canvas.HitWithOptions(workspaceResultRows.At(index), rowRect, caption, gfx.HitOptions{
 				Role: gfx.RoleButton, Disabled: workspace.KindOf(hit.Path) == workspace.UnsupportedKind, Hint: local("打开第 ", "Open line ") + strconv.Itoa(hit.Line),
 			})
 			if canvas.Clicked(workspaceResultRows.At(index)) {
-				state.openWorkspaceResult(hit)
+				if state.lastPointerModifiers&gfx.ModifierAlt != 0 && workspace.IsMarkdown(hit.Path) {
+					state.referenceWorkspaceResult(hit)
+				} else {
+					state.openWorkspaceResult(hit)
+				}
 			}
 		}
 		rowY += 42

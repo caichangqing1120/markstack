@@ -58,6 +58,12 @@ func onSectionKey(s *model, event gfx.KeyEvent) (gfx.EventResult, bool) {
 			}
 		}
 	}
+	if !event.Release && event.Key == gfx.KeyEnter && event.Modifiers == gfx.ModifierAlt {
+		if i, ok := event.Target.In(outlineRows); ok && i >= 0 && i < len(s.outlines) {
+			s.referenceDocument(s.session.Current(), s.outlines[i].Start)
+			return handled, true
+		}
+	}
 	if event.Modifiers != 0 || event.Release || s.session.Current() == nil || s.session.Current().Kind != workspace.MarkdownKind {
 		return gfx.EventResult{}, false
 	}

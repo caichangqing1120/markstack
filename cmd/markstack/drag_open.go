@@ -14,9 +14,10 @@ import (
 )
 
 func (state *model) onFileDrop(event gfx.FileDropEvent) (res gfx.EventResult) {
-	previous := state.tree.dropActive
-	state.tree.dropActive = false
-	defer func() { res.Repaint = res.Repaint || previous != state.tree.dropActive }()
+	rp := &state.panels.refPane
+	previous, reference := state.tree.dropActive, rp.dropActive
+	state.tree.dropActive, rp.dropActive = false, false
+	defer func() { res.Repaint = res.Repaint || previous != state.tree.dropActive || reference != rp.dropActive }()
 	if hasBlockingOverlay(state) {
 		return gfx.EventResult{}
 	}
@@ -26,7 +27,9 @@ func (state *model) onFileDrop(event gfx.FileDropEvent) (res gfx.EventResult) {
 	if state.pendingCompositionFocus() != (gfx.ID{}) {
 		return gfx.EventResult{}
 	}
+	inReference := rp.open && contains(rp.rect, ui.Point{X: event.X, Y: event.Y})
 	if event.Phase == gfx.FileDropOver {
+		rp.dropActive = inReference
 		state.tree.dropActive = state.panes.Sidebar && !state.workspaceSearch.open && contains(state.tree.rect, ui.Point{X: event.X, Y: event.Y})
 		return gfx.EventResult{Handled: true}
 	}
@@ -35,6 +38,9 @@ func (state *model) onFileDrop(event gfx.FileDropEvent) (res gfx.EventResult) {
 	}
 	if err := state.handleDroppedPaths(event.Paths, event.X, event.Y); err != nil {
 		state.message = err.Error()
+		if inReference {
+			state.showToast(state.message, state.message)
+		}
 		return gfx.EventResult{Repaint: true}
 	}
 	return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
@@ -76,6 +82,17 @@ func (state *model) handleDroppedPaths(paths []string, x, y float32) error {
 			return fmt.Errorf("不是受支持的文档：%s", path)
 		}
 		hasDocument = true
+	}
+	// Never let a drop on a read-only surface insert assets into the writer,
+	// switch workspaces, or replace the active draft.
+	if rp := &state.panels.refPane; rp.open && contains(rp.rect, ui.Point{X: x, Y: y}) {
+		if len(paths) != 1 || !hasDocument || !workspace.IsMarkdown(paths[0]) {
+			return errors.New(state.local("参考栏仅支持拖入一份 Markdown 文件", "Drop a single Markdown file in the reference pane"))
+		}
+		if !state.openPathInReferencePane(paths[0]) {
+			return errors.New(state.local("无法在旁边打开该文档或章节", "Cannot open that document or heading alongside"))
+		}
+		return nil
 	}
 	if hasImage && hasDocument {
 		return errors.New("不能同时拖入文档和图片")

@@ -103,6 +103,7 @@
 - **单画布 HTML 与方言融合**：标准 `.md` 直接渲染 `<mark>`、`<kbd>`、`<span style>`、`<details><summary>`、HTML `<table>`、`<picture>`、`<center>`/`<div align>`、`<img width align>`、Setext 标题、`:emoji:` 短码、`{#id}` 标题锚点及 VitePress / Docusaurus / MkDocs 容器（`:::`、`!!!`、`???`、可交互 `::: code-group` 与 `=== "Tab"` 代码标签卡），并支持只读卡片一键原位源码微编辑（历史 `.mh` 文档继续兼容打开与编辑）。
 - **离线公式与矢量 Mermaid**：纯 Go 渲染 LaTeX 数学公式（支持 `$`/`$$`、`\(...\)`、`\[...\]`、`\begin{...}` 及 `\substack`、模运算等学术宏）与 **13 类 Mermaid 图表**（`flowchart`、`sequenceDiagram`、`stateDiagram-v2`、`classDiagram`、`erDiagram`、`pie`、`mindmap`、`gantt`、`timeline`、`journey`、`quadrantChart`、`gitGraph`、`xychart-beta`）。
 - **47+ 代码高亮与 8 套全工作台主题**：基于 `chroma/v2`，提供 **浅色 / 深色 / 跟随系统** 三态模式、**8 套日夜成对全工作台主题**（素纸、宣暖、云雾、松烟、石墨、樱染、琥珀、北境，带 2×4 微缩工作台预览卡）、`.markstack/themes/*.json` 自定义主题包与无衬线/衬线/等宽三档正文字体实时排版预览。
+- **并排阅读**　从「显示 → 并排阅读」查看同一份 Markdown 的两处内容，或在文件树中将鼠标移到另一份文件上，点击「在旁边打开」。两栏独立滚动。在参考栏里复制文字，按 `Esc` 回到刚才的光标处继续写。想改另一边，先点正文中的位置，再点「在此编辑」。同一份文稿共享草稿和撤销记录。收起再展开可回到原处。源码与排版联动请选「源码与预览」。
 - **本地知识库与多窗口**：`[[` 双链补全（支持中文拼音首字母）、`![[笔记#章节]]` 嵌入预览、反向链接、支持**未保存脏文件内存匹配**与命中高亮跳转的工作区搜索、跨文件正则 `$1` 多文件 Diff **预览替换**、大纲跨层级拖拽重排与子树升降级、本地历史词级 Diff 与划词复制、可自定义今日日记模板（全局与 `.markstack/templates/daily.md`）、全局灵感速记（`Alt + Shift + Space`）、原生多窗口拆出及本地/HTTP/S3 图片上传。
 - **AI 共写与端到端加密同步**：支持云端 API 与本地 CLI 服务商，改写拆分为逐句段 Diff（`✓ 采纳` / `✕ 驳回`），附带文档对话支持一键 **对比替换** 全文，并内置 `Mermaid` 流程图 / 时序图 / 思维导图模板；内置 AES-256-GCM `.msbackup` 加密备份及 WebDAV / S3 / Git 增量三向冲突合并同步。
 - **CLI MCP Stdio**：`--mcp-stdio` 命令行模式始终可用（例如 `codex mcp add markstack -- "/墨栈绝对路径" --mcp-stdio`）。
@@ -127,7 +128,9 @@
 | `540px` 全局命令面板（输入 `#` 跳转章节） | `Primary + Shift + P` |
 | 快速打开文件 / 切换标签 | `Primary + P` |
 | 显示 / 隐藏顶部常驻格式工具栏 | `Primary + Shift + M` |
-| 切换源码 / 分栏 / 锁定阅读模式 | `Primary + Alt + 1` / `2` / `3` |
+| 展开或收起并排阅读 | `Primary + Alt + P`（macOS 用 `⌘ + ⌥ + P`） |
+| 在旁边打开大纲标题、快速打开的文件或查找命中 | `Alt + Enter`（macOS 用 `⌥ + Return`） |
+| 切换源码 / 源码与预览 / 锁定阅读模式 | `Primary + Alt + 1` / `2` / `3` |
 | 保存 / 另存为 | `Primary + S` / `Primary + Shift + S` |
 | 全局灵感速记窗（追加至今日日记） | `Alt + Shift + Space` |
 | 打开今日日记 | `Primary + Alt + Y` |

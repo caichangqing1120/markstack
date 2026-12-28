@@ -72,6 +72,9 @@ func (state *model) onKey(event gfx.KeyEvent) gfx.EventResult {
 	if result, handled := overlays.dispatchKey(event); handled {
 		return result
 	}
+	if !event.Release && event.Key == gfx.KeyEscape && event.Modifiers == 0 && event.Target == refPaneBodyID && state.panels.refPane.open {
+		return state.panels.refPane.shortcut(state, event)
+	}
 	if result, handled := overlays.dispatchGlobalShortcut(event); handled {
 		return result
 	}

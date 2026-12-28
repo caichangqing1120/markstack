@@ -10,10 +10,14 @@ func (state *model) onPanePointer(event gfx.PointerEvent) gfx.EventResult {
 		state.chrome.paneDragging = gfx.ID{}
 		return gfx.EventResult{}
 	}
-	if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonPrimary && (event.Target == sidebarResizeID || event.Target == outlineResizeID) {
+	if event.Kind == gfx.PointerDown && event.Button == gfx.PointerButtonPrimary && (event.Target == sidebarResizeID || event.Target == outlineResizeID || event.Target == refPaneDividerID) {
 		if event.DoubleClick() {
 			state.chrome.paneDragging = gfx.ID{}
-			if event.Target == sidebarResizeID {
+			if event.Target == refPaneDividerID {
+				rp := &state.panels.refPane
+				rp.layout.Resize(rp.geometry, rp.geometry.Span/2)
+				rp.afterLayout(state)
+			} else if event.Target == sidebarResizeID {
 				state.panes.SidebarWidth = 0
 				state.saveSidebarWidth()
 			} else if state.aiChat.selected {
@@ -30,7 +34,9 @@ func (state *model) onPanePointer(event gfx.PointerEvent) gfx.EventResult {
 		return gfx.EventResult{}
 	}
 	if event.Kind == gfx.PointerUp {
-		if state.chrome.paneDragging == sidebarResizeID {
+		if state.chrome.paneDragging == refPaneDividerID {
+			state.panels.refPane.afterLayout(state)
+		} else if state.chrome.paneDragging == sidebarResizeID {
 			state.saveSidebarWidth()
 		}
 		state.chrome.paneDragging = gfx.ID{}
@@ -38,6 +44,10 @@ func (state *model) onPanePointer(event gfx.PointerEvent) gfx.EventResult {
 	}
 	if event.Kind != gfx.PointerMove {
 		return gfx.EventResult{}
+	}
+	if state.chrome.paneDragging == refPaneDividerID {
+		state.panels.refPane.resize(event.X, event.Y)
+		return gfx.EventResult{Handled: true, Repaint: true}
 	}
 	sidebar, outline := state.panes.Widths(event.Viewport.Width, state.aiChat.selected)
 	if state.chrome.paneDragging == sidebarResizeID {
@@ -51,6 +61,13 @@ func (state *model) onPanePointer(event gfx.PointerEvent) gfx.EventResult {
 func (state *model) onPaneKey(event gfx.KeyEvent) gfx.EventResult {
 	if event.Release || state.session.Pending() != nil || state.tree.fileAction == fileActionTrashConfirm || event.Modifiers != 0 {
 		return gfx.EventResult{}
+	}
+	if event.Target == refPaneDividerID && state.panels.refPane.open {
+		if event.Key == gfx.KeyEscape {
+			state.chrome.paneDragging = gfx.ID{}
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: (eventRouter{state: state}).activeEditorFocus()}
+		}
+		return state.panels.refPane.resizeKey(event)
 	}
 	if event.Target != sidebarResizeID && event.Target != outlineResizeID {
 		return gfx.EventResult{}

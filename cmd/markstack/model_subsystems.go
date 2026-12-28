@@ -76,20 +76,23 @@ type mcpWorkspaceState struct {
 
 // findController owns in-document find & replace editors, regex/scope flags, and visual match ranges.
 type findController struct {
-	input         vivaapp.TextInput
-	open          bool
-	matches       []int
-	visual        []renderedMatch
-	index         int
-	engine        docfind.Engine
-	mode          viewMode
-	rect          ui.Rect
-	regex         bool
-	caseSensitive bool
-	selectedOnly  bool
-	scope         text.Span
-	err           string
-	replaceInput  vivaapp.TextInput
+	origin          chromestate.ReferenceAnchor
+	originSelection text.Range
+	originScroll    float32
+	input           vivaapp.TextInput
+	open            bool
+	matches         []int
+	visual          []renderedMatch
+	index           int
+	engine          docfind.Engine
+	mode            viewMode
+	rect            ui.Rect
+	regex           bool
+	caseSensitive   bool
+	selectedOnly    bool
+	scope           text.Span
+	err             string
+	replaceInput    vivaapp.TextInput
 }
 
 // fileTreeController owns workspace sidebar tree expansion, inline rename, and trash confirmation state.

@@ -58,9 +58,6 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 	if result := state.sync.onSyncConflictScroll(event); result.Handled {
 		return result
 	}
-	if result := state.panels.onReferencePaneScroll(event); result.Handled {
-		return result
-	}
 	if result := state.panels.onLocalHistoryScroll(event); result.Handled {
 		return result
 	}
@@ -145,10 +142,13 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 	}
 	point := ui.Point{X: event.X, Y: event.Y}
 	uiZoom := event.Modifiers == primaryModifier()|gfx.ModifierAlt
-	if event.Modifiers&primaryModifier() != 0 && state.tree.fileAction != fileActionTrashConfirm && !state.chrome.linkOpen && state.slash.documentID == 0 && !state.chrome.headingMenuOpen && state.codeBlock.languageInput == nil && (uiZoom || contains(state.previewRect, point) || contains(state.sourceRect, point)) {
+	if event.Modifiers&primaryModifier() != 0 && state.tree.fileAction != fileActionTrashConfirm && !state.chrome.linkOpen && state.slash.documentID == 0 && !state.chrome.headingMenuOpen && state.codeBlock.languageInput == nil && (uiZoom || contains(state.previewRect, point) || contains(state.sourceRect, point) || state.panels.refPane.open && contains(state.panels.refPane.bodyRect, point)) {
 		return state.chrome.scrollFontZoom(state, event)
 	}
 	state.chrome.view.FontWheelDelta = 0
+	if result := state.panels.refPane.onScroll(event); result.Handled {
+		return result
+	}
 	if result := state.onTechnicalViewportScroll(event); result.Handled {
 		return result
 	}

@@ -382,6 +382,9 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 					}
 				} else if run.bitmap.Width > 0 {
 					canvas.DrawBitmap(run.bitmap, bounds)
+					if view.passiveImages {
+						continue
+					}
 					id := previewInlineImages.At(index*64 + run.partIndex)
 					view.imageActions = append(view.imageActions, previewImageAction{id: id, index: index, part: run.partIndex, bounds: bounds})
 					canvas.HitWithOptions(id, bounds, fmt.Sprintf(view.localText("查看图片 %s", "View image %s"), run.alt), gfx.HitOptions{Role: gfx.RoleButton, Hint: view.localText("查看本地图片", "View local image")})

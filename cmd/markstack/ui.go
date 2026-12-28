@@ -168,6 +168,9 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	editorBounds = state.persistence.diskWatch.paintBanners(state, canvas, palette, editorBounds)
 	tocRailBounds, docBounds, tocEntries, tocActive, showTOCRail := reserveInlinePaperTOC(state, editorBounds)
 	state.paintDocument(canvas, theme, palette, docBounds)
+	if rp := &state.panels.refPane; rp.open && rp.rect.Width > 0 {
+		docBounds = rp.mainBounds
+	}
 	if showTOCRail {
 		paintInPaperTOC(state, canvas, chromePalette, tocRailBounds, tocEntries, tocActive)
 	}
@@ -374,6 +377,10 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 	}
 
 	rightClusterW := 6*controlWidth + 5*gap
+	refTitle, refWidth := state.panels.refPane.toggleWidth(state, palette, availW, controlWidth)
+	if refWidth > 0 {
+		rightClusterW += refWidth + gap
+	}
 	rightStart := right - rightClusterW
 
 	const modeInset = float32(2)
@@ -420,9 +427,9 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 		{readModeID, readMode, icons.BookOpen, lockLabel, lockHint},
 	}
 	if state.mode == splitMode {
-		modes[1].icon = icons.Columns2
+		modes[1].icon = icons.SourcePreview
 		modes[1].label = local("分栏", "Split")
-		modes[1].hint = local("分栏对照模式（点击切回纯源码模式）", "Split Mode (click to switch to Source)")
+		modes[1].hint = local("源码与预览（点击切回源码）", "Source and Preview (click for Source only)")
 	}
 	for _, control := range modes {
 		active := state.mode == control.mode || (control.mode == editMode && state.mode == splitMode)
@@ -590,6 +597,9 @@ func (m menuBarController) paintTopBar(canvas *gfx.Canvas, size ui.Size, palette
 
 	// Paint Right Cluster
 	left = rightStart
+	if refWidth > 0 {
+		state.panels.refPane.paintToggle(state, canvas, palette, refTitle, next(refWidth))
+	}
 	iconButton(canvas, findDocumentID, icons.Search, "", state.preferences.Shortcuts.Hint(local("文内查找", "Find in document"), keybindings.SearchDocument), next(controlWidth), state.find.open, false, palette, func() {
 		if state.find.open {
 			state.focusRequest = closeDocumentFind(state)

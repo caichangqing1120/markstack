@@ -150,6 +150,9 @@ func resolveTreeNodeByPath(visible []workspace.Node, targetPath string) (workspa
 	return workspace.Node{}, false
 }
 
+func isTreeRowAction(id gfx.ID) bool {
+	return id == treeOpenRootID || id == treeRenameID || id == treeTrashID || id == refTreeOpenID
+}
 func handleFileContextPointer(state *model, event gfx.PointerEvent) gfx.EventResult {
 	if event.Kind != gfx.PointerDown || event.Button != gfx.PointerButtonSecondary {
 		return gfx.EventResult{}
@@ -183,7 +186,7 @@ func handleFileContextPointer(state *model, event gfx.PointerEvent) gfx.EventRes
 			path:  node.Path,
 			isDir: node.Dir,
 		}
-	} else if (event.Target == treeOpenRootID || event.Target == treeRenameID || event.Target == treeTrashID) && state.session.Root != "" {
+	} else if isTreeRowAction(event.Target) && state.session.Root != "" {
 		if node, ok := resolveTreeNodeByPath(state.visible, state.tree.actionNode); ok {
 			next = fileContextMenuState{
 				open:  true,

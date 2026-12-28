@@ -25,14 +25,14 @@ Try the sample documents in [examples/long-form-sample.md](examples/long-form-sa
 
 The [Lithe community plugin](plugin/lithe/README.md) opens a native Markdown tab. Open a local Markdown file, choose **MarkStack** in the right tool window and select **Open in MarkStack**. Lithe loads the native view from `lib/markstack.dylib`, `lib/markstack.so` or `lib/markstack.dll` and starts the packaged local process `bin/backend` (`bin/backend.exe` on Windows). The plugin uses Lithe's document buffer, permission prompts and save operations. It needs no network access or separate MarkStack installation.
 
-## What's New in v1.2.24
+## What's New in v1.2.25
 
-- The file tree opens collapsed and remembers each workspace's folder expansion choices across restarts.
-- Truncated large directories continue scanning when an expanded branch is reopened instead of staying partial.
-- Code wrapping can be toggled per code block without changing the global preference or Markdown source.
-- TIFF image import and MarkVerse-style PDF pagination regressions remain covered across macOS, Windows and Linux CI.
+- **Side-by-side Reading** shows two passages of one document or a second file beside your draft. Press `⌘⌥P` on macOS or `Ctrl+Alt+P` on Windows and Linux.
+- Copy a passage from the reference pane and press `Esc` to resume at your original caret. To edit the reference, click a spot and choose **Edit here**.
+- Scroll the panes independently, swap them or stack them vertically. Hide and reopen the reference to resume both positions.
+- Fixed long paragraphs blocking toolbar clicks and text getting selected when dragging the divider in a narrow window.
 
-See the bilingual [release notes](CHANGELOG.md#v1224) for details.
+See the bilingual [release notes](CHANGELOG.md#v1225) for details.
 
 ## Screenshots
 

@@ -1,5 +1,29 @@
 # Changelog
 
+## v1.2.25
+
+### 核心升级亮点（中文）
+
+- **并排阅读。** 同时看一篇文章的两处内容，或把另一份文件放在旁边。按 `⌘⌥P`（Windows 和 Linux 用 `Ctrl+Alt+P`）展开或收起。
+- **摘录后接着写。** 在参考栏复制原文，按 `Esc` 回到刚才的光标，再粘贴或继续写。
+- **在旁边打开。** 从文件树、标签页、大纲或本地链接打开资料。在快速打开或查找结果中按 `⌥Return`（Windows 和 Linux 用 `Alt+Enter`）。
+- **两栏各记各的位置。** 独立滚动，左右或上下排列，随时交换位置。拖动分隔线调整大小，双击恢复均分。收起再展开，两边都能接着读。
+- **在此编辑。** 先点参考栏里想改的位置，再点「在此编辑」。一次只编辑一栏。同一篇文章共用草稿和撤销记录，不同文件分别保存、分别撤销。
+- **视图更好辨认。** 「显示」菜单中的「并排阅读」和「源码与预览」有了各自的图标。需要源码与排版同步滚动时，选「源码与预览」。
+- **减少误操作。** 输入法组字时避免意外换栏，拖到参考栏的图片不会插入正文。修复了长文遮挡工具栏按钮、窄窗口拖动分隔线时误选文字的问题。
+
+---
+
+### Highlights (English)
+
+- **Side-by-side Reading.** View two passages of one document or keep another file beside your draft. Toggle with `⌘⌥P` on macOS or `Ctrl+Alt+P` on Windows and Linux.
+- **Pick up where you left off.** Copy a passage from the reference pane. Press `Esc` to return to your original caret, then paste or keep writing.
+- **Open to the Side.** Open a file, tab, outline heading or local link beside your draft. In Quick Open or Find results, press `⌥Return` on macOS or `Alt+Enter` on Windows and Linux.
+- **Each pane remembers its place.** Scroll independently, stack the panes or swap them. Drag the divider to resize or double-click it for an even split. Reopen to resume both positions.
+- **Edit here.** Click a spot in the reference pane and choose **Edit here**. Only one pane is editable at a time. Two views of one document share a draft and undo history. Separate files save and undo independently.
+- **Distinct view icons.** In the View menu, choose **Side-by-side Reading** for independent scrolling or **Source and Preview** to scroll Markdown and its rendered output together.
+- **Fewer accidental edits.** Text composition stays in the active pane. Dropping images on the reference leaves your draft alone. Long paragraphs no longer block toolbar clicks or catch divider drags in narrow windows.
+
 ## v1.2.24
 
 ### 核心升级亮点（中文）

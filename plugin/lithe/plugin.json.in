@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 0,
+  "id": "io.github.caichangqing1120.markstack",
+  "displayName": "MarkStack",
+  "version": "0.1.0",
+  "pluginAPIVersion": 0,
+  "requires": {
+    "backend": 0,
+    "nativeUI": 0,
+    "ui": 0
+  },
+  "vendor": {
+    "id": "io.github.caichangqing1120",
+    "displayName": "MarkStack",
+    "signatureRequirement": "none"
+  },
+  "repository": "https://github.com/caichangqing1120/markstack",
+  "permissions": [
+    "backend.launch",
+    "ui.contribute",
+    "workspace.metadata",
+    "documents.read",
+    "documents.save",
+    "editor.open",
+    "editor.edit"
+  ],
+  "activationEvents": [
+    "onView:io.github.caichangqing1120.markstack.editor",
+    "onCommand:io.github.caichangqing1120.markstack.open"
+  ],
+  "ui": {
+    "toolWindows": [
+      {
+        "id": "io.github.caichangqing1120.markstack.editor",
+        "title": "MarkStack",
+        "placement": "right",
+        "icon": {
+          "path": "icons/markstack.svg",
+          "mode": "original"
+        },
+        "nativeView": {
+          "library": "@LIBRARY@",
+          "sha256": "@SHA256@",
+          "maxPending": 1
+        }
+      }
+    ],
+    "commands": [
+      {
+        "id": "io.github.caichangqing1120.markstack.open",
+        "title": "MarkStack",
+        "toolWindowID": "io.github.caichangqing1120.markstack.editor",
+        "placements": [
+          "commandPalette",
+          "toolbar",
+          "menu"
+        ]
+      }
+    ]
+  },
+  "backend": {
+    "launch": {
+      "kind": "packaged",
+      "path": "@BACKEND@"
+    }
+  }
+}

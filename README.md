@@ -21,6 +21,10 @@ English | [简体中文](README.zh-CN.md)
 
 Try the sample documents in [examples/long-form-sample.md](examples/long-form-sample.md) and [examples/中文长文示例.md](examples/中文长文示例.md).
 
+## MarkStack for Lithe
+
+The [Lithe community plugin](plugin/lithe/README.md) opens a native Markdown tab. Open a local Markdown file, choose **MarkStack** in the right tool window and select **Open in MarkStack**. Lithe loads the native view from `lib/markstack.dylib`, `lib/markstack.so` or `lib/markstack.dll` and starts the packaged local process `bin/backend` (`bin/backend.exe` on Windows). The plugin uses Lithe's document buffer, permission prompts and save operations. It needs no network access or separate MarkStack installation.
+
 ## What's New in v1.2.22
 
 - The workbench now uses a more consistent icon language with clearer optical centering, selected states and hover feedback across files, editing, tables, export and settings.

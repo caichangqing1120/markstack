@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-func TestInspectHostSymbolsRequiresBothDocumentedSymbols(t *testing.T) {
+func TestInspectHostSymbolsChecksVivaEntry(t *testing.T) {
 	cases := []struct {
 		name    string
 		symbols []string
@@ -13,7 +13,9 @@ func TestInspectHostSymbolsRequiresBothDocumentedSymbols(t *testing.T) {
 	}{
 		{name: "missing", want: StatusUnverified},
 		{name: "partial", symbols: []string{LitheBindExport}, want: StatusUnverified},
-		{name: "complete symbols", symbols: []string{VivaPluginOpenExport, LitheBindExport}, want: StatusSymbolsFound},
+		{name: "plain", symbols: []string{VivaPluginOpenExport}, want: StatusSymbolsFound},
+		{name: "v2", symbols: []string{VivaPluginOpenExport, "lithe_native_bind_v2"}, want: StatusSymbolsFound},
+		{name: "v1", symbols: []string{VivaPluginOpenExport, LitheBindExport}, want: StatusSymbolsFound},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

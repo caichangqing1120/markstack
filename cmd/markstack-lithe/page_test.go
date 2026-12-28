@@ -1,0 +1,76 @@
+package main
+
+import (
+	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
+	"markstack/internal/editorhost/protocol"
+	"strings"
+	"testing"
+)
+
+func TestPageDoesNotRepeatBlocksOrDropMarkers(t *testing.T) {
+	src := "# 标题\r\n正文\r\n\r\n- [x] one\r\n- [ ] two\r\n\r\n```go\r\na\r\n```\r\n\r\n尾"
+	c := client{}
+	r, err := c.page(snapshot{Document: summary{Path: "note.md", ID: "d0"}, Text: &src}, protocol.Request{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"# 标题", "正文", "- [x] one", "- [ ] two", "```go\r\na\r\n```", "尾"}
+	if len(r.Blocks) != len(want) {
+		t.Fatalf("%+v", r)
+	}
+	for i, b := range r.Blocks {
+		if strings.TrimRight(b.Preview, "\r\n") != want[i] {
+			t.Errorf("%d: got %q expected %q", i, b.Preview, want[i])
+		}
+	}
+}
+
+func TestTabTokenRejectsReopenedContext(t *testing.T) {
+	ctx1, _ := lithe.NewWorkspaceContext("ws", 1)
+	ctx2, _ := lithe.NewWorkspaceContext("ws", 2)
+	src := "same"
+	s := snapshot{Document: summary{ID: "a", Version: 1, Path: "README.md"}, Text: &src}
+	if (client{ctx: ctx1}).target(s) == (client{ctx: ctx2}).target(s) {
+		t.Fatal("lease reused")
+	}
+}
+
+func TestPageOfBlankAndLongDocument(t *testing.T) {
+	for _, src := range []string{"", "\r\n", "   ", strings.Repeat("内容\n\n", 100)} {
+		r, err := (client{}).page(snapshot{Document: summary{Path: "note.md", ID: "a"}, Text: &src}, protocol.Request{Page: 900})
+		if err != nil || len(r.Blocks) == 0 || !r.Blocks[0].Editable || len(r.Blocks) > protocol.PageSize {
+			t.Fatalf("empty or paged: %+v %v", r, err)
+		}
+	}
+}
+
+func TestProjectPresentationOnlyOutsideSourceCode(t *testing.T) {
+	const image = "<img src=\"assets/example.png\" alt=\"Project diagram\" />"
+	const code = "```html\n" + image + "\n```"
+	text := image + "\n\n# Hello\n\n" + code + "\n\n<custom-abc foo=\"2\">keep</custom-abc>\n"
+	d := snapshot{Document: summary{Path: "README.md", ID: "d1"}, Text: &text}
+	before := text
+	for _, op := range []string{"preview", "read"} {
+		r, err := (client{}).page(d, protocol.Request{Op: op})
+		if err != nil {
+			t.Fatal(err)
+		}
+		projected := r.Source
+		if op == "read" {
+			for _, b := range r.Blocks {
+				projected += b.Preview + "\n\n"
+			}
+		}
+		if strings.Count(projected, "<img ") != 1 || !strings.Contains(projected, code) || strings.Count(projected, "Project diagram") != 2 || !strings.Contains(projected, "<custom-abc") || text != before {
+			t.Fatalf("%s changed code, stripped unknown text or failed to present alt text: %q", op, projected)
+		}
+	}
+}
+
+func TestOpaqueInputNeverLosesItsOnlyView(t *testing.T) {
+	sample := "<!-- raw comment -->\n\n[ref]: https://example.com\n"
+	r, err := (client{}).page(snapshot{Document: summary{ID: "d1", Path: "README.md"}, Text: &sample}, protocol.Request{Op: "read"})
+	if err != nil || len(r.Blocks) < 1 || r.Blocks[0].Editable {
+		t.Fatal(r, err)
+	}
+}

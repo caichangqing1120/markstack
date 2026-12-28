@@ -46,21 +46,15 @@ func NewProbeResult(vivaVersion string, cSharedBuildAvailable bool, symbols []st
 	}
 }
 
-// InspectHostSymbols classifies symbol discovery conservatively. A symbol
-// match is only a candidate because the public Lithe documentation does not
-// publish the C signatures needed to safely call the functions.
+// Only viva_plugin_open is mandatory. Lithe's optional backend binding
+// prefers v2, then v1. An export alone never proves ABI compatibility.
 func InspectHostSymbols(symbols []string) HostABIStatus {
-	set := make(map[string]struct{}, len(symbols))
 	for _, symbol := range symbols {
-		set[symbol] = struct{}{}
+		if symbol == VivaPluginOpenExport {
+			return StatusSymbolsFound
+		}
 	}
-	if _, ok := set[LitheBindExport]; !ok {
-		return StatusUnverified
-	}
-	if _, ok := set[VivaPluginOpenExport]; !ok {
-		return StatusUnverified
-	}
-	return StatusSymbolsFound
+	return StatusUnverified
 }
 
 func NormalizeSymbols(symbols []string) []string {

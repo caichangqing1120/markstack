@@ -1,0 +1,8 @@
+MarkStack for Lithe
+Apache License 2.0
+
+Uses the Lithe Go plugin SDK and the Lithe native view header from
+https://github.com/Lithe-IDEA/Lithe-core-rust and https://github.com/1lck/Lithe-IDEA.
+The plugin declares controls through Viva's experimental C API from
+https://github.com/Lithe-IDEA/viva. The backend uses MarkStack's Viva text adapter.
+These projects are distributed under the Apache License 2.0.

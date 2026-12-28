@@ -28,9 +28,9 @@ func markStackUndo(t *testing.T, h *harness, extra gfx.Modifiers) {
 }
 
 func TestMarkStackCrossPageUndo(t *testing.T) {
-	for _, last := range []string{"changed", "thirteenth"} {
+	for _, last := range []string{"changed", "sixty-fifth"} {
 		t.Run(last, func(t *testing.T) {
-			src := "first\n\n" + strings.Repeat("filler\n\n", 11) + last + "\n"
+			src := "first\n\n" + strings.Repeat("filler\n\n", 63) + last + "\n"
 			h, d, _ := openMarkStack(t, src, "light", "en")
 			h.app.settings.DisableAutoSave = true
 			markStackEditField(t, h, "Edit 1")
@@ -43,8 +43,8 @@ func TestMarkStackCrossPageUndo(t *testing.T) {
 			h.clickLabeled("Done")
 			h.await("done", func() bool { return h.controlNamed("Edit 1") })
 			h.clickLabeled("›")
-			h.await("second page", func() bool { return h.controlNamed("Edit 13") })
-			markStackEditField(t, h, "Edit 13")
+			h.await("second page", func() bool { return h.controlNamed("Edit 65") })
+			markStackEditField(t, h, "Edit 65")
 			markStackUndo(t, h, 0)
 			h.await("same paragraph", func() bool { return h.shows(last) && !h.shows("Updating…") })
 			h.clickLabeled("Save")

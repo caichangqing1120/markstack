@@ -4,6 +4,8 @@ from pathlib import Path
 import json
 import tempfile
 import unittest
+from unittest import mock
+import subprocess
 import zipfile
 
 spec = importlib.util.spec_from_file_location("pack", Path(__file__).with_name("package-lithe-plugin.py"))
@@ -30,6 +32,24 @@ class PackageTest(unittest.TestCase):
                 z.writestr(item, json.dumps(self.manifest) if name == "plugin.json" else b"panel")
             if extra:
                 z.writestr(extra, b"{}")
+
+    def test_failed_workbench_build_never_loads_old_zip(self):
+        harness = importlib.util.spec_from_file_location("harness", Path(__file__).with_name("test-lithe-workbench.py"))
+        runner = importlib.util.module_from_spec(harness)
+        harness.loader.exec_module(runner)
+        desktop = self.archive.parent
+        marker = desktop / "internal/workbench/app_test.go"
+        marker.parent.mkdir(parents=True)
+        marker.touch()
+        with mock.patch.object(subprocess, "check_output", return_value="darwin arm64"), \
+             mock.patch.object(subprocess, "run", side_effect=subprocess.CalledProcessError(1, "build")) as call:
+            with self.assertRaises(subprocess.CalledProcessError):
+                runner.run(desktop)
+        call.assert_called_once()
+        command = call.call_args.args[0]
+        self.assertIn(str(pack.ROOT / "scripts/package-lithe-plugin.py"), command)
+        self.assertNotIn("--verify", command)
+        self.assertTrue(call.call_args.kwargs["check"])
 
     def test_exact_files_and_digest(self):
         self.write()

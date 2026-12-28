@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise a locally built ZIP through a Lithe Desktop workbench.
+"""Rebuild the plugin and exercise its ZIP through a Lithe Desktop workbench.
 
 Run with the desktop project's normal Core cgo include and link flags.
 Only use this harness on trusted source. It grants install and native load
@@ -26,8 +26,14 @@ def run(desktop):
     arch = "x64" if arch == "amd64" else arch
     manifest = json.loads((ROOT / "plugin/lithe/plugin.json.in").read_text(encoding="utf8"))
     archive = ROOT / "build/lithe" / f"markstack-lithe-{manifest['version']}-{osname}-{arch}.zip"
-    subprocess.run([sys.executable, str(ROOT / "scripts/package-lithe-plugin.py"), "--verify",
-                    str(archive)], check=True, cwd=ROOT)
+    # Keep the workbench Core flags out of the plugin. A failed build
+    # must stop here, even if a previous ZIP exists at the same path.
+    builder = [sys.executable, str(ROOT / "scripts/package-lithe-plugin.py")]
+    build_env = os.environ.copy()
+    for key in ("CGO_CFLAGS", "CGO_LDFLAGS", "GOOS", "GOARCH"):
+        build_env.pop(key, None)
+    subprocess.run(builder, check=True, cwd=ROOT, env=build_env)
+    subprocess.run([*builder, "--verify", str(archive)], check=True, cwd=ROOT)
     overlay = {"Replace": {
         str(desktop / "internal/workbench" / ("markstack_" + file.name)): str(file)
         for file in (ROOT / "plugin/lithe/hosttest").glob("*_test.go")

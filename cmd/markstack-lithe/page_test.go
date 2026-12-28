@@ -85,3 +85,21 @@ func TestOpaqueInputNeverLosesItsOnlyView(t *testing.T) {
 		t.Fatal(r, err)
 	}
 }
+
+func TestProjectionWindowBoundary(t *testing.T) {
+	for _, count := range []int{64, 65} {
+		src := strings.Repeat("正文\n\n", count-1) + "末段\n"
+		doc := snapshot{Document: summary{Path: "note.md", ID: "boundary"}, Text: &src}
+		for page := range 2 {
+			got, err := (client{}).page(doc, protocol.Request{Page: page})
+			wantPage := min(page, (count-1)/64)
+			wantCount := min(64, count-wantPage*64)
+			if err != nil || got.Total != count || got.Page != wantPage || len(got.Blocks) != wantCount {
+				t.Fatalf("count=%d page=%d got %d blocks on page %d, error=%v", count, page, len(got.Blocks), got.Page, err)
+			}
+			if last := got.Blocks[wantCount-1].Text; (last == "末段") != (wantPage*64+wantCount == count) {
+				t.Fatalf("unexpected last block on page %d: %q", got.Page, last)
+			}
+		}
+	}
+}

@@ -399,13 +399,24 @@ func TestMarkStackStaleSource(t *testing.T) {
 	h.await("confirm refresh", func() bool { return h.shows("External") && !h.shows("local draft") })
 }
 
+func TestMarkStackFirstWindow(t *testing.T) {
+	src := strings.Repeat("One paragraph.\n\n", 63) + "Last paragraph.\n"
+	h, d, _ := openMarkStack(t, src, "light", "en")
+	if h.controlNamed("›") || h.controlNamed("‹") || !h.controlNamed("Edit 1") {
+		t.Fatal("a document of 64 blocks should fit on one scroll surface")
+	}
+	if d.dirty() || readText(t, d.path) != src {
+		t.Fatal("opening the document changed it")
+	}
+}
+
 func TestMarkStackPaging(t *testing.T) {
 	const src = "# Readme\n\n"
-	text := src + strings.Repeat("A simple paragraph.\n\n", 11) + "Last page\n"
+	text := src + strings.Repeat("A simple paragraph.\n\n", 63) + "Last page\n"
 	h, d, _ := openMarkStack(t, text, "light", "en")
 	h.clickLabeled("›")
-	h.await("second page", func() bool { return h.shows("Last page") && h.controlNamed("Edit 13") })
-	h.clickLabeled("Edit 13")
+	h.await("second page", func() bool { return h.shows("Last page") && h.controlNamed("Edit 65") })
+	h.clickLabeled("Edit 65")
 	h.await("second page field", func() bool { return h.controlNamed("Edit paragraph") })
 	h.clickLabeled("Edit paragraph")
 	if err := h.driver.SelectText(0, 4); err != nil {
@@ -420,7 +431,7 @@ func TestMarkStackPaging(t *testing.T) {
 	h.clickLabeled("Read")
 	h.await("preview", func() bool { return h.controlNamed("Edit") && h.shows("Readme") })
 	h.clickLabeled("Edit")
-	h.await("returned to page", func() bool { return h.shows("Final page") && h.controlNamed("Edit 13") })
+	h.await("returned to page", func() bool { return h.shows("Final page") && h.controlNamed("Edit 65") })
 	h.clickLabeled("‹")
 	h.await("first page", func() bool { return h.shows("Readme") && h.controlNamed("Edit 1") })
 	if got := readText(t, d.path); got != strings.Replace(text, "Last page", "Final page", 1) {

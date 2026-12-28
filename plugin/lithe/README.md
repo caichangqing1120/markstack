@@ -33,7 +33,7 @@
 
 ## 当前范围
 
-- 在 Apple 芯片 Mac 上验证了 Lithe Desktop 0.8.39 和 0.9.0。编辑页每页 12 个块。支持普通段落、标题、引用、列表、任务勾选、部分行内样式和可安全改写的围栏代码块。
+- 在 Apple 芯片 Mac 上验证了 Lithe Desktop 0.8.39 和 0.9.0。当前源码的编辑页每页最多显示 64 个块，已发布的 0.1.0 安装包每页为 12 个块。支持普通段落、标题、引用、列表、任务勾选、部分行内样式和可安全改写的围栏代码块。
 - 文档包含单独的 CR 换行时请使用源码页。支持 LF、CRLF 和这两者的混排。文档快照最多 128 KiB，原生输入框一次最多返回 64 KiB 的 UTF-8 文本。超长段落、复杂嵌套或不能保留原始标记的修改请用源码页处理。超限粘贴不会以截断内容替换原稿。
 - 复杂 HTML、图片、表格、公式和 Mermaid 的展示与编辑有限。图片可能只显示替代文字。原始文件仍从源码标签访问。
 - ZIP 使用社区清单。macOS 二进制使用本地临时签名，未经 Apple 公证。原生插件接口可能随宿主变化，升级 Lithe 后请先用副本验证。
@@ -68,4 +68,4 @@ python3 -B scripts/package-lithe-plugin_test.py
 python3 -B scripts/test-lithe-workbench.py "$LITHE_DESKTOP"
 ```
 
-`LITHE_DESKTOP` 指向 Lithe 源码中的 `desktop/` 目录。脚本用 Go overlay 编译[工作台测试](hosttest/workbench_test.go)，从本机 ZIP 安装到临时插件目录，通过真实宿主和 Core 验证操作。测试会在隔离环境中批准加载当前包，请只对可信源码运行。可将 `MARKSTACK_LITHE_PICTURES` 设为现有目录的绝对路径保留界面截图。
+`LITHE_DESKTOP` 指向 Lithe 源码中的 `desktop/` 目录。脚本先从当前源码重新打包，构建或校验失败时停止。随后用 Go overlay 编译[工作台测试](hosttest/workbench_test.go)，从本机 ZIP 安装到临时插件目录，通过真实宿主和 Core 验证操作。测试会在隔离环境中批准加载当前包，请只对可信源码运行。可将 `MARKSTACK_LITHE_PICTURES` 设为现有目录的绝对路径保留界面截图。

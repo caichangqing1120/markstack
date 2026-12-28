@@ -7,7 +7,9 @@ const (
 	ViewID   = ID + ".editor"
 	Function = "markstack.document"
 	Version  = "0.1.0"
-	PageSize = 12
+	// Keep ordinary documents on one continuous native scroll surface. This
+	// only widens the projection window. The host snapshot remains bounded.
+	PageSize = 64
 )
 
 type Target struct {

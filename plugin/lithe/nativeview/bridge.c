@@ -186,6 +186,12 @@ VivaStatus ms_input(Panel *p, VivaCtx ctx, uint32_t key, const char *label, cons
         VivaStatus st=viva_focus(p->call,ctx,&f);
         if (st) return st;
     }
+    // Keep the host-owned text area for IME, undo and accessibility, while
+    // making its surface read like the document canvas.
+    VivaStyleArgs style={.size=sizeof style,.mask=VIVA_STYLE_BACKGROUND|VIVA_STYLE_BORDER_WIDTH|VIVA_STYLE_RADIUS,
+        .background={.token=VIVA_COLOR_LITERAL,.a=0}, .border_width=0, .radius=0};
+    VivaStatus styled=viva_style(p->call,ctx,&style);
+    if (styled) return styled;
     state->size=sizeof *state;
     return viva_text_area(p->call,ctx,&a,state);
 }

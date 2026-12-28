@@ -44,6 +44,17 @@ func TestPageOfBlankAndLongDocument(t *testing.T) {
 	}
 }
 
+func TestPageKeepsTypicalDocumentOnOneContinuousPage(t *testing.T) {
+	src := strings.Repeat("一段中文正文，应该在同一个连续滚动编辑页里显示。\n\n", 40)
+	r, err := (client{}).page(snapshot{Document: summary{Path: "note.md", ID: "continuous"}, Text: &src}, protocol.Request{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Page != 0 || r.Total != 40 || len(r.Blocks) != 40 {
+		t.Fatalf("typical document was paged: page=%d total=%d blocks=%d", r.Page, r.Total, len(r.Blocks))
+	}
+}
+
 func TestProjectPresentationOnlyOutsideSourceCode(t *testing.T) {
 	const image = "<img src=\"assets/example.png\" alt=\"Project diagram\" />"
 	const code = "```html\n" + image + "\n```"

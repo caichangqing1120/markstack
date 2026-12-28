@@ -460,3 +460,77 @@ func TestReferenceWorkflowSeparatePointerTargets(t *testing.T) {
 		}
 	}
 }
+
+// With window controls on the right, the reading toggle sits directly above
+// the text column. A partially visible paragraph must not cover the toolbar.
+func TestReferenceReadingHitsStayInViewport(t *testing.T) {
+	s := newModel()
+	t.Cleanup(s.shutdownBackground)
+	config := newConfig(s)
+	paint := config.Paint
+	config.Paint = func(c *gfx.Canvas, z gfx.Size) {
+		c.SetTitlebarInsets(0, 3*app.WindowControlWidth)
+		paint(c, z)
+	}
+	d, err := app.NewDriver(config, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(d.Close)
+	s.mode = readMode
+	s.panes.Sidebar = false
+	s.session.Current().Replace(strings.Repeat(strings.Repeat("长文阅读，段落在改变宽度时会重新换行。", 14)+"\n\n", 55))
+	referenceFrame(t, d, 1350, 800)
+	s.previewScroll = s.preview.blocks[17].top
+	old := s.currentReferenceAnchor()
+	s.invalidator.Invalidate()
+	if err := d.Pump(); err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range d.Snapshot().Hits {
+		if _, ok := h.ID.In(readingRows); ok && (h.Bounds.Y < s.previewRect.Y-.01 || h.Bounds.Bottom() > s.previewRect.Bottom()+.01) {
+			t.Errorf("row leaves the reading viewport: %v in %v", h.Bounds, s.previewRect)
+		}
+	}
+	clickID(t, d, refPaneToggleID)
+	rp := &s.panels.refPane
+	if !rp.open || rp.position().Byte != old.Byte || s.currentReferenceAnchor().Byte != old.Byte {
+		t.Fatalf("toggle did not open at the same passage: open=%v, want %d, got %d", rp.open, old.Byte, rp.position().Byte)
+	}
+}
+
+// Try a drag inside the top edge of the handle, where the last line of a
+// partially visible paragraph also lies.
+func TestReferenceStackedDividerAboveDocument(t *testing.T) {
+	s, d, rp := writingReference(t, true)
+	s.panes.Sidebar = true
+	referenceFrame(t, d, 740, 500)
+	if !rp.geometry.Stacked {
+		t.Fatal("expected a stacked layout")
+	}
+	for _, mode := range []viewMode{renderedMode, readMode} {
+		s.cmdReg().setViewMode(mode)
+		referenceFrame(t, d, 740, 500)
+		h, ok := findHitBounds(d, refPaneDividerID)
+		if !ok {
+			t.Fatal("missing stacked divider")
+		}
+		i := 12
+		middle := s.preview.blocks[i].top + s.preview.blocks[i].height/2
+		s.previewScroll = middle + previewTopInset - s.previewRect.Height + 1
+		s.invalidator.Invalidate()
+		if err := d.Pump(); err != nil {
+			t.Fatal(err)
+		}
+		x, y := h.Bounds.X+h.Bounds.Width/2, h.Bounds.Y+1
+		if err := d.Press(x, y, gfx.PointerButtonPrimary); err != nil {
+			t.Fatal(err)
+		}
+		if s.chrome.paneDragging != refPaneDividerID {
+			t.Errorf("mode %s: paragraph intercepted the divider", mode)
+		}
+		if err := d.Release(x, y, gfx.PointerButtonPrimary); err != nil {
+			t.Fatal(err)
+		}
+	}
+}

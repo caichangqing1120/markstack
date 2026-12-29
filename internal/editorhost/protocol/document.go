@@ -6,9 +6,8 @@ const (
 	ID       = "io.github.caichangqing1120.markstack"
 	ViewID   = ID + ".editor"
 	Function = "markstack.document"
-	Version  = "0.1.0"
-	// Keep ordinary documents on one continuous native scroll surface. This
-	// only widens the projection window. The host snapshot remains bounded.
+	Version  = "0.3.0"
+	// Compatibility window for older callers that do not request Canvas.
 	PageSize = 64
 )
 
@@ -18,15 +17,28 @@ type Target struct {
 	Token   string `json:"token,omitempty"`
 }
 
+// Focus is a backend-computed destination in the acknowledged revision.
+// Trailing counts newly typed line breaks omitted by the Markdown parser.
+type Focus struct {
+	Index    int `json:"index"`
+	Caret    int `json:"caret"`
+	Trailing int `json:"trailing,omitempty"`
+}
+
 type Change struct {
-	Index  int    `json:"index"`
-	Text   string `json:"text,omitempty"`
-	Action string `json:"action,omitempty"`
-	Start  int    `json:"start,omitempty"`
-	End    int    `json:"end,omitempty"`
+	Trailing int    `json:"trailing,omitempty"`
+	Row      int    `json:"row,omitempty"`
+	Column   int    `json:"column,omitempty"`
+	Index    int    `json:"index"`
+	Text     string `json:"text,omitempty"`
+	Action   string `json:"action,omitempty"`
+	Start    int    `json:"start,omitempty"`
+	End      int    `json:"end,omitempty"`
 }
 
 type Request struct {
+	Canvas bool   `json:"canvas,omitempty"`
+	URL    string `json:"url,omitempty"`
 	Target
 	Op     string  `json:"op"`
 	Title  string  `json:"title,omitempty"`
@@ -34,7 +46,19 @@ type Request struct {
 	Change *Change `json:"change,omitempty"`
 }
 
+type Cell struct {
+	Row, Column int
+	Text        string
+}
+type Style struct {
+	Start, End int
+	Kind       string
+}
 type Block struct {
+	Cells  []Cell  `json:"-"`
+	Styles []Style `json:"-"`
+	Image  bool    `json:"-"`
+
 	Kind     string `json:"kind"`
 	Text     string `json:"text,omitempty"`
 	Preview  string `json:"preview,omitempty"`
@@ -43,7 +67,16 @@ type Block struct {
 	Checked  bool   `json:"checked,omitempty"`
 }
 
+type Picture struct {
+	Markup        string
+	Data          []byte
+	Width, Height int
+}
 type Reply struct {
+	Focus    *Focus    `json:"focus,omitempty"`
+	Pictures []Picture `json:"pictures,omitempty"`
+
+	Markdown []byte `json:"markdown,omitempty"`
 	Target
 	Scope    string  `json:"scope,omitempty"`
 	Code     string  `json:"code,omitempty"`

@@ -121,3 +121,12 @@ func TestWritingFollowsSplitOverPageBoundary(t *testing.T) {
 		t.Fatalf("%+v %v", r, err)
 	}
 }
+
+func TestCanvasKeepsGlobalFocus(t *testing.T) {
+	src := strings.Repeat("正文\n\n", 64) + "结尾"
+	f := &protocol.Focus{Index: 64, Caret: 6}
+	r, err := (client{}).page(snapshot{Text: &src, focus: f}, protocol.Request{Op: "apply", Canvas: true})
+	if err != nil || r.Focus != f || r.Page != 0 || string(r.Markdown) != src {
+		t.Fatal("missing continuous canvas destination", err)
+	}
+}

@@ -25,11 +25,10 @@ const msWindow = msPluginID + ".editor"
 func openMarkStack(t *testing.T, src, theme, locale string) (*harness, *document, func(string)) {
 	t.Helper()
 	h, d, capture := startMarkStack(t, src, theme, locale)
-	open, ready := "Open in MarkStack", "In sync"
+	ready := "In sync"
 	if locale == "zh-Hans" {
-		open, ready = "打开排版页", "与源码同步"
+		ready = "与源码同步"
 	}
-	h.clickLabeled(open)
 	h.await("central editor", func() bool {
 		return h.app.project.selectedPluginViewTab(h.app.project.docs.group) != nil && h.shows(ready)
 	})
@@ -268,7 +267,7 @@ func TestMarkStackRespectsHostAutoSave(t *testing.T) {
 func TestMarkStackRejectsOversizeDocument(t *testing.T) {
 	src := strings.Repeat("a regular line\n", 8800)
 	h, d, _ := startMarkStack(t, src, "light", "en")
-	h.clickLabeled("Open in MarkStack")
+
 	h.await("size limit notice", func() bool { return h.shows("exceeds the host limit") })
 	if h.app.project.selectedPluginViewTab(h.app.project.docs.group) != nil || d.dirty() || readText(t, d.path) != src {
 		t.Fatal("oversized document was opened as a partial view or changed")
@@ -326,6 +325,7 @@ func TestMarkStackChinese(t *testing.T) {
 	if err := h.driver.Paint(); err != nil {
 		t.Fatal(err)
 	}
+	h.await("selection toolbar", func() bool { return h.controlNamed("粗体") })
 	h.clickLabeled("粗体")
 	h.await("bold applied", func() bool {
 		return strings.Contains(d.view.TextSnapshot().String(), "**中文排版**") && h.shows("已修改")
@@ -390,6 +390,7 @@ func TestMarkStackStaleSource(t *testing.T) {
 	h.settle()
 	h.app.selectDocument(h.app.project, d.id)
 	h.settle()
+
 	h.clickLabeled("Open in MarkStack")
 	h.await("recover draft", func() bool { return h.shows("Recovered") && h.shows("local draft") })
 	if d.view.TextSnapshot().String() != other {
@@ -410,14 +411,17 @@ func TestMarkStackFirstWindow(t *testing.T) {
 	}
 }
 
-func TestMarkStackPaging(t *testing.T) {
+func TestMarkStackContinuousScroll(t *testing.T) {
 	const src = "# Readme\n\n"
 	text := src + strings.Repeat("A simple paragraph.\n\n", 63) + "Last page\n"
 	h, d, _ := openMarkStack(t, text, "light", "en")
-	h.clickLabeled("›")
-	h.await("second page", func() bool { return h.shows("Last page") && h.controlNamed("Edit 65") })
+	if h.controlNamed("›") || h.controlNamed("‹") {
+		t.Fatal("unexpected pagination")
+	}
+	scrollMarkStack(t, h, "Edit 1", 20000)
+	h.await("last block", func() bool { return h.shows("Last page") && h.controlNamed("Edit 65") })
 	h.clickLabeled("Edit 65")
-	h.await("second page field", func() bool { return h.controlNamed("Edit paragraph") })
+	h.await("last block field", func() bool { return h.controlNamed("Edit paragraph") })
 	h.clickLabeled("Edit paragraph")
 	if err := h.driver.SelectText(0, 4); err != nil {
 		t.Fatal(err)
@@ -429,13 +433,17 @@ func TestMarkStackPaging(t *testing.T) {
 	h.clickLabeled("Save")
 	h.await("saved", func() bool { return h.shows("Saved") && !d.dirty() })
 	h.clickLabeled("Read")
-	h.await("preview", func() bool { return h.controlNamed("Edit") && h.shows("Readme") })
+	h.await("preview", func() bool { return h.controlNamed("Edit") && (h.shows("Readme") || h.shows("Final page")) })
 	h.clickLabeled("Edit")
-	h.await("returned to page", func() bool { return h.shows("Final page") && h.controlNamed("Edit 65") })
-	h.clickLabeled("‹")
-	h.await("first page", func() bool { return h.shows("Readme") && h.controlNamed("Edit 1") })
+	h.await("returned to document", func() bool { return h.controlNamed("Edit 1") || h.controlNamed("Edit 65") })
+	if !h.controlNamed("Edit 65") {
+		scrollMarkStack(t, h, "Edit 1", 20000)
+	}
+	h.await("last block retained", func() bool { return h.shows("Final page") && h.controlNamed("Edit 65") })
+	scrollMarkStack(t, h, "Edit 65", -20000)
+	h.await("first block", func() bool { return h.shows("Readme") && h.controlNamed("Edit 1") })
 	if got := readText(t, d.path); got != strings.Replace(text, "Last page", "Final page", 1) {
-		t.Fatalf("wrong page saved: %q", got)
+		t.Fatalf("wrong block saved: %q", got)
 	}
 }
 
@@ -505,7 +513,7 @@ func TestMarkStackFocusedShortcuts(t *testing.T) {
 func TestMarkStackBareCRStaysInSource(t *testing.T) {
 	const src = "😀\r甲\r\n\n- [ ] 原文\n# 后一行别动\r\n"
 	h, d, _ := startMarkStack(t, src, "light", "en")
-	h.clickLabeled("Open in MarkStack")
+
 	h.await("unsupported CR", func() bool { return h.shows("standalone CR") })
 	if h.app.project.selectedPluginViewTab(h.app.project.docs.group) != nil || d.dirty() || d.view.TextSnapshot().String() != src || readText(t, d.path) != src {
 		t.Fatal("opened or changed a document with ambiguous line numbers")
@@ -522,8 +530,8 @@ func TestMarkStackFindInParagraph(t *testing.T) {
 	if handled, err := h.driver.ShortcutChord(primaryModifier(), 'f'); !handled || err != nil {
 		t.Fatalf("find handled=%t err=%v", handled, err)
 	}
-	h.await("paragraph search", func() bool { return h.controlNamed("Find in paragraph") })
-	h.clickLabeled("Find in paragraph")
+	h.await("paragraph search", func() bool { return h.controlNamed("Find in document") })
+	h.clickLabeled("Find in document")
 	h.typeText("校对")
 	h.clickLabeled("Find next")
 	h.settle()

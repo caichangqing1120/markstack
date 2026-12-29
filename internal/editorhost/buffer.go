@@ -158,7 +158,30 @@ func (b Buffer) Change(c Change) (Edit, error) {
 		return Edit{}, ErrInvalidRange
 	}
 	block := blocks[c.Index]
+	if c.Action == "cell" {
+		if block.Kind != markdownedit.Table || c.Row < 0 || c.Column < 0 {
+			return Edit{}, ErrInvalidRange
+		}
+		return b.result(command.ReplaceTableCell(src, block, c.Row, c.Column, c.Text, b.Newline()))
+	}
+	if inner, ok := containerBody(src, block); ok {
+		if c.Action == "" {
+			return b.replaceContainer(src, blocks, c, inner)
+		}
+		block.Editable, block.Visible = true, inner.Visible
+	}
 	view := displayBlock(block)
+	if imageParagraph(src, block) {
+		if c.Action == "" {
+			return b.imageEdit(block, c.Text)
+		}
+		if block.End-block.Start <= MaxInput {
+			switch c.Action {
+			case "before", "after", "range", "up", "down", "delete":
+				return b.structure(src, blocks, c)
+			}
+		}
+	}
 	if !view.Editable {
 		return Edit{}, markdownedit.ErrReadOnlyBlock
 	}
@@ -180,8 +203,10 @@ func (b Buffer) Change(c Change) (Edit, error) {
 				return b.rewrite(block, c)
 			}
 		}
+	case "up", "down", "delete", "before", "after", "range":
+		return b.structure(src, blocks, c)
 	case "body", "quote", "bullet", "todo", "h1", "h2", "h3":
-		if (block.Kind != markdownedit.Paragraph && block.Kind != markdownedit.Heading) || strings.ContainsAny(view.Text, "\r\n") {
+		if (block.Kind != markdownedit.Paragraph && block.Kind != markdownedit.Heading && block.Kind != markdownedit.Quote && block.Kind != markdownedit.ListItem) || strings.ContainsAny(view.Text, "\r\n") {
 			return Edit{}, markdownedit.ErrReadOnlyBlock
 		}
 		kind, level := markdownedit.Paragraph, 0
@@ -201,16 +226,21 @@ func (b Buffer) Change(c Change) (Edit, error) {
 		}
 		next = command.Apply(src, result.Patches)
 		updated := markdownedit.Parse(next)
+		if kind == markdownedit.Paragraph && (block.Kind == markdownedit.ListItem || block.Kind == markdownedit.Quote) && len(updated) < len(blocks) {
+			// Otherwise CommonMark can fold this line into the preceding item.
+			line := strings.LastIndexByte(b.Source[:block.Start], '\n') + 1
+			if line > 0 {
+				next = []byte(string(next[:line]) + b.Newline() + string(next[line:]))
+				updated = markdownedit.Parse(next)
+			}
+		}
 		if len(updated) != len(blocks) || updated[c.Index].Kind != kind || updated[c.Index].Visible != block.Visible {
 			return Edit{}, markdownedit.ErrReadOnlyBlock
 		}
 	case "task":
 		next, err = markdownedit.ToggleTask(src, block)
-	case "**", "*", "~~", "==", "`":
-		if !markdownedit.EditableRange(block, c.Start, c.End) || c.Start == c.End {
-			return Edit{}, ErrInvalidRange
-		}
-		next, err = markdownedit.ToggleInline(src, block, c.Start, c.End, c.Action)
+	case "link", "**", "*", "~~", "==", "`":
+		return b.inline(src, block, c)
 	default:
 		return Edit{}, ErrInvalidRange
 	}

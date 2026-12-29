@@ -1,7 +1,7 @@
 {
   "id": "io.github.caichangqing1120.markstack",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "defaultBundled": true,
-  "localArchive": "markstack/markstack-lithe-0.2.1-@TARGET@.zip",
+  "localArchive": "markstack/markstack-lithe-0.3.0-@TARGET@.zip",
   "icon": "markstack/markstack.svg"
 }

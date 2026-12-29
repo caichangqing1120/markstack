@@ -83,12 +83,13 @@ func TestLiveBufferWorkflow(t *testing.T) {
 	ctx := object{"contextID": "ws-01", "generation": 1}
 	source := "# 📖\n\n😀中文 **原样**\n"
 	doc := object{"documentID": "d1", "version": 4, "encoding": "utf-8", "path": "docs/README.md", "isDirty": true, "isReadOnly": false, "lineEnding": "lf"}
-	methods := []string{"editor/getActive", "editor/openView", "documents/getSnapshot", "documents/list", "editor/applyEdits", "documents/save", "workspace/getFolders", "editor/reveal"}
+	methods := []string{"editor/getActive", "editor/openView", "documents/getSnapshot", "documents/list", "editor/applyEdits", "documents/save", "workspace/getFolders", "editor/reveal", "browser/openExternal", "workspace/readFile"}
 	for i := range methods {
 		methods[i] = "lithe/host/" + methods[i]
 	}
 	calls, edits, saves := 0, 0, 0
 	var title string
+	opened, files := 0, 0
 	invoke := func(q protocol.Request, context any) protocol.Reply {
 		t.Helper()
 		calls++
@@ -126,6 +127,18 @@ func TestLiveBufferWorkflow(t *testing.T) {
 					t.Fatal(p)
 				}
 				result = object{"opened": true}
+			case "browser/openExternal":
+				if p["url"] != "https://example.org/" {
+					t.Fatal(p)
+				}
+				opened++
+				result = object{"opened": true}
+			case "workspace/readFile":
+				if p["resource"].(object)["path"] != "docs/图.png" {
+					t.Fatal(p)
+				}
+				files++
+				result = object{"base64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "byteCount": 68}
 			case "documents/list":
 				result = object{"documents": []object{doc}}
 			case "documents/getSnapshot":
@@ -175,6 +188,24 @@ func TestLiveBufferWorkflow(t *testing.T) {
 		t.Fatalf("bad snapshot %+v", b)
 	}
 	q.Target = b.Target
+	q.Op = "link"
+	for _, link := range []string{"file:///tmp/a", "javascript:alert(1)", "https://a@b.example/"} {
+		q.URL = link
+		if x := invoke(q, ctx); x.Code != "invalid" || opened != 0 {
+			t.Fatal(x)
+		}
+	}
+	q.URL = "https://example.org/"
+	if x := invoke(q, ctx); x.Code != "" || opened != 1 {
+		t.Fatal(x)
+	}
+	q.URL = ""
+	original := source
+	source = "前 ![图](图.png) 后\n\n![外部](https://example.org/no.png)\n"
+	if x := invoke(protocol.Request{Op: "read", Title: title, Canvas: true}, ctx); x.Code != "" || string(x.Markdown) != source || len(x.Pictures) != 1 || files != 1 || edits != 0 || saves != 0 {
+		t.Fatalf("canvas=%+v files=%d", x, files)
+	}
+	source = original
 	q.Op = "apply"
 	q.Change = &protocol.Change{Index: 1, Text: "😀新文 原样"}
 	edited := invoke(q, ctx)

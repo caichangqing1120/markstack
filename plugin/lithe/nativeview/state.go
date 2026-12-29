@@ -10,9 +10,18 @@ import (
 // The view has one outstanding request. Continued typing replaces the next
 // draft, never the immutable change currently awaiting the host's answer.
 type panel struct {
+	docked                                 bool
+	pictureHandles                         []uint64
+	retire                                 []uint64
+	more                                   bool
 	sourceAfterSave                        bool
 	finishPending, finishRefused           bool
 	markedPrefix, markedSuffix             string
+	cell                                   int
+	insert                                 protocol.Change
+	confirmDelete, linking, focusLink      bool
+	match                                  int
+	autoOpen                               bool
 	fieldReady, offerClear                 bool
 	fieldSeed                              string
 	finding, focusFind, noMatch, selectHit bool
@@ -34,12 +43,16 @@ type panel struct {
 	blocked, saveNext                      bool
 }
 
-func newPanel() *panel { return &panel{selected: -1} }
+func newPanel() *panel { return &panel{selected: -1, match: -1} }
 
 func (p *panel) load(r protocol.Reply) {
 	p.finding, p.focusFind, p.noMatch, p.selectHit = false, false, false, false
+	p.retire = append(p.retire, p.pictureHandles...)
+	p.pictureHandles = make([]uint64, len(r.Pictures))
 	p.doc = r
 	p.finishPending, p.finishRefused = false, false
+	p.insert = protocol.Change{}
+	p.confirmDelete, p.linking, p.match, p.cell = false, false, -1, 0
 	p.fieldReady, p.offerClear, p.fieldSeed = false, false, ""
 	p.adding, p.resumable, p.copyOnly = false, false, false
 	p.selected = -1
@@ -55,7 +68,7 @@ func (p *panel) local() bool {
 	if p.adding {
 		return p.draft != ""
 	}
-	return p.selected >= 0 && p.selected < len(p.doc.Blocks) && p.draft != p.doc.Blocks[p.selected].Text
+	return p.selected >= 0 && p.selected < len(p.doc.Blocks) && p.draft != blockText(p.doc.Blocks[p.selected], p.cell)
 }
 
 func (p *panel) idle() bool {
@@ -75,7 +88,10 @@ func (p *panel) selectBlock(i int) {
 		if !p.doc.Blocks[i].Editable {
 			return
 		}
-		p.draft = p.doc.Blocks[i].Text
+		p.cell = 0
+		p.more = false
+		p.docked = dockField(p.doc.Blocks, i)
+		p.draft = blockText(p.doc.Blocks[i], 0)
 	} else {
 		p.draft = ""
 	}
@@ -84,6 +100,7 @@ func (p *panel) selectBlock(i int) {
 	p.fieldReady, p.offerClear = false, false
 	p.selected, p.focus = i, i >= 0
 	p.finishPending, p.finishRefused = false, false
+	p.confirmDelete, p.linking, p.match = false, false, -1
 	p.rejectedInput = false
 	if !p.blocked {
 		p.code = ""
@@ -109,6 +126,7 @@ func (p *panel) input(text string, composing bool, start, end int) {
 	}
 	p.start, p.end = start, end
 	if text != p.draft {
+		p.confirmDelete, p.linking = false, false
 		p.rejectedInput, p.offerClear = false, false
 		p.draft = text
 		if !p.copyOnly && (p.code == "unsafe" || p.code == "busy" || p.code == "limit") {
@@ -152,6 +170,7 @@ func (p *panel) beginAppend() {
 	}
 	p.finding, p.focusFind, p.noMatch, p.selectHit = false, false, false, false
 	p.fieldReady, p.offerClear = false, false
+	p.insert = protocol.Change{Action: "append"}
 	p.selected, p.adding, p.focus, p.draft = -1, true, true, ""
 	p.rejectedInput = false
 	p.start, p.end = 0, 0
@@ -195,12 +214,12 @@ func (p *panel) action(i int, kind string) {
 	if !p.idle() || p.adding || p.blocked || i < 0 || i >= len(p.doc.Blocks) || !p.doc.Blocks[i].Editable {
 		return
 	}
-	if (kind == "**" || kind == "*" || kind == "~~" || kind == "==" || kind == "`") && (i != p.selected || p.start == p.end) {
+	if (kind == "link" || kind == "**" || kind == "*" || kind == "~~" || kind == "==" || kind == "`") && (i != p.selected || p.start == p.end) {
 		p.code = "selection"
 		return
 	}
 	p.command = &protocol.Request{Op: "apply", Page: p.doc.Page, Change: &protocol.Change{
-		Index: p.doc.Page*protocol.PageSize + i, Action: kind, Start: p.start, End: p.end}}
+		Index: i, Action: kind, Start: p.start, End: p.end}}
 }
 
 // next is called only after the current frame's text input state is known.
@@ -225,18 +244,23 @@ func (p *panel) next() (protocol.Request, bool) {
 		}
 		if p.local() {
 			if p.adding {
-				q.Change = &protocol.Change{Action: "append", Text: p.draft}
+				q.Change = p.insertChange()
 			} else {
-				q.Change = &protocol.Change{Index: p.doc.Page*protocol.PageSize + p.selected, Text: p.draft, Start: p.start, End: p.end}
+				q.Change = &protocol.Change{Index: p.selected, Text: p.draft, Start: p.start, End: p.end}
 				if f := p.doc.Focus; f != nil && f.Index == q.Change.Index {
 					q.Change.Trailing = f.Trailing
+				}
+				if cells := p.doc.Blocks[p.selected].Cells; len(cells) > p.cell {
+					cell := cells[p.cell]
+					q.Change.Action = "cell"
+					q.Change.Row, q.Change.Column = cell.Row, cell.Column
 				}
 			}
 		}
 	} else {
 		return protocol.Request{}, false
 	}
-	q.Title, q.Target = p.title, p.doc.Target
+	q.Title, q.Target, q.Canvas = p.title, p.doc.Target, true
 	p.serial++
 	p.pending = &q
 	return q, true
@@ -257,6 +281,9 @@ func (p *panel) complete(r protocol.Reply) {
 			}
 		}
 	}()
+	if q.Op == "save" || q.Op == "apply" {
+		r.Pictures = p.doc.Pictures
+	}
 	if p.sourceAfterSave {
 		p.sourceAfterSave = false
 		defer func() {
@@ -269,7 +296,18 @@ func (p *panel) complete(r protocol.Reply) {
 	if r.Code != "" && p.blocked && q.Op == "source" {
 		return
 	}
+	if q.Op == "link" {
+		if r.Code != "" {
+			p.code = r.Code
+		}
+		return
+	}
 	if r.Code != "" {
+		if !r.Applied && q.Change != nil && q.Change.Action != "" && q.Change.Action != "cell" && !p.adding && r.Code == "unsafe" {
+			p.code = r.Code
+			p.saveNext = false
+			return
+		}
 		p.code, p.blocked, p.saveNext = r.Code, true, false
 		p.dropping, p.discardDraft = false, ""
 		if r.Code == "unsafe" && q.Change != nil && q.Change.Action == "" && p.draft != q.Change.Text {
@@ -308,7 +346,7 @@ func (p *panel) complete(r protocol.Reply) {
 			p.code, p.blocked, p.saveNext = "stale", true, false
 			return
 		}
-		if q.Change != nil && q.Change.Action == "append" && r.Applied {
+		if q.Change != nil && p.adding && isInsertion(q.Change.Action) && (r.Applied || r.Code == "") {
 			if p.composing || p.draft != q.Change.Text {
 				// The appended text is already in the host. Keep the input
 				// alive and don't replay the whole paragraph as a new append.
@@ -339,12 +377,37 @@ func (p *panel) complete(r protocol.Reply) {
 			r.Focus, r.Blocks = p.doc.Focus, p.doc.Blocks
 		}
 		// Never replace a newer draft with the text from an older response.
+		if q.Change != nil && structural(q.Change.Action) {
+			if p.composing || p.local() {
+				p.copyOnly, p.blocked, p.code, p.saveNext = true, true, "stale", false
+				return
+			}
+			save := p.saveNext && r.Code == ""
+			p.load(r)
+			p.saveNext = save
+			p.code = r.Code
+			p.blocked = r.Code != ""
+			return
+		}
+		if r.Focus == nil && p.selected >= 0 && p.selected < len(r.Blocks) && len(p.doc.Blocks[p.selected].Cells) > 0 {
+			old, updated := p.doc.Blocks[p.selected].Cells, r.Blocks[p.selected].Cells
+			if p.cell >= len(updated) || updated[p.cell].Row != old[p.cell].Row || updated[p.cell].Column != old[p.cell].Column {
+				p.blocked, p.code, p.saveNext = true, "stale", false
+				return
+			}
+		}
 		if r.Focus == nil && p.selected >= 0 && (p.selected >= len(r.Blocks) || !r.Blocks[p.selected].Editable || r.Page != q.Page ||
-			q.Change != nil && q.Change.Action == "" && r.Blocks[p.selected].Text != q.Change.Text) {
+			q.Change != nil && (q.Change.Action == "" || q.Change.Action == "cell") && blockText(r.Blocks[p.selected], p.cell) != q.Change.Text) {
 			p.blocked, p.code, p.saveNext = true, "stale", false
 			return
 		}
 		p.doc = r
+		if p.selected >= 0 && !p.docked && !p.composing && !p.local() && q.Change != nil && q.Change.Action != "" {
+			row := r.Blocks[p.selected]
+			if row.Kind == "heading" || len(row.Styles) > 0 {
+				p.docked, p.focus, p.fieldReady, p.selectHit = true, true, false, true
+			}
+		}
 		if r.Code == "" {
 			p.code, p.blocked = "", false
 			if r.Saved && !p.local() && !p.saveNext {
@@ -352,6 +415,11 @@ func (p *panel) complete(r protocol.Reply) {
 			}
 		}
 	}
+}
+
+func dockField(rows []protocol.Block, i int) bool {
+	b := rows[i]
+	return len(rows) > 12 || b.Kind == "heading" || len(b.Styles) > 0 || b.Image || len(b.Cells) > 0
 }
 
 // follow translates one confirmed input into the new page and visible
@@ -363,7 +431,7 @@ func (p *panel) follow(r *protocol.Reply, submitted string) bool {
 		return false
 	}
 	row := &r.Blocks[i]
-	if !row.Editable {
+	if !row.Editable || len(row.Cells) > 0 {
 		if p.draft != submitted {
 			return false
 		}
@@ -374,7 +442,8 @@ func (p *panel) follow(r *protocol.Reply, submitted string) bool {
 	if f.Caret < 0 || f.Caret > len(row.Text) || !utf8.ValidString(row.Text[:f.Caret]) {
 		return false
 	}
-	if p.doc.Page == r.Page && p.selected == i && row.Text == submitted {
+	dock := dockField(r.Blocks, i)
+	if p.doc.Page == r.Page && p.selected == i && row.Text == submitted && p.docked == dock {
 		return true
 	}
 	text, at := row.Text, f.Caret
@@ -386,6 +455,8 @@ func (p *panel) follow(r *protocol.Reply, submitted string) bool {
 		at = len(text)
 	}
 	p.resetScroll = p.doc.Page != r.Page
+	p.docked, p.cell, p.confirmDelete, p.linking, p.more = dock, 0, false, false, false
+	p.match, p.finding, p.focusFind = -1, false, false
 	p.selected, p.draft, p.start, p.end = i, text, at, at
 	p.focus, p.fieldReady, p.selectHit, p.offerClear = true, false, true, false
 	return true

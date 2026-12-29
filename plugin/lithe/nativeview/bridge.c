@@ -80,10 +80,16 @@ static VivaStatus VIVA_CALL children(VivaCtx ctx, void *ptr) {
 
 VivaStatus ms_box(Panel *p, VivaCtx ctx, uint32_t key, int kind, float grow, float gap,
                   float pad, int reset, uintptr_t body) {
+    if (kind == 4) return viva_flow(p->call,ctx,key,grow,gap,children,(void *)body);
+    if (kind == 3) return viva_stack(p->call,ctx,key,grow,0,children,(void *)body);
     if (pad > 0) {
         VivaLayoutArgs a = {.size=sizeof a, .mask=VIVA_LAYOUT_PAD_LEFT | VIVA_LAYOUT_PAD_RIGHT |
             VIVA_LAYOUT_PAD_TOP | VIVA_LAYOUT_PAD_BOTTOM, .pad_top=pad, .pad_bottom=pad,
             .pad_left=pad, .pad_right=pad};
+        if (key==3) {
+            a.mask |= VIVA_LAYOUT_MAX_WIDTH;
+            a.max_width=860;
+        }
         VivaStatus st = viva_layout(p->call, ctx, &a);
         if (st) return st;
     }
@@ -106,51 +112,29 @@ VivaStatus ms_label(Panel *p, VivaCtx ctx, const char *v, uint32_t n, float size
     return viva_paragraph(p->call,ctx,&a);
 }
 
-VivaStatus ms_markdown(Panel *p, VivaCtx ctx, uint32_t key, const char *v, uint32_t n, const char *label) {
+VivaStatus ms_markdown(Panel *p, VivaCtx ctx, uint32_t key, const char *v, uint32_t n, const char *label,VivaMarkdownState *state) {
     VivaStr text={v,n,0}, name={label,(uint32_t)strlen(label),0};
     VivaMarkdownArgs a={.size=sizeof a,.key=key,.source=&text,.label=&name,.font_size=16,.line_height=26};
-    return viva_markdown(p->call,ctx,&a,NULL);
+    state->size=sizeof *state;
+    return viva_markdown(p->call,ctx,&a,state);
 }
 
 // Keep a real, named button for keyboard activation and accessibility.
-// Its paint hook replaces the repeated paragraph label with a quiet pencil.
-static VivaStatus VIVA_CALL pencil(VivaCtx ctx, uint64_t owner, uint64_t generation,
-                                   const VivaPaintInfo *info, void *user) {
-    Panel *p = user;
-    if (owner != p->owner || generation != p->generation) return VIVA_ERR_NOT_ACTIVE;
-    static const VivaPathCommand path[] = {
-        {VIVA_PATH_MOVE,4,20}, {VIVA_PATH_LINE,5,15}, {VIVA_PATH_LINE,16,4},
-        {VIVA_PATH_QUAD,19,4,17.5f,2.5f}, {VIVA_PATH_LINE,20,5},
-        {VIVA_PATH_QUAD,20,8,21.5f,6.5f}, {VIVA_PATH_LINE,9,19}, {VIVA_PATH_CLOSE},
-        {VIVA_PATH_MOVE,14,6}, {VIVA_PATH_LINE,18,10}
-    };
-    VivaPaintPathArgs a = {.size=sizeof a, .commands=path, .command_count=sizeof path/sizeof *path,
-        .cap=VIVA_CAP_ROUND, .join=VIVA_JOIN_ROUND, .width=16, .height=16, .view_box=24,
-        .x=(info->width-16)/2, .y=(info->height-16)/2, .stroke_width=1.65f,
-        .stroke={.token=info->state & (VIVA_STATE_HOVERED|VIVA_STATE_FOCUSED) ?
-            VIVA_COLOR_PRIMARY : VIVA_COLOR_MUTED_FOREGROUND}};
-    return viva_paint_path(p->call,ctx,&a);
-}
-
-static VivaStatus edit_icon(Panel *p, VivaCtx ctx, const char *label) {
-    VivaDrawArgs d={.size=sizeof d, .on_paint=pencil, .user=p,
-        .owner=p->owner,.generation=p->generation};
-    VivaStatus st=viva_draw(p->call,ctx,&d);
-    if (st) return st;
-    VivaLayoutArgs layout={.size=sizeof layout,.mask=VIVA_LAYOUT_WIDTH|VIVA_LAYOUT_HEIGHT,
-                           .width=30,.height=28};
-    st=viva_layout(p->call,ctx,&layout);
-    if (st) return st;
-    VivaStyleArgs style={.size=sizeof style,.mask=VIVA_STYLE_FOREGROUND,
-                         .foreground={.token=VIVA_COLOR_LITERAL,.a=0}};
-    st=viva_style(p->call,ctx,&style);
-    if (st) return st;
-    return viva_tooltip(p->call,ctx,VIVA_TOOLTIP_SIDE_TOP,label,(uint32_t)strlen(label));
+// Let the rendered text determine the size of the stack. The transparent
+// button on top provides a full-width click target and a keyboard label.
+static VivaStatus edit_surface(Panel *p,VivaCtx ctx) {
+    VivaLayoutArgs layout={.size=sizeof layout,.mask=VIVA_LAYOUT_SELF|VIVA_LAYOUT_MIN_HEIGHT,
+                           .self=VIVA_ALIGN_STRETCH,.min_height=30};
+    VivaStatus st=viva_layout(p->call,ctx,&layout);
+    if(st) return st;
+    VivaStyleArgs style={.size=sizeof style,.mask=VIVA_STYLE_FOREGROUND|VIVA_STYLE_BACKGROUND,
+                         .foreground={.token=VIVA_COLOR_LITERAL,.a=0},.background={.token=VIVA_COLOR_LITERAL,.a=0}};
+    return viva_style(p->call,ctx,&style);
 }
 
 VivaStatus ms_button(Panel *p, VivaCtx ctx, uint32_t key, const char *label, int primary, uint32_t *click) {
     if (primary == 2) {
-        VivaStatus st=edit_icon(p,ctx,label);
+        VivaStatus st=edit_surface(p,ctx);
         if (st) return st;
     }
     return viva_button_variant(p->call,ctx,key,primary == 1 ? VIVA_BUTTON_PRIMARY : VIVA_BUTTON_GHOST,
@@ -172,7 +156,7 @@ VivaStatus ms_reset_field(Panel *p, VivaCtx ctx, uint32_t key) {
 }
 
 VivaStatus ms_input(Panel *p, VivaCtx ctx, uint32_t key, const char *label, const char *seed,
-                    uint32_t n, int focus, int start, int end, VivaInputState *state) {
+                    uint32_t n, int focus, int start, int end, int compact, VivaInputState *state) {
     VivaStr text={seed,n,0}, name={label,(uint32_t)strlen(label),0};
     VivaTextInputArgs a={.size=sizeof a,.key=key,.label=&name,.value=seed ? &text : NULL,
         .owner=p->owner,.generation=p->generation};
@@ -190,6 +174,11 @@ VivaStatus ms_input(Panel *p, VivaCtx ctx, uint32_t key, const char *label, cons
     // making its surface read like the document canvas.
     VivaStyleArgs style={.size=sizeof style,.mask=VIVA_STYLE_BACKGROUND|VIVA_STYLE_BORDER_WIDTH|VIVA_STYLE_RADIUS,
         .background={.token=VIVA_COLOR_LITERAL,.a=0}, .border_width=0, .radius=0};
+    if (compact) {
+        VivaLayoutArgs layout={.size=sizeof layout,.mask=VIVA_LAYOUT_HEIGHT,.height=34};
+        VivaStatus sized=viva_layout(p->call,ctx,&layout);
+        if(sized) return sized;
+    }
     VivaStatus styled=viva_style(p->call,ctx,&style);
     if (styled) return styled;
     state->size=sizeof *state;
@@ -214,13 +203,13 @@ VIVA_PLUGIN_EXPORT int32_t lithe_native_find(void *ptr) {
     return LITHE_NATIVE_OK;
 }
 
-VivaStatus ms_find_field(Panel *p, VivaCtx ctx, const char *label, int focus, VivaInputState *state) {
+VivaStatus ms_find_field(Panel *p, VivaCtx ctx, uint32_t key, const char *label, int focus, VivaInputState *state) {
     VivaStr name={label,(uint32_t)strlen(label),0};
     VivaLayoutArgs layout={.size=sizeof layout,.mask=VIVA_LAYOUT_GROW|VIVA_LAYOUT_MIN_WIDTH,
                            .grow=1,.min_width=80};
     VivaStatus layout_status=viva_layout(p->call,ctx,&layout);
     if (layout_status) return layout_status;
-    VivaTextInputArgs a={.size=sizeof a,.key=502,.label=&name,.placeholder=&name,
+    VivaTextInputArgs a={.size=sizeof a,.key=key,.label=&name,.placeholder=&name,
         .owner=p->owner,.generation=p->generation};
     if (focus) {
         VivaFocusArgs f={.size=sizeof f,.mask=VIVA_FOCUS_REQUEST,.owner=p->owner,.generation=p->generation};
@@ -229,4 +218,32 @@ VivaStatus ms_find_field(Panel *p, VivaCtx ctx, const char *label, int focus, Vi
     }
     state->size=sizeof *state;
     return viva_text_field(p->call,ctx,&a,state);
+}
+
+static VivaStatus VIVA_CALL listrow(VivaCtx ctx, void *user, uint32_t index, uint32_t key) {
+    return msRow((uintptr_t)user,ctx,index);
+}
+
+VivaStatus ms_list(Panel *p,VivaCtx ctx,uint32_t count,uintptr_t handle) {
+    VivaListArgs a={.size=sizeof a,.key=8,.row_count=count,.grow=1,.row_height=38,.row_callback=listrow,.user=(void *)handle};
+    return viva_list(p->call,ctx,&a);
+}
+
+uint64_t ms_register(Panel *p,VivaCtx ctx,const char *bytes,uint32_t len){
+    VivaStr data={bytes,len,0};
+    VivaImageRegisterArgs args={.size=sizeof args,.kind=VIVA_IMAGE_BYTES,.data=&data};
+    uint64_t handle=0;
+    return viva_image_register(p->call,ctx,&args,&handle)==VIVA_OK ? handle : 0;
+}
+
+void ms_release(Panel *p,VivaCtx ctx,uint64_t handle){
+    if(handle) viva_image_release(p->call,ctx,handle);
+}
+
+VivaStatus ms_picture(Panel *p,VivaCtx ctx,uint64_t handle,float width,float height){
+    VivaLayoutArgs layout={.size=sizeof layout,.mask=VIVA_LAYOUT_WIDTH|VIVA_LAYOUT_HEIGHT,
+                           .width=width,.height=height};
+    VivaStatus st=viva_layout(p->call,ctx,&layout);
+    if(st) return st;
+    return viva_image(p->call,ctx,handle);
 }

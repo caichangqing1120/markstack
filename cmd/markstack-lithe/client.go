@@ -18,6 +18,7 @@ type client struct {
 }
 
 type snapshot struct {
+	focus    *protocol.Focus
 	Document summary `json:"document"`
 	Text     *string `json:"text"`
 }
@@ -227,6 +228,7 @@ func (c client) apply(s snapshot, change protocol.Change) (snapshot, bool, error
 	if next.Document.Path != d.Path || next.Document.Version != result.Version || *next.Text != edit.Next {
 		return s, true, problem("stale")
 	}
+	next.focus = edit.Focus
 	return next, true, nil
 }
 
@@ -264,6 +266,10 @@ func (c client) page(s snapshot, q protocol.Request) (protocol.Reply, error) {
 	r.Total = len(blocks)
 	last := max(0, len(blocks)-1) / protocol.PageSize
 	r.Page = min(q.Page, last)
+	if s.focus != nil {
+		r.Focus = s.focus
+		r.Page = s.focus.Index / protocol.PageSize
+	}
 	if q.Change != nil && q.Change.Action == "append" {
 		r.Page = last
 	}

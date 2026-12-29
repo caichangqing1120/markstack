@@ -54,7 +54,7 @@ func (p *panel) status() string {
 	case "limit":
 		return p.t("内容超过宿主限制，请在源码页编辑。", "Content exceeds the host limit. Use the source tab.")
 	case "unsafe":
-		return p.t("无法无损写回。请调整段落或复制到源码页。", "Unable to preserve markup. Adjust or copy to source.")
+		return p.t("这次编辑可能改动其他 Markdown 标记。请调整段落或复制到源码页。", "Unable to preserve markup. Adjust or copy to source.")
 	case "failed", "invalid":
 		return p.t("请求未确认。请先检查源码。", "Request unconfirmed. Check the source tab.")
 	}
@@ -157,11 +157,15 @@ func (f *frame) draw() {
 								f.formatting(i, b.Kind)
 							}
 							f.field(21)
-							if p.offerClear && p.isCode() && !p.blocked && p.pending == nil && !p.composing {
+							if p.offerClear && !p.blocked && p.pending == nil && !p.composing {
 								f.box(71, row, 0, 6, 0, func() {
-									f.label(p.t("已保留原内容。要清空代码吗？", "Code preserved. Clear the entire block?"), 13, false)
-									if f.button(72, p.t("清空代码", "Clear code"), false) {
-										p.clearCode()
+									message, action := p.t("已保留原内容。要删除该段吗？", "Text preserved. Delete this paragraph?"), p.t("删除段落", "Delete paragraph")
+									if p.isCode() {
+										message, action = p.t("已保留原内容。要清空代码吗？", "Code preserved. Clear the entire block?"), p.t("清空代码", "Clear code")
+									}
+									f.label(message, 13, false)
+									if f.button(72, action, false) {
+										p.clearField()
 									}
 									if f.button(73, p.t("保留", "Keep"), false) {
 										p.offerClear = false
@@ -243,6 +247,9 @@ func (f *frame) toolbar() {
 func (f *frame) statusLine() {
 	p := f.panel
 	line := p.status()
+	if p.finishRefused && p.blocked {
+		line = p.t("未完成，草稿已保留。", "Cannot finish. Draft retained. ") + line
+	}
 	if p.doc.Path != "" {
 		line += "   ·   " + p.doc.Path
 	}

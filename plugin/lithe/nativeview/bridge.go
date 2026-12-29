@@ -102,7 +102,7 @@ func msDraw(native *C.Panel, ctx C.VivaCtx) (status C.VivaStatus) {
 	if f.err != 0 {
 		return f.err
 	}
-	if p.received != nil {
+	if p.received != nil && !p.composing {
 		p.complete(*p.received)
 		p.received = nil
 		f.repaint = true
@@ -265,11 +265,24 @@ func (f *frame) field(key int) {
 	p.focus, p.fieldReady = false, false
 	value := C.GoStringN(state.value.data, C.int(state.value.len))
 	composing := state.flags&C.VIVA_INPUT_COMPOSING != 0
+	if composing {
+		a, z := int(state.composition_start), int(state.composition_end)
+		if a >= 0 && a <= z && z <= len(value) {
+			p.markedPrefix, p.markedSuffix = value[:a], value[z:]
+		}
+	} else if p.composing {
+		if committed := p.commitCandidate(value); committed != value {
+			p.input(committed, false, p.start, p.end)
+			f.repaint = true
+			return
+		}
+	}
 	// The host records setting the initial value as an undoable insertion.
 	// Its undo and a deliberate full deletion can both return an empty field.
 	// Keep the last committed text and require an explicit clear for code.
-	if !composing && value == "" && p.draft != "" && (p.draft == p.fieldSeed || p.isCode()) {
-		p.composing, p.focus, p.offerClear = false, true, p.isCode()
+	selectedAll := p.start == 0 && p.end == len(p.draft)
+	if !composing && value == "" && p.draft != "" && (p.draft == p.fieldSeed && !selectedAll || p.isCode()) {
+		p.composing, p.focus, p.offerClear = false, true, p.isCode() || p.selected >= 0 && p.doc.Blocks[p.selected].Kind == "paragraph"
 		p.saveNext, p.command = false, nil
 		f.repaint = true
 		return

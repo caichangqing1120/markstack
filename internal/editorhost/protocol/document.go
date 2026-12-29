@@ -6,7 +6,7 @@ const (
 	ID       = "io.github.caichangqing1120.markstack"
 	ViewID   = ID + ".editor"
 	Function = "markstack.document"
-	Version  = "0.1.0"
+	Version  = "0.2.1"
 	// Keep ordinary documents on one continuous native scroll surface. This
 	// only widens the projection window. The host snapshot remains bounded.
 	PageSize = 64
@@ -18,12 +18,21 @@ type Target struct {
 	Token   string `json:"token,omitempty"`
 }
 
+// Focus is a backend-computed destination in the acknowledged revision.
+// Trailing counts newly typed line breaks omitted by the Markdown parser.
+type Focus struct {
+	Index    int `json:"index"`
+	Caret    int `json:"caret"`
+	Trailing int `json:"trailing,omitempty"`
+}
+
 type Change struct {
-	Index  int    `json:"index"`
-	Text   string `json:"text,omitempty"`
-	Action string `json:"action,omitempty"`
-	Start  int    `json:"start,omitempty"`
-	End    int    `json:"end,omitempty"`
+	Trailing int    `json:"trailing,omitempty"`
+	Index    int    `json:"index"`
+	Text     string `json:"text,omitempty"`
+	Action   string `json:"action,omitempty"`
+	Start    int    `json:"start,omitempty"`
+	End      int    `json:"end,omitempty"`
 }
 
 type Request struct {
@@ -44,6 +53,7 @@ type Block struct {
 }
 
 type Reply struct {
+	Focus *Focus `json:"focus,omitempty"`
 	Target
 	Scope    string  `json:"scope,omitempty"`
 	Code     string  `json:"code,omitempty"`

@@ -1,6 +1,14 @@
 # MarkStack for Lithe
 
-在 Lithe 的中央标签页阅读和分段编辑本地 Markdown。插件沿用 Lithe 的项目树、源码标签页、保存设置和撤销历史。需要手动安装并打开排版页。首版没有导出、发布、同步和 AI 功能。
+在 Lithe 的中央标签页阅读和分段编辑本地 Markdown。插件沿用 Lithe 的项目树、源码标签页、保存设置和撤销历史。需要手动安装并打开排版页。当前版本没有导出、发布、同步和 AI 功能。
+
+## 0.2.1 更新说明
+
+在排版页中可以直接换行、拆段、删除普通段落和输入 Markdown。列表回车后可继续写下一项。面板会跟随编辑后的内容，遇到无法安全写回的修改时，「完成」会说明原因并保留草稿。此版本沿用 0.2.0 的 64 块分页，没有新增权限或全局快捷键。
+
+## What’s new in 0.2.1
+
+Press Enter to start a new line or continue a list. Type or paste Markdown, split a paragraph, or select its entire contents and delete it. The editor follows the resulting block. If an edit could damage surrounding markup, **Done** explains the problem and keeps the draft. The 64-block page size and permissions are unchanged.
 
 ## 安装与开始写作
 
@@ -23,6 +31,13 @@
 - 段落输入框使用系统的撤销和重做按键。切换段落后，使用源码页的撤销历史找回之前的更改。清空围栏代码块时，请点「清空代码」确认。
 - 插件清单不添加全局键位。自定义键位请以 Lithe 实际设置为准。
 
+## 编辑段落
+
+- 在普通段落中按一次回车换行，连续按两次并继续输入可拆成两段。列表中按回车会延续列表标记。
+- 可以直接输入或粘贴 Markdown，例如 `**加粗**`、`[链接](a.md)`、`# 标题` 和 `- 列表项`。写回后会重新识别段落格式。
+- 全选普通段落的内容并删除可移除该段。如果输入框无法区分清空和撤销初始内容，会先保留原文，点「删除段落」确认。
+- 点「完成」会等待当前编辑同步。若编辑可能破坏相邻内容，面板会说明原因并保留草稿。可以调整草稿，或先复制再点「源码」继续编辑。
+
 ## 保存与撤销
 
 - 开页会读取当前源码缓冲区，包括尚未保存的改动。已上屏的段落修改自动同步到 Lithe。拼音等尚未提交的组字内容不会提交为编辑。
@@ -33,7 +48,7 @@
 
 ## 当前范围
 
-- 在 Apple 芯片 Mac 上验证了 Lithe Desktop 0.8.39 和 0.9.0。当前源码的编辑页每页最多显示 64 个块，已发布的 0.1.0 安装包每页为 12 个块。支持普通段落、标题、引用、列表、任务勾选、部分行内样式和可安全改写的围栏代码块。
+- 在 Apple 芯片 Mac 上验证了 Lithe Desktop 0.8.39 和 0.9.0。编辑页每页最多显示 64 个内容块。支持普通段落、标题、引用、列表、任务勾选、部分行内样式和可安全改写的围栏代码块。
 - 文档包含单独的 CR 换行时请使用源码页。支持 LF、CRLF 和这两者的混排。文档快照最多 128 KiB，原生输入框一次最多返回 64 KiB 的 UTF-8 文本。超长段落、复杂嵌套或不能保留原始标记的修改请用源码页处理。超限粘贴不会以截断内容替换原稿。
 - 复杂 HTML、图片、表格、公式和 Mermaid 的展示与编辑有限。图片可能只显示替代文字。原始文件仍从源码标签访问。
 - ZIP 使用社区清单。macOS 二进制使用本地临时签名，未经 Apple 公证。原生插件接口可能随宿主变化，升级 Lithe 后请先用副本验证。
@@ -44,7 +59,7 @@
 
 ```sh
 python3 -B scripts/package-lithe-plugin.py
-python3 -B scripts/package-lithe-plugin.py --verify build/lithe/markstack-lithe-0.1.0-darwin-arm64.zip
+python3 -B scripts/package-lithe-plugin.py --verify build/lithe/markstack-lithe-0.2.1-darwin-arm64.zip
 ```
 
 第二条命令使用 Apple 芯片 Mac 的产物举例。打包脚本在 `build/lithe/` 生成 ZIP 与同名 `.sha256`。交叉编译时用 `--os darwin|linux|windows` 和 `--arch arm64|amd64` 选择目标，并通过 `CC` 指定相应的 C 工具链。生成包名里的 `x64` 对应 `amd64`。

@@ -2,6 +2,7 @@ package main
 
 import (
 	"github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go/lithe"
+	"markstack/internal/editorhost"
 	"markstack/internal/editorhost/protocol"
 	"strings"
 	"testing"
@@ -101,5 +102,22 @@ func TestProjectionWindowBoundary(t *testing.T) {
 				t.Fatalf("unexpected last block on page %d: %q", got.Page, last)
 			}
 		}
+	}
+}
+
+func TestWritingFollowsSplitOverPageBoundary(t *testing.T) {
+	src := strings.Repeat("x\n\n", protocol.PageSize-1) + "hello\n\nworld\n"
+	b := editorhost.Buffer{Source: src}
+	ch := protocol.Change{Index: protocol.PageSize - 1, Text: "hello\n\nnew"}
+	edit, err := b.Change(ch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = checkPatch(b, edit); err != nil {
+		t.Fatal(err)
+	}
+	r, err := (client{}).page(snapshot{Text: &edit.Next, focus: edit.Focus}, protocol.Request{Op: "apply", Change: &ch})
+	if err != nil || r.Page != 1 || r.Focus == nil || r.Focus.Index != protocol.PageSize || r.Blocks[0].Text != "new" || r.Blocks[1].Text != "world" {
+		t.Fatalf("%+v %v", r, err)
 	}
 }

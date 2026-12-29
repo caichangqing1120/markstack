@@ -2,7 +2,7 @@
   "schemaVersion": 0,
   "id": "io.github.caichangqing1120.markstack",
   "displayName": "MarkStack",
-  "version": "0.1.0",
+  "version": "0.2.1",
   "pluginAPIVersion": 0,
   "requires": {
     "backend": 0,

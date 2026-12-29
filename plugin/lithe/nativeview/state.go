@@ -1,11 +1,18 @@
 package main
 
-import "markstack/internal/editorhost/protocol"
+import (
+	"strings"
+	"unicode/utf8"
+
+	"markstack/internal/editorhost/protocol"
+)
 
 // The view has one outstanding request. Continued typing replaces the next
 // draft, never the immutable change currently awaiting the host's answer.
 type panel struct {
 	sourceAfterSave                        bool
+	finishPending, finishRefused           bool
+	markedPrefix, markedSuffix             string
 	fieldReady, offerClear                 bool
 	fieldSeed                              string
 	finding, focusFind, noMatch, selectHit bool
@@ -32,6 +39,7 @@ func newPanel() *panel { return &panel{selected: -1} }
 func (p *panel) load(r protocol.Reply) {
 	p.finding, p.focusFind, p.noMatch, p.selectHit = false, false, false, false
 	p.doc = r
+	p.finishPending, p.finishRefused = false, false
 	p.fieldReady, p.offerClear, p.fieldSeed = false, false, ""
 	p.adding, p.resumable, p.copyOnly = false, false, false
 	p.selected = -1
@@ -55,6 +63,11 @@ func (p *panel) idle() bool {
 }
 
 func (p *panel) selectBlock(i int) {
+	if i == -1 && !p.idle() && !p.composing {
+		p.finishRefused = p.blocked
+		p.finishPending = !p.blocked
+		return
+	}
 	if !p.idle() || p.adding || i >= len(p.doc.Blocks) || i < -1 {
 		return
 	}
@@ -70,6 +83,7 @@ func (p *panel) selectBlock(i int) {
 	p.finding, p.focusFind, p.noMatch, p.selectHit = false, false, false, false
 	p.fieldReady, p.offerClear = false, false
 	p.selected, p.focus = i, i >= 0
+	p.finishPending, p.finishRefused = false, false
 	p.rejectedInput = false
 	if !p.blocked {
 		p.code = ""
@@ -83,6 +97,7 @@ func (p *panel) input(text string, composing bool, start, end int) {
 	p.composing = composing
 	if composing || text != p.draft {
 		p.sourceAfterSave = false
+		p.finishPending, p.finishRefused = false, false
 	}
 	// A toolbar click can precede the editor in this same draw. Never
 	// format the previous selection after a text event has superseded it.
@@ -146,8 +161,8 @@ func (p *panel) isCode() bool {
 	return !p.adding && p.selected >= 0 && p.selected < len(p.doc.Blocks) && p.doc.Blocks[p.selected].Kind == "fenced-code"
 }
 
-func (p *panel) clearCode() {
-	if !p.isCode() || !p.offerClear || p.blocked || p.doc.ReadOnly || p.composing || p.pending != nil || p.command != nil {
+func (p *panel) clearField() {
+	if p.selected < 0 || !p.offerClear || p.blocked || p.doc.ReadOnly || p.composing || p.pending != nil || p.command != nil {
 		return
 	}
 	p.input("", false, 0, 0)
@@ -198,6 +213,11 @@ func (p *panel) next() (protocol.Request, bool) {
 		q = *p.command
 		p.command = nil
 	} else if !p.blocked && (p.local() && !p.adding || p.saveNext) {
+		if !p.saveNext && !p.finishPending && !p.adding && p.doc.Blocks[p.selected].Kind == "paragraph" && incompleteMarker(p.draft) {
+			// A lone marker can temporarily parse as an empty list or
+			// read-only heading. Wait for its content or an explicit commit.
+			return protocol.Request{}, false
+		}
 		q.Op, q.Page = "apply", p.doc.Page
 		if p.saveNext {
 			q.Op = "save"
@@ -207,7 +227,10 @@ func (p *panel) next() (protocol.Request, bool) {
 			if p.adding {
 				q.Change = &protocol.Change{Action: "append", Text: p.draft}
 			} else {
-				q.Change = &protocol.Change{Index: p.doc.Page*protocol.PageSize + p.selected, Text: p.draft}
+				q.Change = &protocol.Change{Index: p.doc.Page*protocol.PageSize + p.selected, Text: p.draft, Start: p.start, End: p.end}
+				if f := p.doc.Focus; f != nil && f.Index == q.Change.Index {
+					q.Change.Trailing = f.Trailing
+				}
 			}
 		}
 	} else {
@@ -225,6 +248,15 @@ func (p *panel) complete(r protocol.Reply) {
 		return
 	}
 	p.pending = nil
+	defer func() {
+		if p.finishPending {
+			if p.blocked {
+				p.finishPending, p.finishRefused = false, true
+			} else if p.idle() {
+				p.selectBlock(-1)
+			}
+		}
+	}()
 	if p.sourceAfterSave {
 		p.sourceAfterSave = false
 		defer func() {
@@ -295,8 +327,19 @@ func (p *panel) complete(r protocol.Reply) {
 			}
 			return
 		}
+		if r.Focus != nil && r.Applied && q.Change != nil && q.Change.Action == "" {
+			if !p.follow(&r, q.Change.Text) {
+				// Keep an ambiguous newer edit available to copy. Never replay
+				// the original field against a different paragraph.
+				p.copyOnly, p.blocked, p.code, p.saveNext = true, true, "recovered", false
+				return
+			}
+		} else if q.Change == nil && p.doc.Focus != nil && p.doc.Focus.Trailing > 0 && p.doc.Page == r.Page {
+			// Saving without editing does not change the projection.
+			r.Focus, r.Blocks = p.doc.Focus, p.doc.Blocks
+		}
 		// Never replace a newer draft with the text from an older response.
-		if p.selected >= 0 && (p.selected >= len(r.Blocks) || !r.Blocks[p.selected].Editable || r.Page != q.Page ||
+		if r.Focus == nil && p.selected >= 0 && (p.selected >= len(r.Blocks) || !r.Blocks[p.selected].Editable || r.Page != q.Page ||
 			q.Change != nil && q.Change.Action == "" && r.Blocks[p.selected].Text != q.Change.Text) {
 			p.blocked, p.code, p.saveNext = true, "stale", false
 			return
@@ -309,6 +352,78 @@ func (p *panel) complete(r protocol.Reply) {
 			}
 		}
 	}
+}
+
+// follow translates one confirmed input into the new page and visible
+// caret. If the field still matches, leave Viva's native history intact.
+func (p *panel) follow(r *protocol.Reply, submitted string) bool {
+	f := r.Focus
+	i := f.Index - r.Page*protocol.PageSize
+	if i < 0 || i >= len(r.Blocks) || f.Trailing < 0 || f.Trailing > 64<<10 {
+		return false
+	}
+	row := &r.Blocks[i]
+	if !row.Editable {
+		if p.draft != submitted {
+			return false
+		}
+		p.selected, p.draft, p.focus = -1, "", false
+		return true
+	}
+	row.Text += strings.Repeat("\n", f.Trailing)
+	if f.Caret < 0 || f.Caret > len(row.Text) || !utf8.ValidString(row.Text[:f.Caret]) {
+		return false
+	}
+	if p.doc.Page == r.Page && p.selected == i && row.Text == submitted {
+		return true
+	}
+	text, at := row.Text, f.Caret
+	if p.draft != submitted {
+		if submitted == "" || !strings.HasPrefix(p.draft, submitted) || at != len(text) {
+			return false
+		}
+		text += p.draft[len(submitted):]
+		at = len(text)
+	}
+	p.resetScroll = p.doc.Page != r.Page
+	p.selected, p.draft, p.start, p.end = i, text, at, at
+	p.focus, p.fieldReady, p.selectHit, p.offerClear = true, false, true, false
+	return true
+}
+
+// An IME can deliver a committed candidate and Return in one frame.
+// Only consume a newline at the exact marked range; never commit preedit.
+func (p *panel) commitCandidate(value string) string {
+	prefix, suffix := p.markedPrefix, p.markedSuffix
+	p.markedPrefix, p.markedSuffix = "", ""
+	if value == p.draft || !strings.HasPrefix(value, prefix) || !strings.HasSuffix(value, "\n"+suffix) || len(value) <= len(prefix)+len(suffix) {
+		return value
+	}
+	at := len(value) - len(suffix) - 1
+	p.focus, p.fieldReady, p.selectHit = true, false, true
+	if at == len(prefix) {
+		return p.draft
+	}
+	p.start, p.end = at, at
+	return value[:at] + suffix
+}
+
+func incompleteMarker(text string) bool {
+	s := strings.TrimSpace(text)
+	if s == "" {
+		return false
+	}
+	if len(s) <= 6 && strings.Trim(s, "#") == "" {
+		return true
+	}
+	if s == "-" || s == "+" || s == "*" || s == ">" {
+		return true
+	}
+	if len(s) > 1 && len(s) <= 10 && strings.ContainsAny(s[len(s)-1:], ".)") && strings.Trim(s[:len(s)-1], "0123456789") == "" {
+		return true
+	}
+	// The first closing * of **bold** temporarily looks like emphasis.
+	return strings.HasPrefix(s, "**") && strings.HasSuffix(s, "*") && !strings.HasSuffix(s, "**")
 }
 
 func main() {}

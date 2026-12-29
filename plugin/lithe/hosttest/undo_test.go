@@ -27,7 +27,7 @@ func markStackUndo(t *testing.T, h *harness, extra gfx.Modifiers) {
 	}
 }
 
-func TestMarkStackCrossPageUndo(t *testing.T) {
+func TestMarkStackCrossBlockUndo(t *testing.T) {
 	for _, last := range []string{"changed", "sixty-fifth"} {
 		t.Run(last, func(t *testing.T) {
 			src := "first\n\n" + strings.Repeat("filler\n\n", 63) + last + "\n"
@@ -42,8 +42,8 @@ func TestMarkStackCrossPageUndo(t *testing.T) {
 			h.await("edit", func() bool { return h.shows("Modified") && d.view.TextSnapshot().String() == updated })
 			h.clickLabeled("Done")
 			h.await("done", func() bool { return h.controlNamed("Edit 1") })
-			h.clickLabeled("›")
-			h.await("second page", func() bool { return h.controlNamed("Edit 65") })
+			scrollMarkStack(t, h, "Edit 1", 20000)
+			h.await("last block", func() bool { return h.controlNamed("Edit 65") })
 			markStackEditField(t, h, "Edit 65")
 			markStackUndo(t, h, 0)
 			h.await("same paragraph", func() bool { return h.shows(last) && !h.shows("Updating…") })
@@ -107,5 +107,42 @@ func TestMarkStackConfirmClearCode(t *testing.T) {
 	}
 	if !d.view.Redo() || d.view.TextSnapshot().String() != cleared {
 		t.Fatal("could not redo explicit clear")
+	}
+}
+
+func scrollMarkStack(t *testing.T, h *harness, anchor string, amount float32) {
+	t.Helper()
+	at := center(h.hitLabeled(anchor))
+	if err := h.driver.Scroll(gfx.ScrollEvent{X: at.X, Y: at.Y, DeltaY: amount, Precise: true}); err != nil {
+		t.Fatal(err)
+	}
+	h.settle()
+}
+
+func TestMarkStackBoundaryUndoRedo(t *testing.T) {
+	for _, name := range []string{"Edit 64", "Edit 65"} {
+		t.Run(name, func(t *testing.T) {
+			src := strings.Repeat("正文\n\n", 63) + "penultimate\n\nfinal\n"
+			h, d, _ := openMarkStack(t, src, "light", "en")
+			h.app.settings.DisableAutoSave = true
+			scrollMarkStack(t, h, "Edit 1", 20000)
+			markStackEditField(t, h, name)
+			target := "penultimate"
+			if name == "Edit 65" {
+				target = "final"
+			}
+			if err := h.driver.SelectText(0, len(target)); err != nil {
+				t.Fatal(err)
+			}
+			h.typeText("修改")
+			want := strings.Replace(src, target, "修改", 1)
+			h.await("boundary replacement", func() bool { return d.view.TextSnapshot().String() == want && h.shows("Modified") })
+			markStackUndo(t, h, 0)
+			h.await("boundary undo", func() bool { return d.view.TextSnapshot().String() == src && !h.shows("Updating…") })
+			markStackUndo(t, h, gfx.ModifierShift)
+			h.await("boundary redo", func() bool { return d.view.TextSnapshot().String() == want && h.shows("Modified") })
+			h.clickLabeled("Save")
+			h.await("boundary save", func() bool { return readText(t, d.path) == want && !d.dirty() })
+		})
 	}
 }

@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
+	"markstack/internal/editorhost"
 	"markstack/internal/editorhost/protocol"
 )
 
@@ -27,6 +28,7 @@ func msNew(surface, locale *C.char) C.uintptr_t {
 		return 0
 	}
 	p := newPanel()
+	p.autoOpen = true
 	p.chinese = strings.HasPrefix(strings.ToLower(C.GoString(locale)), "zh")
 	return C.uintptr_t(cgo.NewHandle(p))
 }
@@ -46,7 +48,7 @@ func msTitle(h C.uintptr_t, title *C.char) C.int32_t {
 //export msFind
 func msFind(h C.uintptr_t) C.int {
 	p := cgo.Handle(h).Value().(*panel)
-	if p.title == "" || p.composing || p.preview || (p.selected < 0 && !p.adding) {
+	if p.title == "" || p.composing || p.preview || p.blocked {
 		return 0
 	}
 	p.finding, p.focusFind, p.noMatch = true, true, false
@@ -70,6 +72,15 @@ func msComplete(h C.uintptr_t, id C.uint64_t, status C.uint32_t, data unsafe.Poi
 	if status != 0 || n == 0 || n > 1<<20 || data == nil || json.Unmarshal(C.GoBytes(data, C.int(n)), &r) != nil {
 		r = protocol.Reply{Code: "failed"}
 	}
+	if p.pending.Canvas && r.ID != "" && p.pending.Op != "preview" && (r.Code == "" || r.Applied) {
+		var err error
+		r.Blocks, err = (editorhost.Buffer{Source: string(r.Markdown)}).Canvas(r.ReadOnly)
+		if err != nil {
+			r = protocol.Reply{Code: "unsafe"}
+		} else {
+			r.Total = len(r.Blocks)
+		}
+	}
 	// Lithe delivers the response before draw. The editor can already
 	// contain newer keystrokes or marked text from this same frame.
 	if p.selected >= 0 || p.adding {
@@ -80,11 +91,16 @@ func msComplete(h C.uintptr_t, id C.uint64_t, status C.uint32_t, data unsafe.Poi
 }
 
 type frame struct {
-	panel   *panel
-	native  *C.Panel
-	ctx     C.VivaCtx
-	err     C.VivaStatus
-	repaint bool
+	// A click may be delivered in the same draw as committed native input.
+	// Sample the old control before changing the selected block or cell.
+	afterInput func()
+	panel      *panel
+	native     *C.Panel
+	ctx        C.VivaCtx
+	err        C.VivaStatus
+	repaint    bool
+	pick       int
+	done       bool
 }
 
 //export msDraw
@@ -98,6 +114,10 @@ func msDraw(native *C.Panel, ctx C.VivaCtx) (status C.VivaStatus) {
 	}()
 	p := cgo.Handle(native.handle).Value().(*panel)
 	f := frame{panel: p, native: native, ctx: ctx}
+	for _, handle := range p.retire {
+		C.ms_release(native, ctx, C.uint64_t(handle))
+	}
+	p.retire = nil
 	f.draw()
 	if f.err != 0 {
 		return f.err
@@ -156,6 +176,8 @@ const (
 	column = iota
 	row
 	scroll
+	stack
+	flow
 )
 
 func (f *frame) box(key, kind int, grow, gap, pad float32, draw func()) {
@@ -179,7 +201,7 @@ func (f *frame) button(key int, label string, primary bool) bool {
 	return f.control(key, label, 0)
 }
 
-const editIcon = C.int(2)
+const editSurface = C.int(2)
 
 func (f *frame) control(key int, label string, accent C.int) bool {
 	if f.err != 0 {
@@ -215,7 +237,11 @@ func (f *frame) markdown(key int, text, label string) {
 	s, n := C.CString(text), C.CString(label)
 	defer C.free(unsafe.Pointer(s))
 	defer C.free(unsafe.Pointer(n))
-	f.err = C.ms_markdown(f.native, f.ctx, C.uint32_t(key), s, C.uint32_t(len(text)), n)
+	var state C.VivaMarkdownState
+	f.err = C.ms_markdown(f.native, f.ctx, C.uint32_t(key), s, C.uint32_t(len(text)), n, &state)
+	if f.err == 0 && state.flags&C.VIVA_MARKDOWN_LINK_CLICKED != 0 && f.panel.idle() {
+		f.panel.command = &protocol.Request{Op: "link", URL: C.GoStringN(state.clicked_link.data, C.int(state.clicked_link.len))}
+	}
 }
 
 func (f *frame) field(key int) {
@@ -250,7 +276,11 @@ func (f *frame) field(key int) {
 		focus = 1
 		p.selectHit = false
 	}
-	rc := C.ms_input(f.native, f.ctx, C.uint32_t(key), label, seed, C.uint32_t(len(p.draft)), focus, C.int(start), C.int(end), &state)
+	var compact C.int
+	if key == 21 && !p.docked && len(p.draft) < 80 && !strings.ContainsAny(p.draft, "\r\n") {
+		compact = 1
+	}
+	rc := C.ms_input(f.native, f.ctx, C.uint32_t(key), label, seed, C.uint32_t(len(p.draft)), focus, C.int(start), C.int(end), compact, &state)
 	if rc == C.VIVA_ERR_LIMIT {
 		if !p.focus {
 			f.repaint = true
@@ -274,6 +304,9 @@ func (f *frame) field(key int) {
 		f.repaint = true
 		return
 	}
+	if (p.start != p.end) != (state.selection_start != state.selection_end) {
+		f.repaint = true
+	}
 	p.input(value, composing, int(state.selection_start), int(state.selection_end))
 	if state.flags&C.VIVA_INPUT_FOCUSED != 0 && !p.composing && !p.blocked && !p.doc.ReadOnly && C.ms_save_shortcut(f.native, f.ctx) != 0 {
 		p.save()
@@ -284,14 +317,14 @@ func (f *frame) field(key int) {
 func (f *frame) findBar() {
 	p := f.panel
 	f.box(500, row, 0, 5, 0, func() {
-		label := C.CString(p.t("段内查找", "Find in paragraph"))
+		label := C.CString(p.t("全文查找", "Find in document"))
 		defer C.free(unsafe.Pointer(label))
 		var focus C.int
 		if p.focusFind {
 			focus = 1
 		}
 		var state C.VivaInputState
-		rc := C.ms_find_field(f.native, f.ctx, label, focus, &state)
+		rc := C.ms_find_field(f.native, f.ctx, 502, label, focus, &state)
 		p.focusFind = false
 		if rc == C.VIVA_ERR_LIMIT {
 			p.finding = false
@@ -309,17 +342,7 @@ func (f *frame) findBar() {
 		if (next || state.flags&C.VIVA_INPUT_SUBMITTED != 0) && state.flags&C.VIVA_INPUT_COMPOSING == 0 && !p.composing {
 			query := C.GoStringN(state.value.data, C.int(state.value.len))
 			if query != "" {
-				from := min(p.end, len(p.draft))
-				at := strings.Index(p.draft[from:], query)
-				if at < 0 {
-					at = strings.Index(p.draft, query)
-				} else {
-					at += from
-				}
-				p.noMatch = at < 0
-				if at >= 0 {
-					p.start, p.end, p.selectHit = at, at+len(query), true
-				}
+				f.afterInput = func() { p.find(query) }
 				f.repaint = true
 			}
 		}
@@ -328,6 +351,82 @@ func (f *frame) findBar() {
 		}
 		if f.button(504, p.t("关闭查找", "Close find"), false) {
 			p.finding = false
+			p.match = -1
 		}
 	})
+}
+
+//export msRow
+func msRow(h C.uintptr_t, ctx C.VivaCtx, index C.uint32_t) (status C.VivaStatus) {
+	defer func() {
+		if recover() != nil {
+			status = C.VIVA_ERR_INTERNAL
+		}
+	}()
+	f := cgo.Handle(h).Value().(*frame)
+	prev := f.ctx
+	f.ctx = ctx
+	defer func() { f.ctx = prev }()
+	f.block(int(index))
+	return f.err
+}
+
+func (f *frame) document() {
+	p := f.panel
+	if !p.preview && p.virtual() && p.match < 0 {
+		h := cgo.NewHandle(f)
+		defer h.Delete()
+		f.err = C.ms_list(f.native, f.ctx, C.uint32_t(len(p.doc.Blocks)), C.uintptr_t(h))
+		return
+	}
+	// Reading, editing and isolated search results have different heights.
+	// Let Viva remember an independent scroll position for each surface.
+	key := 4
+	if p.preview {
+		key = 9
+	} else if p.match >= 0 && len(p.doc.Blocks) > 1 {
+		key = 10
+	}
+	f.box(key, scroll, 1, 12, 0, func() {
+		if p.preview {
+			f.reading()
+			if p.doc.Source == "" {
+				f.label(p.t("空文档", "Empty document"), 15, true)
+			}
+			return
+		}
+		if p.match >= 0 && len(p.doc.Blocks) > 1 {
+			f.block(p.match)
+			return
+		}
+		for i := range p.doc.Blocks {
+			f.block(i)
+		}
+	})
+}
+
+func (f *frame) linkBar() {
+	p := f.panel
+	label := C.CString(p.t("链接地址", "Link URL"))
+	defer C.free(unsafe.Pointer(label))
+	var focus C.int
+	if p.focusLink {
+		focus = 1
+		p.focusLink = false
+	}
+	var state C.VivaInputState
+	f.err = C.ms_find_field(f.native, f.ctx, 510, label, focus, &state)
+	if f.err != 0 {
+		return
+	}
+	if (f.button(511, p.t("应用链接", "Apply link"), true) || state.flags&C.VIVA_INPUT_SUBMITTED != 0) && state.flags&C.VIVA_INPUT_COMPOSING == 0 && p.idle() {
+		p.action(p.selected, "link")
+		if p.command != nil {
+			p.command.Change.Text = C.GoStringN(state.value.data, C.int(state.value.len))
+		}
+		p.linking = false
+	}
+	if f.button(512, p.t("取消", "Cancel"), false) {
+		p.linking = false
+	}
 }

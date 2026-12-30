@@ -35,6 +35,7 @@ func TestPanOrJumpAndKeyboard(t *testing.T) {
 	p.Pointer(press)
 	move := press
 	move.Kind = gfx.PointerMove
+	move.Target = p.BodyID
 	move.X += 44
 	move.Y -= 10
 	p.Pointer(move)

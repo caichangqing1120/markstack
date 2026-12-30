@@ -155,22 +155,22 @@ func (s *scan) joins(p prop) bool {
 	return false
 }
 
-func at(s string, i int) (rune, int) {
+func at[T string | []byte](s T, i int) (rune, int) {
 	if c := s[i]; c < utf8.RuneSelf {
 		return rune(c), 1
 	}
-	r, n := utf8.DecodeRuneInString(s[i:])
+	r, n := utf8.DecodeRuneInString(string(s[i:min(len(s), i+utf8.UTFMax)]))
 	if r == utf8.RuneError && n <= 1 {
 		return invalid, 1
 	}
 	return r, n
 }
 
-func before(s string, i int) (rune, int) {
+func before[T string | []byte](s T, i int) (rune, int) {
 	if c := s[i-1]; c < utf8.RuneSelf {
 		return rune(c), 1
 	}
-	r, n := utf8.DecodeLastRuneInString(s[:i])
+	r, n := utf8.DecodeLastRuneInString(string(s[max(0, i-utf8.UTFMax):i]))
 	if r == utf8.RuneError && n <= 1 {
 		return invalid, 1
 	}
@@ -206,7 +206,7 @@ func next(s string, from int) int {
 
 // breakBefore reports whether there is a boundary at i, 0 < i < len(s), which
 // must be on a character boundary; it reads only what precedes and follows i.
-func breakBefore(s string, i int) bool {
+func breakBefore[T string | []byte](s T, i int) bool {
 	ar, aw := before(s, i)
 	br, _ := at(s, i)
 	a, b := propOf(ar), propOf(br)
@@ -325,4 +325,17 @@ func Boundary(value string, i int) bool {
 		}
 	}
 	return boundary(value, i)
+}
+
+// BoundaryUTF8 checks a byte offset in already validated UTF-8. Read the
+// context required by breakBefore, without scanning an unrelated prefix or
+// truncating a longer flag, combining sequence, or emoji joiner chain.
+func BoundaryUTF8[T string | []byte](s T, i int) bool {
+	if i <= 0 || i >= len(s) {
+		return i == 0 || i == len(s)
+	}
+	if s[i-1] < utf8.RuneSelf && s[i] < utf8.RuneSelf {
+		return s[i-1] != '\r' || s[i] != '\n'
+	}
+	return utf8.RuneStart(s[i]) && breakBefore(s, i)
 }

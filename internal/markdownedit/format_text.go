@@ -150,3 +150,45 @@ func SourceLineEnd(source string, offset int) int {
 	}
 	return len(source)
 }
+
+func FormatCodeOffset(source string, code CodeBody, caret int) int {
+	position := code.Start
+	for caret > 0 && position < code.End {
+		if strings.HasPrefix(source[position:], "\r\n") {
+			position += 2
+		} else {
+			_, size := utf8.DecodeRuneInString(source[position:code.End])
+			position += size
+		}
+		caret--
+	}
+	return position
+}
+
+func FormatInsertion(source string, first, last int, newline string) (start, end int, before, after string) {
+	if strings.TrimSpace(source[first:last]) == "" {
+		if first > 0 {
+			previousEnd := first - 1
+			previousStart := FormatLineStart(source, previousEnd)
+			if strings.TrimSpace(source[previousStart:previousEnd]) != "" {
+				before = newline
+			}
+		}
+		return first, last, before, FormatBlockSuffix(source[last:], newline)
+	}
+	return last, last, newline + newline, FormatBlockSuffix(source[last:], newline)
+}
+
+func FormatBlockSuffix(rest, newline string) string {
+	if rest == "" {
+		return ""
+	}
+	if strings.HasPrefix(rest, newline) {
+		after, _ := strings.CutPrefix(rest, newline)
+		if strings.TrimSpace(after) == "" || strings.TrimSpace(after[:FormatLineEnd(after, 0)]) == "" {
+			return ""
+		}
+		return newline
+	}
+	return newline + newline
+}

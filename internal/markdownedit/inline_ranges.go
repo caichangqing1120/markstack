@@ -87,6 +87,7 @@ var inlineRangesParser = sync.OnceValue(func() gmparser.Parser {
 	return goldmark.New(
 		goldmark.WithParser(gmparser.NewParser(
 			gmparser.WithBlockParsers(gmparser.DefaultBlockParsers()...),
+			emptyChildOption(),
 			gmparser.WithInlineParsers(inline...),
 			gmparser.WithParagraphTransformers(gmparser.DefaultParagraphTransformers()...),
 		)),
@@ -195,6 +196,8 @@ func collectSourceInlines(source []byte, root ast.Node, captured map[ast.Node]In
 			switch n := node.(type) {
 			case *ast.Text:
 				return Span{n.Segment.Start, n.Segment.Stop}
+			case *markdownsyntax.InlineBreak:
+				return Span{n.Range.Start, n.Range.Stop}
 			case *markdownsyntax.EmojiShortcode:
 				return Span{n.Range.Start, n.Range.Stop}
 			case *ast.RawHTML:

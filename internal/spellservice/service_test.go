@@ -196,7 +196,10 @@ func TestH51_MemoryOwnershipNoPinning8MiBAndCompactResultCopy(t *testing.T) {
 	extWordFromBig := bigDoc[1024 : 1024+12]
 
 	gate := make(chan struct{})
-	started := make(chan struct{})
+	// The worker can start before LookupOrSchedule returns. Keep the
+	// notification until the test is ready to receive it.
+	started := make(chan struct{}, 1)
+	release := sync.OnceFunc(func() { close(gate) })
 	var checkedArg string
 	var checkMu sync.Mutex
 
@@ -228,12 +231,17 @@ func TestH51_MemoryOwnershipNoPinning8MiBAndCompactResultCopy(t *testing.T) {
 		Workers: 1,
 	})
 	defer svc.Shutdown()
+	defer release()
 
 	// Enqueue sub and a second queued job while worker is blocked on gate so we can inspect both in-flight and queued job.text.
 	if _, ok := svc.LookupOrSchedule(sub, "en"); ok {
 		t.Fatal("expected initial cache miss")
 	}
-	<-started
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("spell checker did not start")
+	}
 
 	sub2 := bigDoc[sliceOff+256 : sliceOff+256+128]
 	if _, ok := svc.LookupOrSchedule(sub2, "en"); ok {
@@ -259,7 +267,7 @@ func TestH51_MemoryOwnershipNoPinning8MiBAndCompactResultCopy(t *testing.T) {
 		t.Fatal("in-flight job.text pins 8 MiB backing array")
 	}
 
-	close(gate)
+	release()
 
 	res := waitForCacheHit(t, svc, sub, "en")
 	if len(res) == 0 || len(res) > DefaultMaxMisspellingsPerEntry {

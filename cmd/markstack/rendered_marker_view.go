@@ -11,7 +11,7 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/markdownedit"
-	"markstack/internal/markdownedit/command"
+
 	"markstack/internal/markdownsyntax"
 	"markstack/internal/markdownview"
 )
@@ -20,53 +20,9 @@ import (
 // Native find ranges, styled typing and history continue to use Block.Visible.
 // The explicit source editor remains responsible for editing hidden syntax.
 type renderedMarkerView struct {
-	projection *markdownedit.InlineReveal
-	locator    *markdownedit.Locator
-	inlines    []markdownedit.InlineSpan
-	owner      int
-	base       string
-	value      string
-	spans      []markdown.Span
-	extended   []uint8
-	markers    []markdownedit.Span
-	layout     previewBlock
-	since      time.Time
-	// During IME only the replacement's display bytes move. The source
-	// projection, active inline and prefix remain frozen.
-	inputFrom, inputTo, inputDelta int
-	viewFrom, viewTo, viewDelta    int
-}
-
-func (v *renderedMarkerView) baseView(at int, upstream bool) int {
-	source := v.locator.VisibleToSource(v.owner, at)
-	if upstream {
-		source = v.locator.VisibleToSourceUpstream(v.owner, at)
-	}
-	return v.projection.ViewAt(source)
-}
-
-func (v *renderedMarkerView) viewAt(at int, upstream bool) int {
-	if v.inputDelta != 0 || v.inputFrom != v.inputTo {
-		if at > v.inputFrom && at < v.inputTo+v.inputDelta {
-			return v.viewFrom + at - v.inputFrom
-		}
-		if at >= v.inputTo+v.inputDelta {
-			return v.baseView(at-v.inputDelta, upstream) + v.viewDelta
-		}
-	}
-	return v.baseView(at, upstream)
-}
-
-func (v *renderedMarkerView) inputAt(at int) int {
-	if v.inputDelta != 0 || v.inputFrom != v.inputTo {
-		if at > v.viewFrom && at < v.viewTo+v.viewDelta {
-			return v.inputFrom + at - v.viewFrom
-		}
-		if at >= v.viewTo+v.viewDelta {
-			return v.locator.SourceToVisible(v.owner, v.projection.SourceAt(at-v.viewDelta, false)) + v.inputDelta
-		}
-	}
-	return v.locator.SourceToVisible(v.owner, v.projection.SourceAt(at, false))
+	markdownview.MarkerText
+	layout previewBlock
+	since  time.Time
 }
 
 func (state *model) refreshMarkerView(canvas *gfx.Canvas) {
@@ -120,7 +76,7 @@ func (state *model) refreshMarkerView(canvas *gfx.Canvas) {
 	if p == nil && rich.markers == nil {
 		return
 	}
-	if p != nil && rich.markers != nil && p.Value == rich.markers.projection.Value && p.Active == rich.markers.projection.Active {
+	if p != nil && rich.markers != nil && p.Value == rich.markers.Projection.Value && p.Active == rich.markers.Projection.Active {
 		return
 	}
 	if caret, ok := rich.CaretBounds(); ok && rich.rect.Width > 0 {
@@ -128,7 +84,7 @@ func (state *model) refreshMarkerView(canvas *gfx.Canvas) {
 	}
 	rich.markers = nil
 	if p != nil {
-		rich.markers = &renderedMarkerView{projection: p, locator: l, inlines: inlines, owner: i, base: rich.input.String(), since: time.Now()}
+		rich.markers = &renderedMarkerView{MarkerText: markdownview.MarkerText{Projection: p, Locator: l, Inlines: inlines, Owner: i, Base: rich.input.String()}, since: time.Now()}
 	}
 	if state.preview.layoutKey.source == rich.source {
 		state.preview.layoutKey = previewLayoutKey{}
@@ -152,105 +108,9 @@ func (rich *renderedEditor) inlineMarkerData() (*markdownedit.Locator, int, []ma
 	return cache.locator, cache.locator.BlockAt(rich.block.Start), cache.inlines
 }
 
-func (v *renderedMarkerView) prepare(input string, inlines []markdownedit.InlineSpan, heading bool) {
-	p := v.projection
-	v.value = p.Value
-	v.inputFrom, v.inputTo, v.inputDelta, v.viewFrom, v.viewTo, v.viewDelta = 0, 0, 0, 0, 0, 0
-	if input != v.base {
-		if edits := command.Diff([]byte(v.base), []byte(input)); len(edits) == 1 {
-			d := edits[0]
-			v.inputFrom, v.inputTo, v.inputDelta = d.Start, d.End, len(d.Text)-(d.End-d.Start)
-			v.viewFrom, v.viewTo = v.baseView(d.Start, false), v.baseView(d.End, true)
-			if d.Start == d.End {
-				v.viewTo = v.viewFrom
-			}
-			v.viewDelta = len(d.Text) - (v.viewTo - v.viewFrom)
-			v.value = p.Value[:v.viewFrom] + d.Text + p.Value[v.viewTo:]
-		}
-	}
-	v.spans, v.markers, v.extended = v.spans[:0], v.markers[:0], v.extended[:0]
-	// Group adjacent pieces before shaping; each content run keeps its style.
-	lastMarker := false
-	appendSpan := func(value string, style markdown.Style, link string, extended uint8, marker bool) {
-		if value == "" {
-			return
-		}
-		if n := len(v.spans); n > 0 && lastMarker == marker && v.spans[n-1].Style == style && v.spans[n-1].Link == link && v.extended[n-1] == extended {
-			v.spans[n-1].Text += value
-			return
-		}
-		v.spans = append(v.spans, markdown.Span{Text: value, Style: style, Link: link})
-		v.extended = append(v.extended, extended)
-		lastMarker = marker
-	}
-	inserted := false
-	for _, piece := range p.Pieces {
-		style := markdown.Style(0)
-		if heading {
-			style |= markdown.Bold
-		}
-		link := ""
-		extended := uint8(0)
-		if !piece.Marker {
-			for _, in := range inlines {
-				if piece.Source.Start < in.Content.Start || piece.Source.End > in.Content.End {
-					continue
-				}
-				switch in.Kind {
-				case "strong":
-					style |= markdown.Bold
-				case "emphasis":
-					style |= markdown.Italic
-				case "strike":
-					style |= markdown.Strike
-				case "code":
-					style |= markdown.Mono
-				case "link":
-					link = "marker-view-link" // paint uses the theme's link token; no new hit target
-				case "highlight":
-					extended |= 1 << markdownsyntax.Highlight
-				case "underline":
-					extended |= 1 << markdownsyntax.Underline
-				case "subscript":
-					extended |= 1 << markdownsyntax.Subscript
-				case "superscript":
-					extended |= 1 << markdownsyntax.Superscript
-				case "keyboard":
-					extended |= 1 << markdownsyntax.Keyboard
-				case "colorspan":
-					extended |= 1 << markdownsyntax.ColorSpan
-				}
-			}
-		}
-		from, to := piece.View.Start, piece.View.End
-		if input != v.base && !inserted && (from >= v.viewFrom || to > v.viewFrom) {
-			insertStyle, insertLink, insertExtended := style, link, extended
-			if n := len(v.spans); piece.Marker && n > 0 && !lastMarker {
-				insertStyle, insertLink, insertExtended = v.spans[n-1].Style, v.spans[n-1].Link, v.extended[n-1]
-			}
-			appendSpan(input[v.inputFrom:v.inputTo+v.inputDelta], insertStyle, insertLink, insertExtended, false)
-			inserted = true
-		}
-		if input != v.base && to > v.viewFrom && from < v.viewTo {
-			continue
-		}
-		if piece.Marker {
-			if input != v.base && from >= v.viewTo {
-				from += v.viewDelta
-				to += v.viewDelta
-			}
-			v.markers = append(v.markers, markdownedit.Span{Start: from, End: to})
-		}
-		appendSpan(p.Value[piece.View.Start:piece.View.End], style, link, extended, piece.Marker)
-	}
-	if input != v.base && !inserted {
-		appendSpan(input[v.inputFrom:v.inputTo+v.inputDelta], 0, "", 0, false)
-	}
-}
-
 func (rich *renderedEditor) layoutMarkerView(canvas *gfx.Canvas, width, size, height, weight float32) float32 {
 	v := rich.markers
-	v.prepare(rich.input.String(), v.inlines, rich.block.Kind == markdownedit.Heading)
+	v.Prepare(rich.input.String(), rich.block.Kind == markdownedit.Heading)
 	// Body runs retain the reader's inline weights. The plain editor's
 	// whole-block Bold/Medium shortcut is not an inline typography rule.
 	if rich.block.Kind != markdownedit.Heading {
@@ -258,13 +118,13 @@ func (rich *renderedEditor) layoutMarkerView(canvas *gfx.Canvas, width, size, he
 	}
 	var layout previewView
 	layout.formulas = make(map[*markdown.Span][]markdownview.InlineFormula)
-	for i, extended := range v.extended {
+	for i, extended := range v.Extended {
 		if extended != 0 {
-			layout.formulas[&v.spans[i]] = []markdownview.InlineFormula{{Tail: len(v.spans[i].Text), Length: len(v.spans[i].Text), Style: extended}}
+			layout.formulas[&v.Spans[i]] = []markdownview.InlineFormula{{Tail: len(v.Spans[i].Text), Length: len(v.Spans[i].Text), Style: extended}}
 		}
 	}
 	layout.fontFace, layout.codeFace, layout.codeSize = rich.face, rich.codeFace, rich.codeFontSize
-	v.layout.technical, v.layout.height = layout.layoutTechnicalInlineInto(v.layout.technical[:0], canvas, v.spans, components.MarkdownStyle{Size: size, LineHeight: height, Face: rich.face, MonoFace: rich.codeFace, CodeSize: rich.codeFontSize}, width, 0, gfx.TextStyle{Weight: weight, Face: rich.face})
+	v.layout.technical, v.layout.height = layout.layoutTechnicalInlineInto(v.layout.technical[:0], canvas, v.Spans, components.MarkdownStyle{Size: size, LineHeight: height, Face: rich.face, MonoFace: rich.codeFace, CodeSize: rich.codeFontSize}, width, 0, gfx.TextStyle{Weight: weight, Face: rich.face})
 	// Shaping and wrapping choose the pieces; adjacent runs on one line can be
 	// painted together without turning each CJK character into a separate label.
 	runs := v.layout.technical
@@ -272,7 +132,7 @@ func (rich *renderedEditor) layoutMarkerView(canvas *gfx.Canvas, width, size, he
 	for _, run := range runs {
 		if n := len(merged); n > 0 {
 			prev := &merged[n-1]
-			if prev.rowTop == run.rowTop && prev.style == run.style && prev.link == run.link && prev.strike == run.strike && prev.mono == run.mono && prev.fallback == run.fallback && prev.extended == run.extended && prev.start+len(prev.text) == run.start && v.isMarker(prev.start) == v.isMarker(run.start) {
+			if prev.rowTop == run.rowTop && prev.style == run.style && prev.link == run.link && prev.strike == run.strike && prev.mono == run.mono && prev.fallback == run.fallback && prev.extended == run.extended && prev.start+len(prev.text) == run.start && v.IsMarker(prev.start) == v.IsMarker(run.start) {
 				joined := prev.text + run.text
 				if width := canvas.TextWidthStyle(joined, prev.style); width <= prev.bounds.Width+run.bounds.Width+.001 {
 					prev.text = joined
@@ -312,22 +172,13 @@ func (rich *renderedEditor) layoutMarkerView(canvas *gfx.Canvas, width, size, he
 	return v.layout.height
 }
 
-func (v *renderedMarkerView) isMarker(at int) bool {
-	for _, m := range v.markers {
-		if at >= m.Start && at < m.End {
-			return true
-		}
-	}
-	return false
-}
-
 func (rich *renderedEditor) paintMarkerView(canvas *gfx.Canvas, bounds ui.Rect, appearance markdownAppearance, ink, muted ui.Color) {
 	v := rich.markers
 	v.layout.technicalOrigin = ui.Point{X: bounds.X, Y: bounds.Y}
 	selection := rich.input.Selection()
 	value := rich.input.String()
 	a, b := byteOffsetOfRune(value, selection.Start), byteOffsetOfRune(value, selection.End)
-	paint := components.MarkdownPaint{X: bounds.X, Y: bounds.Y, Selection: base.TextRange{Anchor: v.viewAt(a, false), Focus: v.viewAt(b, true)}}
+	paint := components.MarkdownPaint{X: bounds.X, Y: bounds.Y, Selection: base.TextRange{Anchor: v.ViewAt(a, false), Focus: v.ViewAt(b, true)}}
 	paint.Look.Text, paint.Look.Link, paint.Look.InlineCodeFill = ink, appearance.link, appearance.inlineCodeBackground
 	paint.Look.Selection = appearance.palette.accent
 	paint.Look.Selection.Alpha = .25
@@ -341,7 +192,7 @@ func (rich *renderedEditor) paintMarkerView(canvas *gfx.Canvas, bounds ui.Rect, 
 	muted.Alpha *= .45 * alpha
 	for _, run := range v.layout.technical {
 		marker := false
-		for _, m := range v.markers {
+		for _, m := range v.Markers {
 			marker = marker || run.start >= m.Start && run.start < m.End
 		}
 		p := paint
@@ -352,7 +203,7 @@ func (rich *renderedEditor) paintMarkerView(canvas *gfx.Canvas, bounds ui.Rect, 
 		paintTechnicalInline(canvas, []technicalRun{run}, p, appearance, 0, true, true)
 	}
 	if marked, composing := rich.input.Composition(); composing {
-		from, to := v.viewAt(byteOffsetOfRune(value, marked.Start), false), v.viewAt(byteOffsetOfRune(value, marked.End), true)
+		from, to := v.ViewAt(byteOffsetOfRune(value, marked.Start), false), v.ViewAt(byteOffsetOfRune(value, marked.End), true)
 		for _, run := range v.layout.technical {
 			a, b := max(from, run.start)-run.start, min(to, run.start+len(run.text))-run.start
 			if a < b {
@@ -377,7 +228,7 @@ func (rich *renderedEditor) markerCaret(offset int, upstream bool) (ui.Rect, boo
 	if v == nil || len(v.layout.technical) == 0 || rich.wrapCanvas == nil {
 		return ui.Rect{}, false
 	}
-	at := v.viewAt(offset, upstream)
+	at := v.ViewAt(offset, upstream)
 	return v.layout.technicalCaret(rich.wrapCanvas, at, upstream), true
 }
 
@@ -387,11 +238,11 @@ func (rich *renderedEditor) markerOffset(point ui.Point) (int, bool) {
 		return 0, false
 	}
 	at := v.layout.technicalOffsetAt(rich.wrapCanvas, point)
-	return max(0, min(len(rich.input.String()), v.inputAt(at))), true
+	return max(0, min(len(rich.input.String()), v.InputAt(at))), true
 }
 
 // Keep references to marker spellings out of native editor text and Undo.
 // Leading structure spaces still opt into the existing explicit source surface.
 func (rich *renderedEditor) markerTaskPrefix() bool {
-	return rich.markers != nil && rich.markers.projection.Prefix && rich.block.Task
+	return rich.markers != nil && rich.markers.Projection.Prefix && rich.block.Task
 }

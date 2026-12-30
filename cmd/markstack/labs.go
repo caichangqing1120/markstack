@@ -13,6 +13,7 @@ type labFeature uint8
 
 const (
 	labGraph labFeature = iota
+	labDocumentMap
 	labGhostText
 	labMCPServer
 	labCSVGrid
@@ -21,6 +22,7 @@ const (
 )
 
 var (
+	labDocumentMapToggleID     = controlTree.ID(page, "lab-document-map-toggle")
 	settingsLabsID             = controlTree.ID(page, "settings-labs")
 	labGraphToggleID           = controlTree.ID(page, "lab-graph-toggle")
 	labGhostTextToggleID       = controlTree.ID(page, "lab-ghost-text-toggle")
@@ -37,6 +39,8 @@ func (state *model) labEnabled(feature labFeature) bool {
 	}
 	labs := state.preferences.Labs
 	switch feature {
+	case labDocumentMap:
+		return labs.DocumentMap
 	case labGraph:
 		return labs.Graph
 	case labGhostText:
@@ -55,6 +59,9 @@ func (state *model) labEnabled(feature labFeature) bool {
 }
 
 func (state *model) syncLabsLifecycle(prev session.LabsFlags, prevGhost bool) {
+	if !state.labEnabled(labDocumentMap) && state.panels.refPane.chart != nil {
+		state.closeReferencePane()
+	}
 	if !state.labEnabled(labGraph) {
 		state.panels.vaultGraph.open = false
 		state.panels.vaultGraph.localMode = false
@@ -91,7 +98,7 @@ func (state *model) syncLabsLifecycle(prev session.LabsFlags, prevGhost bool) {
 
 func (view settingsView) labsSectionContentHeight() float32 {
 	const noticeH = float32(44)
-	return noticeH + view.groupGap() + view.groupHeight(0, 6)
+	return noticeH + view.groupGap() + view.groupHeight(0, 7)
 }
 
 func (view settingsView) paintLabs(bounds ui.Rect) {
@@ -109,7 +116,7 @@ func (view settingsView) paintLabs(bounds ui.Rect) {
 
 	bounds.Y += notice.Height + view.groupGap()
 	subH := view.subRowH()
-	card := view.groupSized(bounds, local("实验室功能", "Experimental Features"), 6*subH)
+	card := view.groupSized(bounds, local("实验室功能", "Experimental Features"), 7*subH)
 	rows := [...]struct {
 		id      gfx.ID
 		title   string
@@ -118,7 +125,12 @@ func (view settingsView) paintLabs(bounds ui.Rect) {
 		toggle  func(*session.Preferences)
 	}{
 		{
-			id:      labGraphToggleID,
+			id:      labDocumentMapToggleID,
+			title:   local("文档结构图", "Document Map"),
+			sub:     local("按标题和列表生成导航图，从视图菜单或大纲打开", "Navigate headings and lists from View or Outline"),
+			checked: prefs.Labs.DocumentMap,
+			toggle:  func(next *session.Preferences) { next.Labs.DocumentMap = !next.Labs.DocumentMap },
+		}, {id: labGraphToggleID,
 			title:   local("知识图谱", "Knowledge Graph"),
 			sub:     local("基于 [[双链]] 与 #标签 自动生成；开启后在右侧「反链 → 图谱」或命令面板查看", "Built from [[wikilinks]] & #tags; open via Backlinks → Graph or Command Palette"),
 			checked: prefs.Labs.Graph,

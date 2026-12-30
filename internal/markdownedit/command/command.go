@@ -20,13 +20,14 @@ type Selection = editing.Selection
 type Kind = markdownedit.Kind
 
 type Result struct {
-	Patches     []Patch
-	SourceEdits []editing.SourceSliceEdit
-	Sel         Selection
-	Err         error
-	Snapshot    *markdownedit.Snapshot
-	Slot        *Slot
-	UndoSlot    bool
+	Patches           []Patch
+	SourceEdits       []editing.SourceSliceEdit
+	Sel               Selection
+	Err               error
+	Snapshot          *markdownedit.Snapshot
+	Slot              *Slot
+	UndoSlot          bool
+	RemovedListMarker bool // An emptied row is not a new paragraph created by Enter.
 }
 
 func normalize(s, nl string) string {

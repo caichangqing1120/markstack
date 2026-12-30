@@ -1,26 +1,30 @@
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"markstack/internal/liststyle"
+)
 
 func TestListStyleMarkersStayInRenderingLayer(t *testing.T) {
-	if got := unorderedMarker(listStyleDiamond, 0); got != "◆" {
+	if got := liststyle.Marker("diamond", 1); got != "◆" {
 		t.Fatal(got)
 	}
-	if got := unorderedMarker(listStyleCircle, 1); got != "◦" {
+	if got := liststyle.Marker("circle", 1, 1); got != "◦" {
 		t.Fatal(got)
 	}
-	if got := orderedMarker(listStyleLowerParen, 2, 0); got != "b)" {
+	if got := liststyle.Marker("lower-paren", 2); got != "b)" {
 		t.Fatal(got)
 	}
-	if got := orderedMarker(listStyleChinese, 3, 0); got != "3、" {
+	if got := liststyle.Marker("chinese", 3); got != "三、" {
 		t.Fatal(got)
 	}
-	if got := orderedMarker(listStyleChineseParen, 3, 0); got != "3)" {
+	if got := liststyle.Marker("chinese-paren", 3); got != "（三）" {
 		t.Fatal(got)
 	}
 	state := newModel()
-	state.preferences.UnorderedListStyle = string(listStyleStar)
-	if got := listMarkerStyle(state, false); got != listStyleStar {
+	state.preferences.UnorderedListStyle = "star"
+	if got := listMarkerStyle(state, false); got != "star" {
 		t.Fatal(got)
 	}
 }
@@ -31,11 +35,13 @@ func TestListStylePopoverPersistsChoiceWithoutRewritingSource(t *testing.T) {
 	state.preferences.HideFormatBar = false
 	state.session.Current().Replace("- item\n")
 	clickID(t, driver, renderedModeID)
-	clickID(t, driver, formatBulletListID)
+	clickID(t, driver, renderedRows.At(0))
+	clickID(t, driver, formatBulletPickerID)
 	before := state.session.Current().Text()
 	cards := controlTree.Sub(page, controlTree.Name("list-style-card"))
-	clickID(t, driver, cards.At(3))
-	if state.preferences.UnorderedListStyle != string(listStyleTriangle) {
+	clickID(t, driver, listSetDefaultID)
+	clickID(t, driver, cards.At(1))
+	if state.preferences.UnorderedListStyle != "triangle" {
 		t.Fatalf("style choice was not saved: %q", state.preferences.UnorderedListStyle)
 	}
 	if state.session.Current().Text() != before {

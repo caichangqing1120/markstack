@@ -72,6 +72,9 @@ func (state *model) onRenderedDocumentHistoryShortcut(event gfx.KeyEvent) gfx.Ev
 	case state.rich.input != nil || state.table.input != nil || state.codeBlock.input != nil:
 		return gfx.EventResult{}
 	default:
+		if current.StepListStyle(command == vivaapp.TextUndo) {
+			return gfx.EventResult{Handled: true, Repaint: true}
+		}
 		if command == vivaapp.TextUndo && !current.Editor.CanUndo() || command == vivaapp.TextRedo && !current.Editor.CanRedo() {
 			return gfx.EventResult{Handled: true}
 		}
@@ -125,7 +128,7 @@ func (state *model) revealRenderedHistoryTarget(canvas *gfx.Canvas, theme ui.The
 		top = state.preview.blocks[index].top
 	}
 	var measure gfx.Canvas
-	measure.SetTextEngine(&previewMeasurements{canvas: canvas})
+	measure.SetTextEngine(&previewMeasurements{Canvas: canvas})
 	switch {
 	case state.rich.active:
 		if state.rich.needsPlaceholder(&state.parsed) {
@@ -133,7 +136,7 @@ func (state *model) revealRenderedHistoryTarget(canvas *gfx.Canvas, theme ui.The
 		}
 		offset := byteOffsetOfRune(state.rich.input.String(), state.rich.input.Caret())
 		if v := state.rich.markers; v != nil && len(v.layout.technical) > 0 {
-			caret := v.layout.technicalCaret(canvas, v.viewAt(offset, state.rich.caretState.upstream), state.rich.caretState.upstream)
+			caret := v.layout.technicalCaret(canvas, v.ViewAt(offset, state.rich.caretState.upstream), state.rich.caretState.upstream)
 			top, height = top+caret.Y-v.layout.technicalOrigin.Y, caret.Height
 		} else if state.rich.activeMixedSpan(&state.parsed, &state.preview) {
 			view := state.preview.blocks[index].view

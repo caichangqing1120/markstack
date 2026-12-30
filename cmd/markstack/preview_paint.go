@@ -36,6 +36,27 @@ func (view *previewView) firstVisible(top float32) int {
 	})
 }
 
+func (view *previewView) proseGap(y float32) (int, bool) {
+	i := view.firstVisible(y)
+	if i < 1 || i >= len(view.blocks) {
+		return 0, false
+	}
+	for _, b := range view.blocks[i-1 : i+1] {
+		if b.folded || b.lazyPending || b.previewBlockContent == nil || b.height <= 0 || b.imageWidth > 0 || len(b.inline) > 0 || b.card.label != "" || (b.kind != markdown.Paragraph && b.kind != markdown.Heading && b.kind != markdown.Item) {
+			return 0, false
+		}
+	}
+	a, b := &view.blocks[i-1], &view.blocks[i]
+	from, to := a.top+a.height, b.top
+	if y < from || y >= to {
+		return 0, false
+	}
+	if y-from < to-y {
+		return i - 1, true
+	}
+	return i, true
+}
+
 func (view *previewView) Paint(canvas *gfx.Canvas, paint components.MarkdownPaint) {
 	view.paint(canvas, paint, -1, -1, base.TextRange{}, nil, -1, -1)
 }
@@ -112,7 +133,7 @@ func (view *previewView) PaintMarked(canvas *gfx.Canvas, paint components.Markdo
 	paint.Links = 0
 	paint.Selection = marked
 	view.reuse.markedCanvas.Reset()
-	view.reuse.markedMeasure.canvas = canvas
+	view.reuse.markedMeasure.Canvas = canvas
 	view.reuse.markedCanvas.SetTextEngine(&view.reuse.markedMeasure)
 	block.view.Paint(&view.reuse.markedCanvas, paint)
 	for _, rectangle := range view.reuse.markedCanvas.Rectangles() {
@@ -177,7 +198,7 @@ func (view *previewView) PaintFindMatch(canvas *gfx.Canvas, match renderedMatch,
 		return
 	}
 	view.reuse.markedCanvas.Reset()
-	view.reuse.markedMeasure.canvas = canvas
+	view.reuse.markedMeasure.Canvas = canvas
 	view.reuse.markedCanvas.SetTextEngine(&view.reuse.markedMeasure)
 	paint := components.MarkdownPaint{
 		X: x + block.inset + block.centerX, Y: y + block.top,
@@ -326,14 +347,7 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 				if isTask && view.mode == splitMode {
 					paintSplitTaskCheckbox(canvas, paint.X, top, block.inset, block.level, block.lineHeight, taskChecked, appearance)
 				} else {
-					unordered, ordered := view.unorderedListStyle, view.orderedListStyle
-					if unordered == "" {
-						unordered = listStyleDisc
-					}
-					if ordered == "" {
-						ordered = listStyleOrderedDot
-					}
-					paintMarkdownListMarkerWithStyles(canvas, block.number, block.level, unordered, ordered, part.X+block.technical[0].bounds.X, part.Y, block.inlineSize, block.lineHeight, part.Look.Muted, view.fontFace)
+					view.paintListMarker(canvas, index, part.X+block.technical[0].bounds.X, part.Y, block.inlineSize, block.lineHeight, part.Look.Muted)
 				}
 			}
 			paintTechnicalInline(canvas, block.technical, part, appearance, paint.Base, block.technicalEditable || selectionRange != nil)
@@ -356,7 +370,7 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 				imgX = paint.X + max(0, block.width-block.imageWidth)
 			}
 			imageBounds := ui.Rect{X: imgX, Y: top, Width: block.imageWidth, Height: block.imageHeight}
-			canvas.DrawBitmap(block.image, imageBounds)
+			canvas.DrawBitmap(view.animationFrame(canvas, block.image, imageBounds, paint.Clip), imageBounds)
 			if !view.passiveImages {
 				view.imageActions = append(view.imageActions, previewImageAction{id: previewImages.At(index), index: index, part: -1, bounds: imageBounds})
 				canvas.HitWithOptions(previewImages.At(index), imageBounds, fmt.Sprintf(view.localText("查看图片 %s", "View image %s"), block.imageAlt), gfx.HitOptions{Role: gfx.RoleButton, Hint: view.localText("查看本地图片", "View local image")})
@@ -381,7 +395,7 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 						}
 					}
 				} else if run.bitmap.Width > 0 {
-					canvas.DrawBitmap(run.bitmap, bounds)
+					canvas.DrawBitmap(view.animationFrame(canvas, run.bitmap, bounds, paint.Clip), bounds)
 					if view.passiveImages {
 						continue
 					}
@@ -441,6 +455,9 @@ func (view *previewView) paint(canvas *gfx.Canvas, paint components.MarkdownPain
 				}
 			}
 			block.view.Paint(canvas, part)
+			if _, ok := view.lists.Item(index); ok && block.kind == markdown.Item {
+				view.paintListMarker(canvas, index, part.X+24+20*float32(block.level), part.Y, block.inlineSize, block.lineHeight, part.Look.Muted)
+			}
 			if isTask && view.mode == splitMode {
 				paintSplitTaskCheckbox(canvas, paint.X, top, block.inset, block.level, block.lineHeight, taskChecked, appearance)
 			}
@@ -463,4 +480,18 @@ func paintSplitTaskCheckbox(canvas *gfx.Canvas, baseX, top, inset float32, level
 		Height: boxSize,
 	}
 	paintTaskCheckboxBadge(canvas, box, checked, false, appearance.palette)
+}
+
+func (view *previewView) animationFrame(canvas *gfx.Canvas, poster gfx.Bitmap, box, clip gfx.Rect) gfx.Bitmap {
+	if box.Y >= clip.Y+clip.Height || box.Y+box.Height <= clip.Y || box.X >= clip.X+clip.Width || box.X+box.Width <= clip.X {
+		return poster
+	}
+	frame, wait, ok := view.asyncImage.player.Show(poster.ID)
+	if !ok {
+		return poster
+	}
+	if wait > 0 {
+		canvas.RequestFrameIn(wait)
+	}
+	return previewBitmap(frame)
 }

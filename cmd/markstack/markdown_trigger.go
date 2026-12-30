@@ -165,8 +165,10 @@ func (state *model) updateM2Typing(beforeCaret int) bool {
 	}
 	caretByte := byteOffsetOfRune(value, caret)
 	triple := false
+	var parent *pendingPair
 	if p := rich.pair; p.atCloser(value, caretByte) && p.markdown() && caretByte > p.start+len(p.open) {
 		triple = p.open == "***"
+		parent = p.parent
 		if !rich.virtual {
 			middle := p.start + len(p.open)
 			at := p.markerAt + len(p.open)
@@ -174,6 +176,7 @@ func (state *model) updateM2Typing(beforeCaret int) bool {
 				rich.block.Visible == value[:middle]+value[caretByte:] {
 				expected := value[:p.start] + value[middle:caretByte] + value[caretByte+len(p.close):]
 				if patchPair(state, at, at, value[middle:caretByte], expected, caret-len(p.open), beforeCaret) {
+					state.rich.pair = parent
 					return true
 				}
 			}
@@ -228,7 +231,11 @@ func (state *model) updateM2Typing(beforeCaret int) bool {
 	if visible == value && !(mathMatch && blockHasInlineFormula(&parsed, formulas, rich.index)) && !markdownedit.BlockHasInlineSyntax(next, start) {
 		return false
 	}
-	return state.applyM2Patch(start, end, value, rich.index, utf8.RuneCountInString(visible[:len(visible)-len(suffix)]), beforeCaret, nil)
+	if !state.applyM2Patch(start, end, value, rich.index, utf8.RuneCountInString(visible[:len(visible)-len(suffix)]), beforeCaret, nil) {
+		return false
+	}
+	state.rich.pair = parent
+	return true
 }
 
 func (state *model) stageM2Literal(start, end int, value string, beforeCaret int, kind markdownedit.Kind) bool {
@@ -271,7 +278,7 @@ func (state *model) enterM2Marker() gfx.EventResult {
 	rich := &state.rich
 	value := rich.input.String()
 	_, fenced := normalizeFenceTrigger(value)
-	if value != "---" && !fenced {
+	if value != "---" && value != "***" && !fenced {
 		return gfx.EventResult{}
 	}
 	if _, composing := rich.input.Composition(); composing {

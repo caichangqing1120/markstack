@@ -76,7 +76,7 @@ func prepareAutoPair(state *model, event *vivaapp.TextEvent) (handled, moveInsid
 		return false, false
 	}
 	typed := event.Text
-	if empty && (p.markdown() && strings.TrimSpace(typed) == "" || p.open == "[" && typed == "[" || p.open == "~~" && typed == "~") {
+	if empty && (p.open == "**" && typed == "*" && p.start == 0 && p.tail == 0 || p.markdown() && strings.TrimSpace(typed) == "" || p.open == "[" && typed == "[" || p.open == "~~" && typed == "~") {
 		// Whitespace makes a pending delimiter literal. Keep list, fence and
 		// wiki-link triggers available at the same caret.
 		event.HasReplacement = true
@@ -152,6 +152,12 @@ func (p *pendingPair) markdown() bool {
 
 func stageMarkdownPair(state *model, marker, left, right string) bool {
 	rich := &state.rich
+	// A wider Markdown delimiter replaces the previous one, but the
+	// surrounding punctuation still belongs to this editor.
+	parent := rich.pair
+	if parent != nil && parent.open+"*" == marker && parent.start == len(left) {
+		parent = parent.parent
+	}
 	value := left + marker + marker + right
 	caret := utf8.RuneCountInString(left) + len(marker)
 	start, end, ok := state.m2ParagraphRange()
@@ -172,7 +178,7 @@ func stageMarkdownPair(state *model, marker, left, right string) bool {
 			!patchPair(state, from, to, marker+marker, value, caret, rich.input.Caret()) {
 			return false
 		}
-		rich.pair = &pendingPair{open: marker, close: marker, start: len(left), tail: len(right), markerAt: from}
+		rich.pair = &pendingPair{open: marker, close: marker, parent: parent, start: len(left), tail: len(right), markerAt: from}
 		return true
 	}
 	// Empty bold and strike markers can parse as a rule or fence. Reuse the
@@ -185,7 +191,7 @@ func stageMarkdownPair(state *model, marker, left, right string) bool {
 			return false
 		}
 	}
-	rich.pair = &pendingPair{open: marker, close: marker, start: len(left), tail: len(right)}
+	rich.pair = &pendingPair{open: marker, close: marker, parent: parent, start: len(left), tail: len(right)}
 	return true
 }
 

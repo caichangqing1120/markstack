@@ -2,7 +2,6 @@ package main
 
 import (
 	"math"
-	"unicode"
 
 	"github.com/vivaui/viva/base"
 	"github.com/vivaui/viva/components"
@@ -21,59 +20,17 @@ import (
 // All code views use the base face's cell width, including CJK fallback runs.
 var markdownCodeFace = defaultCodeFace()
 
-func markdownHeadingMetrics(level int, night bool) (size, lineHeight, readerScale float32) {
-	if night {
-		switch level {
-		case 1:
-			return 40, 44, 1.4
-		case 2:
-			return 26.08, 30, 1.25
-		case 3:
-			return 18.72, 24, 1.1
-		case 4:
-			return 17.92, 22, 1
-		case 5:
-			return 15.52, 20, 1
-		case 6:
-			return 14.88, 16, 1
-		}
-	}
-	switch level {
-	case 1:
-		return 36, 43, 1.4
-	case 2:
-		return 28, 34, 1.25
-	case 3:
-		return 24, 34, 1.1
-	case 4:
-		return 20, 28, 1
-	case 5, 6:
-		return 16, 22, 1
-	default:
-		return 16, 26, 1
-	}
+func markdownHeadingMetrics(level int, night bool) (float32, float32, float32) {
+	return markdownview.HeadingMetrics(level, night)
 }
-
-func markdownHeadingStyle(level int, night bool, baseSize float32) (size, lineHeight, readerScale float32) {
-	size, lineHeight, readerScale = markdownHeadingMetrics(level, night)
-	scale := baseSize / 16
-	return size / readerScale * scale, lineHeight / readerScale * scale, readerScale
+func markdownHeadingStyle(level int, night bool, size float32) (float32, float32, float32) {
+	return markdownview.HeadingStyle(level, night, size)
 }
-
-func markdownHeadingGeometry(level int, night bool, baseSize float32) (size, lineHeight float32) {
-	size, lineHeight, readerScale := markdownHeadingStyle(level, night, baseSize)
-	return size * readerScale, float32(int(lineHeight*readerScale + 0.5))
+func markdownHeadingGeometry(level int, night bool, size float32) (float32, float32) {
+	return markdownview.HeadingGeometry(level, night, size)
 }
-
-func markdownListInset(block *markdown.Block, baseSize, width float32) (native, extra float32) {
-	switch {
-	case block.Kind == markdown.Item:
-		native = 24 + float32(block.Level)*20
-	case block.Kind == markdown.Paragraph && block.Level > 0:
-		native = 24 + float32(block.Level-1)*20
-	}
-	available := max(0, width-float32(block.Quote*14)-max(2*baseSize, width/3))
-	return native, min(native*baseSize/16, available) - native
+func markdownListInset(block *markdown.Block, size, width float32) (float32, float32) {
+	return markdownview.ListInset(block, size, width)
 }
 
 func markdownHeadingColor(level int, night bool, fallback ui.Color) ui.Color {
@@ -156,22 +113,18 @@ func (view *previewView) localText(zh, en string) string {
 	return zh
 }
 
-type codeWrapKey struct {
-	documentID int
-	blockStart int
-}
-
 type previewView struct {
 	asyncImage              previewAsyncImageState
 	layoutKey               previewLayoutKey
+	gapIndex                int
+	gapHeight               float32
 	sourceSnapshot          *markdownedit.Snapshot
 	typingBuffer            markdownedit.TypingBuffer
 	splitRevision           uint64
 	documentID              int
 	readingTheme            string
 	bodyFont                string
-	unorderedListStyle      listStyle
-	orderedListStyle        listStyle
+	lists                   markdownview.ListProjection
 	fontFace                gfx.FontFace
 	codeFace                gfx.MonoFace
 	codeSize                float32
@@ -203,7 +156,6 @@ type previewView struct {
 	technicalInteractive    bool
 	equalTableColumns       bool
 	codeTabSize             int
-	codeWrapOverrides       map[codeWrapKey]bool
 	passiveImages           bool
 	editingInline           int
 	composingInline         bool
@@ -221,7 +173,6 @@ type previewLayoutKey struct {
 	width, size, scale                     float32
 	readingTheme, lineSpacing, editorWidth string
 	bodyFont                               string
-	unorderedListStyle, orderedListStyle   listStyle
 	fontFace                               gfx.FontFace
 	codeFace                               gfx.MonoFace
 	codeSize                               float32
@@ -251,7 +202,7 @@ type previewTaskMarker struct {
 
 func (state *model) parseEditableMarkdown(source string) {
 	state.preview.layoutKey = previewLayoutKey{}
-	state.preview.formulas, state.preview.displayMath = markdownview.Parse(&state.parsed, source, true)
+	state.preview.formulas, state.preview.displayMath = markdownview.ParseEditable(&state.parsed, source, state.rich.commandSnapshot)
 	state.preview.centeredHeadings = markdownview.CenteredHeadings(&state.parsed, source)
 }
 
@@ -271,7 +222,7 @@ func (view *previewView) CaretAtUpstream(canvas *gfx.Canvas, index int, value st
 		return ui.Rect{}, false
 	}
 	view.reuse.markedCanvas.Reset()
-	view.reuse.markedMeasure.canvas = canvas
+	view.reuse.markedMeasure.Canvas = canvas
 	view.reuse.markedCanvas.SetTextEngine(&view.reuse.markedMeasure)
 	selectionColor := ui.RGB(255, 255, 255)
 	copyView.Paint(&view.reuse.markedCanvas, components.MarkdownPaint{
@@ -311,6 +262,20 @@ func (view *previewView) reserveBlockHeight(index int, minimum float32) {
 	view.shiftBlocks(index+1, delta)
 }
 
+// A virtual row belongs to the editing surface, outside the parsed text.
+// Layout starts with unshifted blocks. On subsequent paints apply only
+// the change in space reserved for the row, including wrapped preedit.
+func (view *previewView) reserveGap(index int, height float32) {
+	if view.gapIndex != index && view.gapHeight != 0 {
+		view.shiftBlocks(view.gapIndex, -view.gapHeight)
+		view.gapHeight = 0
+	}
+	if delta := height - view.gapHeight; delta != 0 {
+		view.shiftBlocks(index, delta)
+	}
+	view.gapIndex, view.gapHeight = index, height
+}
+
 func (view *previewView) shiftBlocks(index int, offset float32) {
 	for following := index; following < len(view.blocks); following++ {
 		block := &view.blocks[following]
@@ -325,12 +290,13 @@ func (view *previewView) shiftBlocks(index int, offset float32) {
 func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownStyle, document *markdown.Document, width float32, images map[int]markdownPreviewImage, mixed map[int][]inlinePreviewPart, activeTable *tableEditor) float32 {
 	view.fontFace, view.codeFace, view.codeSize = style.Face, style.MonoFace, style.CodeSize
 	view.layoutKey = previewLayoutKey{}
+	view.gapHeight = 0
 	if view.codeTabSize != 0 {
 		style.TabWidth = view.codeTabSize
 	}
 	styleKey := previewStyleKey{
 		documentID: view.documentID, width: width, size: style.Size, lineHeight: style.LineHeight,
-		scale: canvas.PixelScale(), readingTheme: view.readingTheme, bodyFont: view.bodyFont, unorderedListStyle: view.unorderedListStyle, orderedListStyle: view.orderedListStyle, night: view.night, cjkSpacing: view.cjkVisualSpacing, mode: view.mode, monoFace: style.MonoFace,
+		scale: canvas.PixelScale(), readingTheme: view.readingTheme, bodyFont: view.bodyFont, night: view.night, cjkSpacing: view.cjkVisualSpacing, mode: view.mode, monoFace: style.MonoFace,
 		fontFace: view.fontFace, codeSize: view.codeSize, fontGeneration: canvas.FontGeneration(),
 		technicalInteractive: view.technicalInteractive,
 		equalTableColumns:    view.equalTableColumns, codeTabSize: style.TabWidth,
@@ -519,7 +485,7 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 				layout.heading = block.Level
 			}
 			layout.quoted = block.Quote > 0
-			_, layout.inset = markdownListInset(block, style.Size, width)
+			_, layout.inset = view.lists.Inset(index, block, style.Size, width)
 			layout.inlineSize = style.Size
 			layout.lineHeight = style.LineHeight
 			layout.tableCellBase = tableCells
@@ -550,47 +516,5 @@ func (view *previewView) Layout(canvas *gfx.Canvas, style components.MarkdownSty
 }
 
 func estimatePreviewBlockHeight(document *markdown.Document, block *markdown.Block, style components.MarkdownStyle, width float32, night bool) float32 {
-	lineH := max(18, style.LineHeight)
-	if block.Kind == markdown.Heading {
-		_, headingLH := markdownHeadingGeometry(block.Level, night, style.Size)
-		h := headingLH
-		if !night && block.Level <= 2 {
-			h += 6
-		}
-		return h
-	}
-	if block.Kind == markdown.Table {
-		rows := max(2, len(document.Cells(block))/max(1, block.Columns))
-		return float32(rows) * max(28, lineH+10)
-	}
-	avail := max(120, width)
-	if block.Kind == markdown.Item {
-		avail -= 24 + float32(block.Level)*20
-	}
-	avail = max(80, avail-float32(block.Quote*14))
-	size := max(1, style.Size)
-	lines := 0
-	curW := float32(0)
-	for _, r := range block.Text {
-		if r == '\n' {
-			lines += max(1, int(math.Ceil(float64(curW/avail))))
-			curW = 0
-			continue
-		}
-		if r == '\r' {
-			continue
-		}
-		if r >= 0x1100 && (unicode.In(r, unicode.Han, unicode.Hangul, unicode.Hiragana, unicode.Katakana) ||
-			(r >= 0x3000 && r <= 0x303f) || (r >= 0xff00 && r <= 0xffef)) {
-			curW += size
-		} else {
-			curW += size * 0.55
-		}
-	}
-	lines += max(1, int(math.Ceil(float64(curW/avail))))
-	h := float32(lines) * lineH
-	if block.Kind == markdown.Code {
-		h += codeHeaderHeight + 16
-	}
-	return h
+	return markdownview.EstimateBlockHeight(document, block, style.Size, style.LineHeight, codeHeaderHeight, width, night)
 }

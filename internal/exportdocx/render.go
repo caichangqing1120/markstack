@@ -208,7 +208,7 @@ func renderDOM(root *html.Node, loadImage func(string) ([]byte, error), vectors 
 		doc.extractFootnotes(root)
 	}
 	doc.indexHeadings(root)
-	doc.body.write(xml.Header + `<w:document xmlns:w="` + wordNS + `" xmlns:r="` + relsNS + `" xmlns:wp="` + drawingNS + `wordprocessingDrawing" xmlns:a="` + drawingNS + `main" xmlns:pic="` + drawingNS + `picture">`)
+	doc.body.write(xml.Header + `<w:document xmlns:w="` + wordNS + `" xmlns:m="` + mathNS + `" xmlns:r="` + relsNS + `" xmlns:wp="` + drawingNS + `wordprocessingDrawing" xmlns:a="` + drawingNS + `main" xmlns:pic="` + drawingNS + `picture">`)
 	if doc.theme != nil {
 		fmt.Fprintf(&doc.body, `<w:background w:color="%06X"/>`, doc.theme.Paper&0xffffff)
 	}
@@ -356,9 +356,9 @@ func (doc *document) blocks(parent *html.Node, ctx blockContext) {
 				continue
 			}
 			if node.Data == "markstack-vector" {
-				if pic, vec, ok := doc.vectorByNode(node); ok && !vec.Inline {
+				if index, vec, ok := doc.vectorByNode(node); ok && !vec.Inline {
 					closeParagraph()
-					doc.renderVectorParagraph(ctx, pic, vec)
+					doc.renderVectorParagraph(ctx, index, vec)
 					continue
 				}
 			}
@@ -369,8 +369,8 @@ func (doc *document) blocks(parent *html.Node, ctx blockContext) {
 					continue
 				}
 				if node.DataAtom == atom.P {
-					if pic, vec, ok := doc.singleParagraphVector(node); ok {
-						doc.renderVectorParagraph(ctx, pic, vec)
+					if index, vec, ok := doc.singleParagraphVector(node); ok {
+						doc.renderVectorParagraph(ctx, index, vec)
 						continue
 					}
 				}

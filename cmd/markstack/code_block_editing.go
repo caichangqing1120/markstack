@@ -17,6 +17,17 @@ import (
 	"markstack/internal/session"
 )
 
+func codeSelectionInSource(source string, bodyStart int, visible string, selection text.Range) text.Range {
+	base := utf8.RuneCountInString(source[:bodyStart])
+	if bodyStart < 2 || source[bodyStart-2] != '\r' {
+		return shiftedSelection(selection, base)
+	}
+	position := func(offset int) int {
+		return base + offset + strings.Count(visible[:byteOffsetOfRune(visible, offset)], "\n")
+	}
+	return text.Range{Start: position(selection.Start), End: position(selection.End)}
+}
+
 func (state *model) insertCodeNewline() {
 	code, current := &state.codeBlock, state.session.Current()
 	if current == nil || !code.active || code.input == nil || code.source != current.Text() || code.documentID != current.ID ||

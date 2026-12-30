@@ -18,6 +18,9 @@ func (rich *renderedEditor) OffsetAt(point ui.Point) (int, bool) {
 	rich.linkTail.continuePending = false
 	rich.linkTail.continueSourceEnd = 0
 	offset, ok := rich.offsetAt(point)
+	if ok && (rich.input == nil || offset < 0 || offset > len(rich.input.String())) {
+		return 0, false
+	}
 	if ok {
 		visibleEnd := len(strings.TrimRight(rich.block.Visible, " "))
 		if rich.wrapCache.mixed && visibleEnd < len(rich.block.Visible) && offset == visibleEnd {
@@ -63,7 +66,7 @@ func (rich *renderedEditor) SelectionContains(point gfx.Point, startByte, endByt
 	}
 	if rich.markers != nil {
 		v := rich.markers
-		a, b := v.viewAt(startByte, false), v.viewAt(endByte, true)
+		a, b := v.ViewAt(startByte, false), v.ViewAt(endByte, true)
 		for _, run := range v.layout.technical {
 			from, to := max(a, run.start)-run.start, min(b, run.start+len(run.text))-run.start
 			if from >= to {
@@ -136,7 +139,7 @@ func (rich *renderedEditor) mixedSelectionContains(point gfx.Point, startByte, e
 	color := gfx.Color{Red: 0.31, Green: 0.67, Blue: 0.19, Alpha: 1}
 	canvas := &rich.preview.reuse.markedCanvas
 	canvas.Reset()
-	rich.preview.reuse.markedMeasure.canvas = rich.wrapCanvas
+	rich.preview.reuse.markedMeasure.Canvas = rich.wrapCanvas
 	canvas.SetTextEngine(&rich.preview.reuse.markedMeasure)
 	block.view.Paint(canvas, components.MarkdownPaint{
 		X: rich.wrapCache.selectionPaintX, Y: rich.wrapCache.selectionPaintY,
@@ -268,6 +271,7 @@ func (rich *renderedEditor) upstreamAt(point ui.Point, offset int) bool {
 type renderedSelection struct {
 	tableText       *tableTextSelection
 	tableDrag       *tableSelectionDrag
+	drag            *renderedTextDrag
 	wholeDocument   bool
 	sourceSelection markdownedit.Selection
 	locator         *markdownedit.Locator
@@ -307,11 +311,6 @@ func (state *model) selectRendered(index int) gfx.EventResult {
 	selection := renderedSelection{sourceSelection: markdownedit.Selection{Affinity: markdownedit.AffinityFromUpstream(state.rich.caretState.upstream), Card: -1}, active: true, documentID: current.ID, source: current.Text(), first: first, last: last, anchorIndex: state.rich.index, anchorOffset: anchor, extentIndex: index}
 	if state.rich.needsPlaceholder(&state.parsed) && state.rich.block.Kind == markdownedit.Paragraph {
 		selection.anchorVirtual = state.rich.virtualState()
-	}
-	if state.rich.documentID == current.ID && state.rich.source == current.Text() {
-		// The input editor is about to be discarded. Sample its native units
-		// through the same identity-checked handoff as source or tab changes so
-		// the selection carries the groups instead of losing them.
 	}
 	if selection.anchorVirtual != nil {
 		selection.setVirtualExtent(index, &state.parsed)
@@ -403,127 +402,165 @@ func (state *model) collapseRenderedSelection() gfx.EventResult {
 	return result
 }
 
-func renderedVisibleOffset(document *markdown.Document, index, offset int) bool {
-	if index < 0 || index >= len(document.Blocks) || offset < 0 {
-		return false
-	}
-	visible := markdownview.Plain(document, index)
-	return offset <= len(visible) && utf8.ValidString(visible[:offset])
-}
-
 func (selection *renderedSelection) setVirtualExtent(index int, document *markdown.Document) {
 	selection.first, selection.last, selection.extentIndex = min(index, selection.anchorIndex), max(index, selection.anchorIndex-1), index
 	selection.firstOffset, selection.lastOffset = 0, len(markdownview.Plain(document, selection.last))
 }
 
 func (selection *renderedSelection) refresh(document *markdown.Document, blocks []markdownedit.Block, mapping []int) {
-	locator := markdownedit.NewLocator([]byte(selection.source))
-	selection.locator = locator
-	selection.projection = make([]markdownedit.Span, len(document.Blocks))
-	for i, r := range document.Blocks {
-		selection.projection[i] = markdownedit.Span{Start: r.Start, End: r.End}
+	if selection.locator == nil || selection.drag == nil {
+		selection.locator = markdownedit.NewLocator([]byte(selection.source))
+		selection.projection = markdownview.SelectionSpans(document, selection.locator)
 	}
 	if selection.refreshTableText(document, blocks, mapping) {
 		return
 	}
 	selection.tableText = nil
 
-	point := func(index, offset int, upstream bool) int {
-		if index < 0 || index >= len(document.Blocks) {
-			return 0
-		}
-		r := document.Blocks[index]
-		b := locator.BlockAt(r.Start)
-		if b >= 0 {
-			if upstream {
-				return locator.VisibleToSourceUpstream(b, offset)
-			}
-			return locator.VisibleToSource(b, offset)
-		}
-		return r.Start
+	r := markdownview.SelectionRange{
+		First: selection.first, Last: selection.last, From: selection.firstOffset, To: selection.lastOffset,
+		Anchor: selection.anchorIndex, AnchorOffset: selection.anchorOffset, Extent: selection.extentIndex, Virtual: selection.anchorVirtual,
 	}
-	from := point(selection.first, selection.firstOffset, false)
-	to := point(selection.last, selection.lastOffset, true)
-	up := selection.sourceSelection.Affinity
-	if selection.anchorIndex <= selection.extentIndex {
-		selection.sourceSelection = markdownedit.Selection{Anchor: from, Head: to, Affinity: up, Card: -1}
-	} else {
-		selection.sourceSelection = markdownedit.Selection{Anchor: to, Head: from, Affinity: up, Card: -1}
-	}
-
-	if selection.anchorVirtual != nil {
-		selection.sourceSelection.Anchor = selection.anchorVirtual.Start
-	}
-
-	if selection.first < 0 || selection.last < selection.first || selection.last >= len(document.Blocks) {
-		selection.start, selection.end, selection.prefix, selection.suffix, selection.visible, selection.editable = 0, 0, "", "", "", false
-		return
-	}
-	hiddenEdge := !renderedVisibleOffset(document, selection.first, selection.firstOffset) ||
-		!renderedVisibleOffset(document, selection.last, selection.lastOffset) ||
-		selection.anchorVirtual == nil && !renderedVisibleOffset(document, selection.anchorIndex, selection.anchorOffset)
-	if hiddenEdge {
-		selection.start, selection.end, selection.prefix, selection.suffix, selection.editable = 0, 0, "", "", false
-	} else {
-		selection.start, selection.end, selection.prefix, selection.suffix, selection.editable = renderedSelectionSourceRange([]byte(selection.source), blocks, mapping, selection.first, selection.last, selection.firstOffset, selection.lastOffset)
-	}
-	if anchor := selection.anchorVirtual; anchor != nil && selection.editable {
-		if selection.extentIndex >= selection.anchorIndex {
-			if anchor.Start < 0 || anchor.Start > selection.start || strings.Trim(selection.source[anchor.Start:selection.start], " \t\r\n") != "" {
-				selection.editable = false
-			} else {
-				selection.start, selection.prefix = anchor.Start, ""
-			}
-		} else if anchor.Start < selection.end || anchor.Start > len(selection.source) || strings.Trim(selection.source[selection.end:anchor.Start], " \t\r\n") != "" {
-			selection.editable = false
-		} else {
-			selection.end, selection.suffix = anchor.Start, ""
-		}
-	}
-	var visible strings.Builder
-	if selection.anchorVirtual != nil && selection.extentIndex >= selection.anchorIndex {
-		visible.WriteByte('\n')
-	}
-	for row := selection.first; row <= selection.last; row++ {
-		if row > selection.first {
-			visible.WriteByte('\n')
-		}
-		value := markdownview.Plain(document, row)
-		start, end := 0, len(value)
-		if row == selection.first {
-			start = selection.firstOffset
-		}
-		if row == selection.last {
-			end = selection.lastOffset
-		}
-		start, end = min(max(start, 0), len(value)), min(max(end, 0), len(value))
-		if end < start {
-			end = start
-		}
-		visible.WriteString(value[start:end])
-	}
-	if selection.anchorVirtual != nil && selection.extentIndex < selection.anchorIndex {
-		visible.WriteByte('\n')
-	}
-	selection.visible = visible.String()
+	result := r.Project(document, selection.locator, selection.projection, selection.source, blocks, mapping)
+	result.Selection.Affinity = selection.sourceSelection.Affinity
+	selection.sourceSelection = result.Selection
+	selection.start, selection.end, selection.prefix, selection.suffix = result.Start, result.End, result.Prefix, result.Suffix
+	selection.visible, selection.editable = result.Visible, result.Editable
 }
 
-func renderedSelectionSourceRange(source []byte, blocks []markdownedit.Block, mapping []int, first, last, firstOffset, lastOffset int) (int, int, string, string, bool) {
-	if first < 0 || last >= len(mapping) || mapping[first] < 0 {
-		return 0, 0, "", "", false
+// renderedTextPoint uses the same geometry for the initial press and every drag
+// endpoint, including blank markers and wrapped, styled list bodies.
+func (s *model) renderedTextPoint(row int, p gfx.Point) (int, bool) {
+	if row < 0 || row >= len(s.preview.blocks) || row >= len(s.parsed.Blocks) {
+		return 0, false
 	}
-	for row := first; row <= last; row++ {
-		index := mapping[row]
-		if index < 0 || index != mapping[first]+row-first || blocks[index].IsCard() {
-			return 0, 0, "", "", false
+	block := &s.preview.blocks[row]
+	if block.folded || block.lazyPending {
+		return 0, false
+	}
+	if s.rich.active && row == s.rich.index && s.rich.input != nil && !s.rich.virtualBlock.literal {
+		if v, ok := s.rich.offsetAt(p); ok {
+			return v, true
 		}
 	}
-	start, startErr := markdownedit.CrossBlockEdgeAt(source, blocks[mapping[first]], firstOffset, false)
-	end, endErr := markdownedit.CrossBlockEdgeAt(source, blocks[mapping[last]], lastOffset, true)
-	if startErr != nil || endErr != nil || start.Offset > end.Offset {
-		return 0, 0, "", "", false
+	if len(block.technical) > 0 && s.preview.reuse.readingCanvas != nil {
+		return block.technicalOffsetAt(s.preview.reuse.readingCanvas, p), true
 	}
-	selection := markdownedit.TextSelection(start.Offset, end.Offset)
-	from, to := selection.Range()
-	return from, to, start.Retain, end.Retain, true
+	if v, ok := block.view.OffsetAt(p); ok {
+		return v, true
+	}
+	if markdownview.Plain(&s.parsed, row) == "" {
+		return 0, true
+	}
+	if pt, ok := s.readingSelectionPoint(p); ok && pt.Surface == row {
+		return pt.Offset, true
+	}
+	return 0, false
+}
+
+func (s *model) onRenderedTextDrag(e gfx.PointerEvent) gfx.EventResult {
+	drag := s.selection.drag
+	if drag == nil && e.Kind != gfx.PointerDown {
+		return gfx.EventResult{}
+	}
+	doc := s.session.Current()
+	if s.mode != renderedMode || doc == nil || s.session.Pending() != nil || s.preview.source != doc.Text() ||
+		!s.pendingCompositionFocus().IsZero() || !s.chrome.formatMenu.trigger.IsZero() || s.rich.revealState.live != nil || s.rich.revealState.active != nil {
+		s.selection.drag = nil
+		return gfx.EventResult{}
+	}
+	p := gfx.Point{X: e.X, Y: e.Y}
+	if e.Kind == gfx.PointerDown {
+		if e.Button != gfx.PointerButtonPrimary || e.Modifiers != 0 || !contains(s.previewRect, p) {
+			return gfx.EventResult{}
+		}
+		index, marker := e.Target.In(listMarkerButtons)
+		if !marker {
+			var ok bool
+			index, ok = e.Target.In(renderedRows)
+			if e.Target == richInputID && s.rich.active {
+				index, ok = s.rich.index, true
+			}
+			if !ok {
+				return gfx.EventResult{}
+			}
+		}
+		if _, ok := s.preview.lists.Item(index); !ok {
+			if marker || s.rich.virtual || index < 0 || index >= len(s.preview.mapping) {
+				return gfx.EventResult{}
+			}
+			bi := s.preview.mapping[index]
+			if bi < 0 || bi >= len(s.preview.sourceBlocks) {
+				return gfx.EventResult{}
+			}
+			b := s.preview.sourceBlocks[bi]
+			if !b.Editable || b.IsCard() || (b.Kind != markdownedit.Heading && b.Kind != markdownedit.Paragraph && b.Kind != markdownedit.Quote) {
+				return gfx.EventResult{}
+			}
+		}
+		offset, ok := s.renderedTextPoint(index, p)
+		if ok || marker {
+			s.selection.drag = &renderedTextDrag{documentID: doc.ID, source: doc.Text(), index: index, offset: offset, x: e.X, y: e.Y, marker: marker}
+			if marker {
+				s.selection.drag.first, s.selection.drag.last = s.preview.lists.RowBounds(index)
+			}
+		}
+		return gfx.EventResult{}
+	}
+	if drag == nil || (e.Kind != gfx.PointerMove && e.Kind != gfx.PointerUp) {
+		return gfx.EventResult{}
+	}
+	if drag.documentID != doc.ID || drag.source != doc.Text() {
+		s.selection.drag = nil
+		return gfx.EventResult{}
+	}
+	base := s.previewRect.Y + previewTopInset - s.previewScroll
+	index := s.preview.firstVisible(e.Y - base)
+	if index >= len(s.preview.blocks) {
+		index = len(s.preview.blocks) - 1
+	}
+	if index < 0 {
+		return gfx.EventResult{}
+	}
+	if index > 0 && e.Y < base+s.preview.blocks[index].top {
+		prev := s.preview.blocks[index-1]
+		if e.Y-base-prev.top-prev.height < s.preview.blocks[index].top+base-e.Y {
+			index--
+		}
+	}
+	if drag.marker {
+		index = min(max(index, drag.first), drag.last)
+	}
+	if !drag.extended && (index == drag.index || (e.X-drag.x)*(e.X-drag.x)+(e.Y-drag.y)*(e.Y-drag.y) < 16) {
+		return gfx.EventResult{}
+	}
+	offset, ok := s.renderedTextPoint(index, p)
+	if !ok && !drag.marker {
+		return gfx.EventResult{Handled: drag.extended}
+	}
+	if !drag.extended {
+		if !(activeSurfaceController{state: s}).ActivateExclusive(surfaceSelection) || doc.Text() != drag.source {
+			return gfx.EventResult{Handled: true, Focus: s.focusRequest}
+		}
+		drag.extended = true
+		s.selection = renderedSelection{active: true, drag: drag, documentID: doc.ID, source: drag.source, anchorIndex: drag.index}
+	}
+	if e.Kind == gfx.PointerUp && index == drag.index && (drag.marker || offset == drag.offset) {
+		return s.collapseRenderedSelection()
+	}
+	sel := &s.selection
+	sel.first, sel.last, sel.extentIndex = min(index, drag.index), max(index, drag.index), index
+	sel.firstOffset, sel.lastOffset = drag.offset, offset
+	if index < drag.index || index == drag.index && offset < drag.offset {
+		sel.firstOffset, sel.lastOffset = offset, drag.offset
+	}
+	if drag.marker {
+		sel.firstOffset, sel.lastOffset = 0, len(markdownview.Plain(&s.parsed, sel.last))
+	}
+	sel.anchorOffset = sel.firstOffset
+	if index < drag.index {
+		sel.anchorOffset = sel.lastOffset
+	}
+	sel.refresh(&s.parsed, s.preview.sourceBlocks, s.preview.mapping)
+	return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedSelectionID}
 }

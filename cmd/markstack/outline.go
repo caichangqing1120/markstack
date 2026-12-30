@@ -175,9 +175,14 @@ func (state *model) paintOutline(canvas *gfx.Canvas, theme ui.Theme, palette col
 		active = sort.Search(len(panel.Entries), func(index int) bool { return panel.Entries[index].Start > position }) - 1
 		query := panel.filter.String()
 		filterWidth := bounds.Width - 20
+		if state.labEnabled(labDocumentMap) && bounds.Width >= 156 {
+			filterWidth -= 30
+			button := ui.Rect{X: bounds.X + filterWidth + 16, Y: bounds.Y + 36, Width: 24, Height: 27}
+			iconButton(canvas, outlineMapID, icons.DocumentMap, "", state.local("文档结构图", "Document Map"), button, state.panels.refPane.chart != nil, false, palette, func() { state.cmdReg().execute(cmdIDViewDocumentMap) })
+		}
 		if v != nil && len(v.position.Edits) > 0 {
 			filterWidth -= 30
-			history := ui.Rect{X: bounds.Right() - 34, Y: bounds.Y + 36, Width: 24, Height: 27}
+			history := ui.Rect{X: bounds.X + filterWidth + 16, Y: bounds.Y + 36, Width: 24, Height: 27}
 			label, icon := state.local("最近修改", "Recent edits"), icons.History
 			if panel.recent {
 				label, icon = state.local("返回大纲", "Back to outline"), icons.ListTree

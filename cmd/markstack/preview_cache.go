@@ -9,6 +9,7 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 
+	"markstack/cmd/markstack/editoradapter"
 	"markstack/internal/diagramrender"
 	"markstack/internal/editorcore"
 	"markstack/internal/lru"
@@ -20,6 +21,7 @@ import (
 const lazyPreviewThreshold = 400
 
 type previewBlockCacheKey struct {
+	markerExtra int
 	kind        markdown.Kind
 	level       int
 	quote       int
@@ -31,21 +33,20 @@ type previewBlockCacheKey struct {
 	digest      uint64
 }
 type previewStyleKey struct {
-	documentID                           int
-	width, size, lineHeight, scale       float32
-	readingTheme, bodyFont               string
-	unorderedListStyle, orderedListStyle listStyle
-	night                                bool
-	cjkSpacing                           bool
-	mode                                 viewMode
-	monoFace                             gfx.MonoFace
-	fontFace                             gfx.FontFace
-	codeSize                             float32
-	fontGeneration                       uint32
-	technicalInteractive                 bool
-	equalTableColumns                    bool
-	codeTabSize                          int
-	uiLocale                             string
+	documentID                     int
+	width, size, lineHeight, scale float32
+	readingTheme, bodyFont         string
+	night                          bool
+	cjkSpacing                     bool
+	mode                           viewMode
+	monoFace                       gfx.MonoFace
+	fontFace                       gfx.FontFace
+	codeSize                       float32
+	fontGeneration                 uint32
+	technicalInteractive           bool
+	equalTableColumns              bool
+	codeTabSize                    int
+	uiLocale                       string
 }
 type vectorCacheKey struct {
 	math           bool
@@ -112,46 +113,8 @@ type previewCardHooks struct {
 	local               func(zh, en string) string
 	locale              string
 }
-type previewMeasurements struct {
-	canvas *gfx.Canvas
-}
+type previewMeasurements = editoradapter.Measurements
 
-func (measure *previewMeasurements) Width(value string, size, weight float32) float32 {
-	return measure.canvas.TextWidthWeight(value, size, weight)
-}
-func (measure *previewMeasurements) Caret(value string, size, weight float32, offset int) float32 {
-	return measure.canvas.TextCaret(value, size, weight, offset)
-}
-func (measure *previewMeasurements) Selection(dst []gfx.TextSpan, value string, size, weight float32, start, end int) []gfx.TextSpan {
-	return measure.canvas.TextSelection(dst, value, size, weight, start, end)
-}
-func (measure *previewMeasurements) OffsetAt(value string, size, weight, position float32) int {
-	return measure.canvas.TextOffsetAt(value, size, weight, position)
-}
-func (measure *previewMeasurements) WidthStyle(value string, size, weight float32, italic bool) float32 {
-	return measure.canvas.TextWidthStyle(value, gfx.TextStyle{Size: size, Weight: weight, Italic: italic})
-}
-func (measure *previewMeasurements) CaretStyle(value string, size, weight float32, italic bool, offset int) float32 {
-	return measure.canvas.TextCaretStyle(value, gfx.TextStyle{Size: size, Weight: weight, Italic: italic}, offset)
-}
-func (measure *previewMeasurements) SelectionStyle(dst []gfx.TextSpan, value string, size, weight float32, italic bool, start, end int) []gfx.TextSpan {
-	return measure.canvas.TextSelectionStyle(dst, value, gfx.TextStyle{Size: size, Weight: weight, Italic: italic}, start, end)
-}
-func (measure *previewMeasurements) OffsetAtStyle(value string, size, weight float32, italic bool, position float32) int {
-	return measure.canvas.TextOffsetAtStyle(value, gfx.TextStyle{Size: size, Weight: weight, Italic: italic}, position)
-}
-func (measure *previewMeasurements) WidthFace(value string, style gfx.TextStyle) float32 {
-	return measure.canvas.TextWidthStyle(value, style)
-}
-func (measure *previewMeasurements) CaretFace(value string, style gfx.TextStyle, offset int) float32 {
-	return measure.canvas.TextCaretStyle(value, style, offset)
-}
-func (measure *previewMeasurements) SelectionFace(dst []gfx.TextSpan, value string, style gfx.TextStyle, start, end int) []gfx.TextSpan {
-	return measure.canvas.TextSelectionStyle(dst, value, style, start, end)
-}
-func (measure *previewMeasurements) HitFace(value string, style gfx.TextStyle, position float32) gfx.TextHit {
-	return measure.canvas.TextHitAtStyle(value, style, position)
-}
 func (view *previewView) cachedTechnicalScene(canvas *gfx.Canvas, value string, math bool, size float32) (vectorrender.Scene, *diagramrender.Diagnostic) {
 	key := vectorCacheKey{math: math, size: size, value: value, face: view.fontFace, fontGeneration: canvas.FontGeneration()}
 	if entry, exists := view.reuse.vectorCache.Get(key); exists {
@@ -403,6 +366,7 @@ func (view *previewView) blockCacheKey(document *markdown.Document, block *markd
 		}
 	}
 	return previewBlockCacheKey{
+		markerExtra: view.lists.Padding(index),
 		kind:        block.Kind,
 		level:       block.Level,
 		quote:       block.Quote,

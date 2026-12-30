@@ -11,8 +11,10 @@ import (
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/cmd/markstack/editoradapter"
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/editing"
+	"markstack/internal/i18n"
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/markdownedit"
@@ -27,7 +29,7 @@ func paintTableToolbar(state *model, canvas *gfx.Canvas, palette colors, clip, t
 		state.table.moreBounds = ui.Rect{}
 		return
 	}
-	if !state.table.moreOpen && !focusedControl && canvas.Focused() != tableInputID {
+	if !state.table.moreOpen && !focusedControl && canvas.Focused() != tableInputID && canvas.Focused() != tableColumnGripID && canvas.Focused() != tableRowGripID {
 		return
 	}
 	// Divider actions sit above the cell hit areas, inside the text padding.
@@ -35,54 +37,28 @@ func paintTableToolbar(state *model, canvas *gfx.Canvas, palette colors, clip, t
 	defer canvas.PopLayer()
 	table := &state.table
 	layout := state.preview.blocks[table.renderedIndex].table
-	// Leave 4 px in each 30 px gutter for the adjacent pane resize handle.
-	const size, moreWidth = float32(24), float32(26)
-	rowGap := max(0, min(3, tableBounds.X-clip.X-4-size))
-	leftGap := max(0, min(3, tableBounds.X-clip.X-4-moreWidth))
-	rightGap := max(0, min(3, clip.Right()-tableBounds.Right()-4-moreWidth))
-	rowTop := tableBounds.Y
-	for _, height := range layout.rows[:min(table.row, len(layout.rows))] {
-		rowTop += height
+	avoidTop := false
+	if i := table.renderedIndex; i > 0 {
+		prev := state.preview.blocks[i-1]
+		avoidTop = state.preview.blocks[i].top-prev.top-prev.height < 27
 	}
-	rowBottom := rowTop + layout.rows[table.row]
-	columnRight := tableBounds.X
-	for _, width := range layout.columns[:min(table.column+1, len(layout.columns))] {
-		columnRight += width
-	}
-	rowControl := ui.Rect{X: tableBounds.X - size - rowGap, Y: rowBottom - size/2, Width: size, Height: size}
-	columnControl := ui.Rect{X: columnRight - size/2, Y: tableBounds.Y - size - 3, Width: size, Height: size}
-	moreControl := ui.Rect{X: tableBounds.Right() + rightGap, Y: max(clip.Y+2, min(rowTop+2, clip.Y+clip.Height-size-2)), Width: moreWidth, Height: size}
-	inside := func(bounds ui.Rect) bool {
-		return bounds.X >= clip.X+4 && bounds.Right() <= clip.Right()-4 && bounds.Y >= clip.Y+1 && bounds.Y+bounds.Height <= clip.Y+clip.Height-1
-	}
-	columnOnRow := !inside(columnControl)
-	if table.renderedIndex > 0 {
-		previous := state.preview.blocks[table.renderedIndex-1]
-		current := state.preview.blocks[table.renderedIndex]
-		if current.top-previous.top-previous.height < size+3 {
-			columnOnRow = true
-		}
-	}
-	if columnOnRow {
-		columnControl.Y = rowTop + (layout.rows[table.row]-size)/2
-	}
+	tools := editoradapter.TableControlGeometry(clip, tableBounds, layout.width, layout.rows, layout.columns, table.row, table.column, avoidTop)
+	rowControl, columnControl, moreControl := tools.Row, tools.Column, tools.More
+	inside := tools.Inside
 	table.rowPlusVisible, table.columnPlusVisible = inside(rowControl), inside(columnControl)
 	if table.rowPlusVisible && !table.moreOpen {
 		id := tableActions.At(int(markdownedit.RowBelow))
 		if canvas.Hovered() == id || canvas.FocusVisible() == id {
-			canvas.Fill(ui.Rect{X: tableBounds.X, Y: rowBottom - 1, Width: min(layout.width, tableBounds.Width), Height: 2}, palette.accent)
+			canvas.Fill(ui.Rect{X: tableBounds.X, Y: rowControl.Y + rowControl.Height/2 - 1, Width: min(layout.width, tableBounds.Width), Height: 2}, palette.accent)
 		}
 		paintTableEdgeButton(state, canvas, palette, id, markdownedit.RowBelow, rowControl)
 	}
 	if table.columnPlusVisible && !table.moreOpen {
 		id := tableActions.At(int(markdownedit.ColumnRight))
 		if canvas.Hovered() == id || canvas.FocusVisible() == id {
-			canvas.Fill(ui.Rect{X: columnRight - 1, Y: tableBounds.Y, Width: 2, Height: tableBounds.Height}, palette.accent)
+			canvas.Fill(ui.Rect{X: tools.ColumnRight - 1, Y: tableBounds.Y, Width: 2, Height: tableBounds.Height}, palette.accent)
 		}
 		paintTableEdgeButton(state, canvas, palette, id, markdownedit.ColumnRight, columnControl)
-	}
-	if layout.width > tableBounds.Width || !inside(moreControl) || columnOnRow && table.columnPlusVisible && columnControl.X < moreControl.X+moreControl.Width && columnControl.X+columnControl.Width > moreControl.X && columnControl.Y < moreControl.Y+moreControl.Height && columnControl.Y+columnControl.Height > moreControl.Y {
-		moreControl.X = tableBounds.X - moreControl.Width - leftGap
 	}
 	if inside(moreControl) {
 		iconInk := palette.inkSecondary
@@ -101,14 +77,8 @@ func paintTableToolbar(state *model, canvas *gfx.Canvas, palette colors, clip, t
 		canvas.DrawIcon(icons.Ellipsis, ui.Rect{X: moreControl.X + 5, Y: moreControl.Y + 4, Width: 16, Height: 16}, iconInk)
 		canvas.HitWithOptions(tableMoreID, moreControl, state.local("更多表格操作", "More table actions"), gfx.HitOptions{Role: gfx.RoleButton, Hint: state.preferences.Shortcuts.Hint(state.local("更多表格操作（行、列、对齐、删除）", "More table actions (rows, columns, alignment, delete)"), keybindings.TableMore), Selected: table.moreOpen, Expanded: table.moreOpen})
 	}
-	overlaps := func(a, b ui.Rect) bool {
-		return a.X < b.X+b.Width && a.X+a.Width > b.X && a.Y < b.Y+b.Height && a.Y+a.Height > b.Y
-	}
-	aiControl := ui.Rect{X: moreControl.X, Y: moreControl.Y + moreControl.Height + 3, Width: moreWidth, Height: size}
-	if !inside(aiControl) {
-		aiControl.Y = moreControl.Y - size - 3
-	}
-	if !table.moreOpen && inside(aiControl) && (!table.rowPlusVisible || !overlaps(aiControl, rowControl)) && (!table.columnPlusVisible || !overlaps(aiControl, columnControl)) {
+	aiControl := tools.AI
+	if !table.moreOpen && tools.ShowAI() {
 		aiInk := palette.inkSecondary
 		if canvas.Hovered() == tableAIActionID || canvas.Focused() == tableAIActionID {
 			canvas.RoundedBorder(aiControl, radiusSM, 1, palette.borderControl, palette.elevated.Mix(palette.ink, 0.05))
@@ -129,13 +99,22 @@ func paintTableToolbar(state *model, canvas *gfx.Canvas, palette colors, clip, t
 		canvas.HitWithOptions(tableAIActionID, aiControl, state.local("AI 助手", "AI Assistant"), gfx.HitOptions{Role: gfx.RoleButton, Hint: state.preferences.Shortcuts.Hint(state.local("用 AI 改写或分析当前表格", "Ask AI to edit or explain this table"), keybindings.AIQuickPrompt)})
 	}
 	if !table.moreOpen {
-		paintTableReorder(state, canvas, palette, clip, tableBounds, rowTop, columnRight, columnOnRow, moreControl.X < tableBounds.X)
-		for _, top := range []float32{moreControl.Bottom() + size + 6, moreControl.Y - size - 3, moreControl.Y - 2*size - 6} {
-			button := ui.Rect{X: moreControl.X, Y: top, Width: moreWidth, Height: size}
-			if inside(button) && !overlaps(button, aiControl) && !overlaps(button, rowControl) && !overlaps(button, columnControl) {
-				paintCopyIcon(canvas, palette, tableCopyID, state.local("复制表格（TSV）", "Copy table as TSV"), button, wasCopied(state, canvas, tableCopyID, table.renderedIndex))
-				break
-			}
+		paintTableReorder(state, canvas, palette, clip, tools)
+		label := state.local("复制表格（TSV）", "Copy table as TSV")
+		var sizes []float32
+		if table.selectionAxis == tableSelectionColumns {
+			sizes = layout.columns
+			label = i18n.Text(state.effectiveLocale(), "table.copy_columns")
+		}
+		if table.selectionAxis == tableSelectionRows {
+			sizes = layout.rows
+			label = i18n.Text(state.effectiveLocale(), "table.copy_rows")
+		}
+		first, last := tableSelectionRange(table, table.selectionAxis)
+		next := table.renderedIndex + 1
+		roomBelow := next >= len(state.preview.blocks) || state.preview.blocks[next].top-state.preview.blocks[next-1].top-tableBounds.Height >= 34
+		if button, ok := tools.CopyButton(sizes, first, last, table.selectionAxis == tableSelectionColumns, roomBelow); ok && table.reorder == nil {
+			paintCopyIcon(canvas, palette, tableCopyID, label, button, wasCopied(state, canvas, tableCopyID, table.renderedIndex))
 		}
 		return
 	}
@@ -274,6 +253,9 @@ func rejectTableCellEdit(state *model) {
 
 func (state *model) onTableCellTextEvent(event vivaapp.TextEvent) (vivaapp.TextState, error) {
 	state.table.reorder = nil
+	if event.Kind != vivaapp.TextSetSelection {
+		state.table.selectionAxis = tableSelectionNone
+	}
 	state.viewport.Stop()
 	if state.table.tableComposing() && textSelectionEvent(event) {
 		return vivaapp.TextStateOf(state.table.input), nil

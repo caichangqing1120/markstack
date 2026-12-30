@@ -97,7 +97,7 @@ type inlinePart struct {
 	link         bool
 }
 
-var parser = goldmark.New(goldmark.WithExtensions(extension.GFM, mathrender.Markdown{}, markdownsyntax.Markdown{}))
+var parser = goldmark.New(goldmark.WithParserOptions(emptyChildOption()), goldmark.WithExtensions(extension.GFM, mathrender.Markdown{}, markdownsyntax.Markdown{}))
 
 func Parse(source []byte) []Block { return parseBlocks(source, nil) }
 
@@ -371,13 +371,8 @@ func tableCells(source []byte, table *extast.Table, captured map[ast.Node]Inline
 				switch v := child.(type) {
 				case *ast.Text:
 					cell.Editable = cell.Editable && !v.SoftLineBreak() && !v.HardLineBreak() && v.Segment.Padding == 0
-				case *ast.RawHTML:
-					var tag strings.Builder
-					for i := 0; i < v.Segments.Len(); i++ {
-						seg := v.Segments.At(i)
-						tag.Write(seg.Value(source))
-					}
-					cell.Editable = cell.Editable && (tag.String() == "<br>" || tag.String() == "<br/>" || tag.String() == "<br />")
+				case *markdownsyntax.InlineBreak:
+					// decodeCell already mapped the complete tag to one newline.
 				default:
 					cell.Editable = false
 				}

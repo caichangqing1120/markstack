@@ -361,7 +361,11 @@ func TestRenderedTableColumnsStayPutDuringCellTyping(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := append([]float32(nil), state.preview.blocks[0].table.columns...)
-	clickID(t, driver, renderedTableCells.At(3))
+	// First click now places the caret at the pointer, including in aligned cells.
+	cellBounds := hitBounds(t, driver, renderedTableCells.At(3))
+	if err := driver.Click(cellBounds.X+cellBounds.Width-2, cellBounds.Y+cellBounds.Height/2); err != nil {
+		t.Fatal(err)
+	}
 	if err := driver.Type("你好世界"); err != nil {
 		t.Fatal(err)
 	}
@@ -505,7 +509,11 @@ func TestRenderedTableCellOverflowFollowsCaretAndPointer(test *testing.T) {
 				context.Fatal(err)
 			}
 			clickID(context, driver, renderedModeID)
-			clickID(context, driver, renderedTableCells.At(2))
+			// First click now places the caret at the pointer, including in aligned cells.
+			cellBounds := hitBounds(context, driver, renderedTableCells.At(2))
+			if err := driver.Click(cellBounds.X+cellBounds.Width-2, cellBounds.Y+cellBounds.Height/2); err != nil {
+				context.Fatal(err)
+			}
 			initialOrigin := requireVisibleTableCellText(context, state, driver, "beta", 0, len("beta"))
 			initialBounds := driver.Snapshot().Editor.Bounds
 			const tail = "尾字"

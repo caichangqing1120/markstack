@@ -116,6 +116,15 @@ func setextOutlineHeading(source string, parsed *markdown.Document, block *markd
 	if underline == "" || strings.Trim(underline, want) != "" {
 		return "", 0, false
 	}
+	// The card contains an equivalent ATX heading. Parse its inline syntax
+	// before flattening line breaks, so escaped and code literals stay intact.
+	if strings.Contains(line, "<br") {
+		var nested markdown.Document
+		ParseProjection(&nested, line, false, false)
+		if len(nested.Blocks) == 1 && nested.Blocks[0].Kind == markdown.Heading {
+			title = Plain(&nested, 0)
+		}
+	}
 	return title, level, true
 }
 
@@ -140,6 +149,9 @@ func outlineFrom(source string, parsed *markdown.Document) []Entry {
 			title, level = stTitle, stLevel
 		} else {
 			continue
+		}
+		if strings.ContainsRune(title, '\n') {
+			title = strings.Join(strings.Fields(title), " ")
 		}
 		runeOffset += utf8.RuneCountInString(source[byteOffset:block.Start])
 		byteOffset = block.Start

@@ -178,8 +178,11 @@ func (table *tableEditor) CaretBounds() (ui.Rect, bool) {
 	if table.textCanvas == nil || table.input == nil {
 		return ui.Rect{}, false
 	}
+	return table.caretAtByte(byteOffsetOfRune(table.input.String(), table.input.Caret())), true
+}
+
+func (table *tableEditor) caretAtByte(at int) ui.Rect {
 	value := table.input.String()
-	at := byteOffsetOfRune(value, table.input.Caret())
 	row := strings.Count(value[:at], "\n")
 	start := strings.LastIndexByte(value[:at], '\n') + 1
 	lines := strings.Split(value, "\n")
@@ -187,7 +190,7 @@ func (table *tableEditor) CaretBounds() (ui.Rect, bool) {
 	position := table.textOrigin(lines[row]) + table.textCanvas.TextCaretStyle(lines[row], table.textStyle, at-start)
 	band.X = max(band.X, min(band.X+band.Width-tableCellCaretWidth, position))
 	band.Width = tableCellCaretWidth
-	return band, true
+	return band
 }
 
 func (table *tableEditor) textOrigin(value string) float32 {

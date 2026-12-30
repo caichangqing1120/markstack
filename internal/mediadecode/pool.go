@@ -30,11 +30,12 @@ type JobKey struct {
 	Size        int64
 }
 type Result struct {
-	Key      JobKey
-	Pixels   imagecodec.Pixels
-	Digest   [32]byte
-	DataSize int
-	Err      error
+	Key       JobKey
+	Pixels    imagecodec.Pixels
+	Animation *imagecodec.Animation
+	Digest    [32]byte
+	DataSize  int
+	Err       error
 }
 type Reader func(JobKey) ([]byte, error)
 type Options struct {
@@ -121,9 +122,6 @@ func New(o Options) *Pool {
 	o.MaxInFlightBytes = min(o.MaxInFlightBytes, 128<<20)
 	if o.ReadFile == nil {
 		o.ReadFile = readFile
-	}
-	if o.Decode == nil {
-		o.Decode = func(b []byte) (imagecodec.Pixels, error) { p, _, e := imagecodec.DecodePixels(b); return p, e }
 	}
 	p := &Pool{options: o, jobs: make(map[JobKey]*job), done: make(chan struct{}), idle: make(chan struct{})}
 	close(p.idle)
@@ -339,6 +337,14 @@ func (p *Pool) readImage(j *job) ([]byte, int64, error) {
 	} else {
 		pixels = pixelReservation(data)
 	}
+	// Reserve the whole decoded animation before entering the decoder.
+	// Smaller pools can still display a static poster.
+	if p.options.Decode == nil {
+		animated := imagecodec.AnimationReservation(data)
+		if animated+int64(len(data)) <= p.options.MaxInFlightBytes {
+			pixels = max(pixels, animated)
+		}
+	}
 	actual := int64(len(data)) + pixels
 	if actual > p.options.MaxInFlightBytes {
 		return nil, 0, ErrBudgetExceeded
@@ -368,7 +374,14 @@ func (p *Pool) decode(j *job) Result {
 		return Result{Key: j.key, Err: err}
 	}
 	r := Result{Key: j.key, DataSize: len(data), Digest: sha256.Sum256(data)}
-	r.Pixels, r.Err = p.options.Decode(data)
+	if p.options.Decode != nil {
+		r.Pixels, r.Err = p.options.Decode(data)
+	} else if needed := imagecodec.AnimationReservation(data); needed > 0 && needed <= actual-int64(len(data)) {
+		result, e := imagecodec.DecodeAnimatedPreview(data, int(needed))
+		r.Pixels, r.Animation, r.Err = result.Pixels, result.Animation, e
+	} else {
+		r.Pixels, _, r.Err = imagecodec.DecodePixels(data)
+	}
 	return r
 }
 

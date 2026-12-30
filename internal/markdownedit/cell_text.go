@@ -1,9 +1,11 @@
 package markdownedit
 
 import (
-	"github.com/yuin/goldmark/util"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/yuin/goldmark/util"
+	"markstack/internal/markdownsyntax"
 )
 
 // CellText encodes the cell's literal editing surface. Newlines and pipes are
@@ -43,20 +45,14 @@ func CellText(value string) string {
 
 // cellUnit keeps source and visible offsets paired, including entities and br.
 func cellUnit(raw string) (int, string) {
-	if strings.HasPrefix(raw, "<br>") {
-		return 4, "\n"
-	}
-	if strings.HasPrefix(raw, "<br/>") {
-		return 5, "\n"
-	}
-	if strings.HasPrefix(raw, "<br />") {
-		return 6, "\n"
+	if n := markdownsyntax.InlineBreakWidth(raw); n != 0 {
+		return n, "\n"
 	}
 	if len(raw) > 1 && raw[0] == '\\' && raw[1] >= 33 && raw[1] <= 126 && !((raw[1] >= 'a' && raw[1] <= 'z') || (raw[1] >= 'A' && raw[1] <= 'Z') || (raw[1] >= '0' && raw[1] <= '9')) {
 		return 2, raw[1:2]
 	}
 	if strings.HasPrefix(raw, "&") {
-		if end := strings.IndexByte(raw, ';'); end > 0 && end < 40 {
+		if end := strings.IndexByte(raw[:min(40, len(raw))], ';'); end > 0 {
 			s := raw[:end+1]
 			if strings.HasPrefix(s, "&#") {
 				if v := string(util.ResolveNumericReferences([]byte(s))); v != s {

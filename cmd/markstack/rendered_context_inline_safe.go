@@ -42,6 +42,9 @@ func (state *model) canSafeRenderedContextInline(menu renderedContextMenu, comma
 		return false
 	}
 	r := mdcommand.ValidateInlineResult(contextInlineResult(current.Text(), sel, command, destination, current.Newline()))
+	if command == cmdInlineCode && state.rich.block.Kind == markdownedit.Heading {
+		return r.KeepsVisible(state.rich.block)
+	}
 	return r.Err == nil && len(r.Patches) > 0
 }
 
@@ -127,7 +130,7 @@ func safeRenderedInlinePatch(source string, block markdownedit.Block, selection 
 		return markdownedit.SourcePatch{}, false
 	}
 	r = mdcommand.ValidateInlineResult(r)
-	if r.Err != nil || len(r.Patches) != 1 {
+	if r.Err != nil || len(r.Patches) != 1 || (cmd == cmdInlineCode && block.Kind == markdownedit.Heading && !r.KeepsVisible(block)) {
 		return markdownedit.SourcePatch{}, false
 	}
 	return r.Patches[0], true

@@ -143,6 +143,7 @@ func (state *model) saveActiveWithPicker(choosePath bool, saveFile func(vivaapp.
 		state.chrome.savedStatus = state.message
 		state.showToast("已保存", "Saved")
 		state.toast.savedDocumentID = current.ID
+		state.reportListSaveWarning(current)
 		offerMovedArticleAssets(state, current, priorPath, priorLocation)
 		state.recordRecentFiles([]string{state.session.Current().Path})
 		if daemon := workspace.PeekVaultDaemon(state.session.Root); daemon != nil && state.session.Current().Path != "" {

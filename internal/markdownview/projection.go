@@ -158,6 +158,7 @@ func hasSetextUnderline(source string) bool {
 func ParseFresh(document *markdown.Document, src string) {
 	document.Parse("")
 	document.Parse(src)
+	separateEmptyItems(document, src)
 	renumberOrderedItems(document, src)
 }
 
@@ -256,7 +257,8 @@ func applyTechnicalProjection(document *markdown.Document, source string, trackF
 		return nil, nil
 	}
 	sort.Slice(ranges, func(a, b int) bool { return ranges[a].start < ranges[b].start })
-	marker := "$\ue000" + rand.Text() + "\ue000"
+	// Bare URLs may consume '$' but always stop before a non-ASCII marker.
+	marker := "\ue000" + rand.Text() + "\ue000"
 	var projected strings.Builder
 	var projectedStarts []int
 	position := 0
@@ -335,6 +337,13 @@ func applyTechnicalProjection(document *markdown.Document, source string, trackF
 							activeFG, activeBG = "", ""
 						}
 					}
+					remaining = tail
+					continue
+				}
+				// A break is a single editable byte in the native display.
+				// Its full source extent stays in the editor's locator.
+				if item.replacement == "\n" {
+					writeText("\n")
 					remaining = tail
 					continue
 				}

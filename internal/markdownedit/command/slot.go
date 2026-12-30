@@ -1,6 +1,7 @@
 package command
 
 import (
+	"bytes"
 	"errors"
 	"strings"
 
@@ -11,10 +12,11 @@ import (
 // Slot is the bounded source descriptor of an empty paragraph or a newly
 // created list item. It carries no editor, history stack or document snapshot.
 type Slot struct {
-	Kind           markdownedit.Kind
-	Start, End     int
-	Suffix, Insert string
-	Depth          int
+	Kind              markdownedit.Kind
+	Start, End        int
+	Suffix, Insert    string
+	Depth             int
+	AfterListDeletion bool // A removed marker leaves one visible row, even in a loose list.
 }
 
 func (s Slot) valid(src []byte) bool {
@@ -67,6 +69,12 @@ func MergeBackwardSlot(src []byte, sel Selection, slot Slot, newline string) Res
 // the caret to the end of the preceding editable block. Non-editable preceding
 // blocks (cards, fenced code, tables, raw HTML) are left untouched.
 func CollapseEmptySlot(src []byte, sel Selection, slot Slot, newline string) Result {
+	return CollapseEmptySlotIn(src, sel, slot, newline, nil)
+}
+
+// CollapseEmptySlotIn uses the projection already verified by the command
+// which left this empty row. Undo or an external change can replace it.
+func CollapseEmptySlotIn(src []byte, sel Selection, slot Slot, newline string, snapshot *markdownedit.Snapshot) Result {
 	if err := valid(src, sel, newline); err != nil {
 		return failure(sel, err)
 	}
@@ -75,6 +83,9 @@ func CollapseEmptySlot(src []byte, sel Selection, slot Slot, newline string) Res
 	}
 	if slot.Kind != markdownedit.Paragraph || slot.End-slot.Start != len(slot.Suffix) || sel.Anchor != slot.Start || sel.Head != slot.Start {
 		return Result{Sel: sel}
+	}
+	if snapshot == nil || !bytes.Equal(src, snapshot.Source) {
+		snapshot = markdownedit.ParseSnapshot(src)
 	}
 	stepBlank := func() Result {
 		if slot.Start < len(newline) || string(src[slot.Start-len(newline):slot.Start]) != newline {
@@ -87,17 +98,17 @@ func CollapseEmptySlot(src []byte, sel Selection, slot Slot, newline string) Res
 		if updated.Depth > 0 {
 			updated.Depth--
 		}
-		r := finish(markdownedit.ParseSnapshot(src), sel, next, editing.TextSelection(updated.Start, updated.Start), false)
+		r := finish(snapshot, sel, next, editing.TextSelection(updated.Start, updated.Start), false)
 		r.Slot = &updated
 		return r
 	}
 	if slot.Depth > 0 && slot.Start >= len(newline) && string(src[slot.Start-len(newline):slot.Start]) == newline {
 		return stepBlank()
 	}
-	l := markdownedit.NewLocator(src)
+	blocks := snapshot.Blocks
 	prevIdx := -1
-	for i := range l.Blocks {
-		if l.Blocks[i].End <= slot.Start {
+	for i := range blocks {
+		if blocks[i].End <= slot.Start {
 			prevIdx = i
 		} else {
 			break
@@ -106,7 +117,10 @@ func CollapseEmptySlot(src []byte, sel Selection, slot Slot, newline string) Res
 	if prevIdx < 0 {
 		return Result{Sel: sel}
 	}
-	prev := l.Blocks[prevIdx]
+	prev := blocks[prevIdx]
+	if r, ok := collapseAfterImage(src, sel, slot, newline, prev); ok {
+		return r
+	}
 	if !prev.Editable || prev.IsCard() {
 		return Result{Sel: sel}
 	}
@@ -136,9 +150,25 @@ func CollapseEmptySlot(src []byte, sel Selection, slot Slot, newline string) Res
 	if newlines == 0 {
 		return Result{Sel: sel}
 	}
+	if slot.AfterListDeletion && slot.Depth == 0 && newlines >= 2 {
+		// Spacing already in the source is invisible on the canvas. Only
+		// consume the separators belonging to this one visible row.
+		if r, ok := collapseListRow(snapshot, sel, slot, newline, prevIdx, caretAt); ok {
+			return r
+		}
+	}
 	if newlines > 2 {
 		if r := stepBlank(); len(r.Patches) > 0 || r.Err != nil {
 			return r
+		}
+	}
+	// When the next list starts directly below the empty row, remove just
+	// that row. Keep the paragraph separator even for markers that can
+	// interrupt prose without a blank line.
+	if newlines == 2 && slot.Suffix == newline && prevIdx+1 < len(blocks) {
+		if m := blocks[prevIdx+1].List; m != nil && m.Line == slot.End {
+			next := replacement(src, slot.Start, slot.End, "")
+			return finish(snapshot, sel, next, editing.TextSelection(caretAt, caretAt), false)
 		}
 	}
 	next := replacement(src, gapStart, slot.Start, "")
@@ -148,7 +178,7 @@ func CollapseEmptySlot(src []byte, sel Selection, slot Slot, newline string) Res
 			collapsed := replacement(src, slot.Start, slot.End, "")
 			checked := markdownedit.NewLocator(collapsed)
 			if prevIdx < len(checked.Blocks) && checked.Blocks[prevIdx].Kind == prev.Kind && checked.Blocks[prevIdx].Visible == prev.Visible {
-				return finish(markdownedit.ParseSnapshot(src), sel, collapsed, editing.TextSelection(caretAt, caretAt), false)
+				return finish(snapshot, sel, collapsed, editing.TextSelection(caretAt, caretAt), false)
 			}
 		}
 		if r := stepBlank(); len(r.Patches) > 0 || r.Err != nil {
@@ -156,13 +186,17 @@ func CollapseEmptySlot(src []byte, sel Selection, slot Slot, newline string) Res
 		}
 		return Result{Sel: sel}
 	}
-	return finish(markdownedit.ParseSnapshot(src), sel, next, editing.TextSelection(caretAt, caretAt), false)
+	return finish(snapshot, sel, next, editing.TextSelection(caretAt, caretAt), false)
 }
 
 // CollapseEmptySlotForward removes an empty paragraph slot and moves the caret
 // to the start of the following editable block. Non-editable following blocks
 // are left untouched for the UI layer's two-step selection.
 func CollapseEmptySlotForward(src []byte, sel Selection, slot Slot, newline string) Result {
+	return CollapseEmptySlotForwardIn(src, sel, slot, newline, nil)
+}
+
+func CollapseEmptySlotForwardIn(src []byte, sel Selection, slot Slot, newline string, snapshot *markdownedit.Snapshot) Result {
 	if err := valid(src, sel, newline); err != nil {
 		return failure(sel, err)
 	}
@@ -170,6 +204,24 @@ func CollapseEmptySlotForward(src []byte, sel Selection, slot Slot, newline stri
 		return failure(sel, errors.New("stale empty slot"))
 	}
 	if slot.Kind != markdownedit.Paragraph || slot.End-slot.Start != len(slot.Suffix) || sel.Anchor != slot.Start || sel.Head != slot.Start {
+		return Result{Sel: sel}
+	}
+	if slot.AfterListDeletion && slot.Depth == 0 {
+		if snapshot == nil || !bytes.Equal(snapshot.Source, src) {
+			snapshot = markdownedit.ParseSnapshot(src)
+		}
+		for index, next := range snapshot.Blocks {
+			if next.End <= slot.Start {
+				continue
+			}
+			if next.Start < slot.Start || !next.Editable || next.IsCard() {
+				return Result{Sel: sel}
+			}
+			if r, ok := collapseListRow(snapshot, sel, slot, newline, index, next.CaretSourceOffset(0)); ok {
+				return r
+			}
+			return Result{Sel: sel}
+		}
 		return Result{Sel: sel}
 	}
 	l := markdownedit.NewLocator(src)

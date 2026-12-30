@@ -18,6 +18,7 @@ type labGate uint8
 
 const (
 	labGateNone labGate = iota
+	labGateDocumentMap
 	labGateGraph
 	labGateGhostText
 	labGateMCPServer
@@ -249,6 +250,8 @@ func (r commandRegistry) labEnabled(gate labGate) bool {
 	switch gate {
 	case labGateNone:
 		return true
+	case labGateDocumentMap:
+		return r.state.labEnabled(labDocumentMap)
 	case labGateGraph:
 		return r.state.labEnabled(labGraph)
 	case labGateGhostText:

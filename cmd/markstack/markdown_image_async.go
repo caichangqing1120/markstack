@@ -22,6 +22,7 @@ import (
 )
 
 type previewAsyncImageState struct {
+	player imagecodec.Player
 	dims   map[string]image.Point
 	pool   *mediadecode.Pool
 	probes map[string]imageProbe
@@ -351,7 +352,7 @@ func (view *previewView) asyncBitmap(state *model, current *session.Document, de
 					storePreviewImageTarget(key, entry)
 				} else {
 					bitmap := bitmapFromImageResult(res)
-					storeDecodedImage(&state.media.decodedImages, res.Digest, bitmap, res.DataSize)
+					storeDecodedImage(&state.media.decodedImages, res.Digest, bitmap, res.DataSize, res.Animation)
 					entry.ok = true
 					entry.digest = res.Digest
 					entry.dataSize = res.DataSize

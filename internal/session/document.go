@@ -63,6 +63,8 @@ type Document struct {
 	recoveryBaseline      [32]byte
 	recoveryLocation      string
 	viewHistory           viewSelectionJournal
+	lists                 *listJournal
+	fences                *fenceOptions
 	encoding              encodingJournal
 	lineEndings           lineEndingJournal
 	textCache             documentTextCache
@@ -297,6 +299,12 @@ func (document *Document) FitsSavedSize(size int) bool {
 func (document *Document) Replace(body string) {
 	if document.ReadOnly() {
 		return
+	}
+	if (document.lists != nil || document.fences != nil) && body != document.Text() {
+		// A complete replacement is a different draft, even when its
+		// first marker happens to share the same byte prefix.
+		document.lists = nil
+		document.fences = nil
 	}
 	_ = document.SyncEncoding()
 	document.Editor.SetSelection(Range{Start: 0, End: document.Editor.RuneCount()})

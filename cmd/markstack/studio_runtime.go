@@ -254,8 +254,9 @@ func paintRenderedSpellUnderlines(state *model, canvas *gfx.Canvas, originX, ori
 		if block.vector.Width > 0 || block.image.Width > 0 || len(block.inline) > 0 {
 			continue
 		}
-		baseX := originX + block.inset + block.centerX
+		baseX := originX + block.centerX
 		if len(block.technical) > 0 {
+			// Technical run bounds already include the full list inset.
 			for _, run := range block.technical {
 				if run.mono || run.scene.Width > 0 || run.text == "" {
 					continue
@@ -283,6 +284,7 @@ func paintRenderedSpellUnderlines(state *model, canvas *gfx.Canvas, originX, ori
 			}
 			continue
 		}
+		baseX += block.inset
 		visible := markdownview.ProseMaskForSpell(&state.parsed, index)
 		if visible == "" || block.view.TextLen() != len(visible) {
 			continue
@@ -294,6 +296,11 @@ func paintRenderedSpellUnderlines(state *model, canvas *gfx.Canvas, originX, ori
 		uKey := spellservice.UnderlineCacheKey{
 			DocID:       view.documentID,
 			BlockIdx:    index,
+			BlockKind:   int(block.kind),
+			Level:       block.level,
+			Quote:       state.parsed.Blocks[index].Quote,
+			InsetBits:   math.Float32bits(block.inset),
+			SizeBits:    math.Float32bits(block.inlineSize),
 			VisibleHash: spellSvc.HashText(visible),
 			VisibleLen:  len(visible),
 			WidthBits:   math.Float32bits(block.width),
@@ -309,14 +316,16 @@ func paintRenderedSpellUnderlines(state *model, canvas *gfx.Canvas, originX, ori
 					continue
 				}
 				view.reuse.markedCanvas.Reset()
-				view.reuse.markedMeasure.canvas = canvas
+				view.reuse.markedMeasure.Canvas = canvas
 				view.reuse.markedCanvas.SetTextEngine(&view.reuse.markedMeasure)
 				paint := components.MarkdownPaint{
 					X: 0, Y: 0,
 					Look:      components.MarkdownLook{Selection: color},
 					Selection: base.TextRange{Anchor: m.Start, Focus: m.End},
 				}
-				block.view.Paint(&view.reuse.markedCanvas, paint)
+				// Scratch painting at (0,0) must not move the live caret/hit origin.
+				measureView := block.view
+				measureView.Paint(&view.reuse.markedCanvas, paint)
 				for _, rect := range view.reuse.markedCanvas.Rectangles() {
 					if rect.Color == color {
 						relRects = append(relRects, spellservice.UnderlineRect{

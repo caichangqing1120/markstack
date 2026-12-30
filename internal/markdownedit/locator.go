@@ -54,8 +54,8 @@ func buildLocator(source []byte, root ast.Node, blocks []Block) *Locator {
 	l.parts = make([][]locatorPart, len(l.Blocks))
 
 	type leaf struct {
-		from, to       int
-		raw, linebreak bool
+		from, to                    int
+		raw, linebreak, inlineBreak bool
 	}
 	leaves := make([]leaf, 0, len(l.Blocks)*4)
 	_ = ast.Walk(root, func(n ast.Node, enter bool) (ast.WalkStatus, error) {
@@ -76,6 +76,10 @@ func buildLocator(source []byte, root ast.Node, blocks []Block) *Locator {
 			leaves = append(leaves, leaf{from: s.Range.Start, to: s.Range.Stop, raw: true})
 			return ast.WalkSkipChildren, nil
 		}
+		if br, ok := n.(*markdownsyntax.InlineBreak); ok {
+			leaves = append(leaves, leaf{from: br.Range.Start, to: br.Range.Stop, inlineBreak: true})
+			return ast.WalkSkipChildren, nil
+		}
 		if t, ok := n.(*ast.Text); ok {
 			raw := false
 			for parent := n.Parent(); parent != nil; parent = parent.Parent() {
@@ -84,7 +88,7 @@ func buildLocator(source []byte, root ast.Node, blocks []Block) *Locator {
 					break
 				}
 			}
-			leaves = append(leaves, leaf{t.Segment.Start, t.Segment.Stop, raw, t.SoftLineBreak() || t.HardLineBreak()})
+			leaves = append(leaves, leaf{from: t.Segment.Start, to: t.Segment.Stop, raw: raw, linebreak: t.SoftLineBreak() || t.HardLineBreak()})
 		}
 		return ast.WalkContinue, nil
 	})
@@ -196,6 +200,16 @@ func buildLocator(source []byte, root ast.Node, blocks []Block) *Locator {
 				p = specialEnd
 			}
 		}
+		appendLeaf := func(item leaf) {
+			if !item.inlineBreak {
+				appendText(item.from, item.to, item.raw)
+				return
+			}
+			v := visLen()
+			allVisible.WriteByte('\n')
+			allParts = append(allParts, locatorPart{Span{item.from, item.to}, Span{v, v + 1}})
+			lastPlain = false
+		}
 		if b.Kind == FencedCode && b.Code.Editable {
 			appendText(b.Code.Start, b.Code.End, true)
 		} else if b.Kind == Table {
@@ -230,7 +244,7 @@ func buildLocator(source []byte, root ast.Node, blocks []Block) *Locator {
 						break
 					}
 					if item.to <= cell.End {
-						appendText(item.from, item.to, item.raw)
+						appendLeaf(item)
 					}
 				}
 			}
@@ -264,7 +278,7 @@ func buildLocator(source []byte, root ast.Node, blocks []Block) *Locator {
 				if item.to > b.End {
 					continue
 				}
-				appendText(item.from, item.to, item.raw)
+				appendLeaf(item)
 				if item.linebreak {
 					p := item.to
 					for p < len(source) && source[p] != '\n' {
@@ -422,6 +436,9 @@ func locatorInlines(source []byte, root ast.Node, hint int) []InlineSpan {
 		}
 		if m, ok := n.(*mathrender.Inline); ok {
 			return Span{m.Range.Start, m.Range.Stop}
+		}
+		if br, ok := n.(*markdownsyntax.InlineBreak); ok {
+			return Span{br.Range.Start, br.Range.Stop}
 		}
 		if s, ok := n.(*markdownsyntax.EmojiShortcode); ok {
 			return Span{s.Range.Start, s.Range.Stop}

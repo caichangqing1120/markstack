@@ -141,6 +141,29 @@ func applyRenderedTextEvent(state *model, event vivaapp.TextEvent, automaticPast
 			event.Replacement = vivaapp.TextRange{Start: utf8.RuneCountInString(p.Value[:p.ViewAt(replacement.Anchor)]), End: utf8.RuneCountInString(p.Value[:p.ViewAt(replacement.Head)])}
 		}
 	}
+	if event.Kind == vivaapp.TextCommandEvent && event.Command == vivaapp.TextInsertLineBreak && rich.input != nil {
+		if rich.richComposing() || rich.revealState.live != nil {
+			return vivaapp.TextStateOf(rich.input), nil
+		}
+		if sel, ok := state.markdownCommandSelection(event); ok {
+			prior := *rich
+			result := applyMarkdownCommandWithSelection(state, sel, command.HardBreak([]byte(rich.source), sel, state.session.Current().Newline()), false)
+			// Native caret queries can arrive before the next paint. Keep the
+			// same row origin and remeasure the new text, never reuse stale offsets.
+			if rich.active && rich.input != nil && rich.index == prior.index && rich.source != prior.source && prior.wrapCanvas != nil && prior.wrapWidth > 0 {
+				rich.wrapCanvas, rich.rect, rich.wrapSize, rich.wrapWidth, rich.face, rich.wrapped = prior.wrapCanvas, prior.rect, prior.wrapSize, prior.wrapWidth, prior.face, true
+				w := prior.wrapCache
+				rich.wrapCache = renderedWrapCache{x: w.x, y: w.y, weight: w.weight, lineHeight: w.lineHeight,
+					rows: rich.wrapCanvas.WrapRows(nil, rich.input.String(), rich.wrapSize, w.weight, rich.wrapWidth)}
+			}
+			state.focusRequest = result.Focus
+			state.invalidator.Invalidate()
+			return state.rich.m2TextResult(), nil
+		}
+		if !rich.virtual {
+			return vivaapp.TextStateOf(rich.input), nil
+		}
+	}
 	if rich.revealState.live != nil {
 		result, _ := (activeSurfaceController{state: state}).onLiveSpanText(event)
 		return result, nil
@@ -557,6 +580,13 @@ func applyRenderedTextEvent(state *model, event vivaapp.TextEvent, automaticPast
 		state.checkWikiLinkTrigger()
 		state.aiCtrl().onEditorTypingForGhost()
 		if _, pending := rich.input.Composition(); !pending && (previous != rich.input.String() || composing && rich.block.Visible != rich.input.String()) {
+			if rich.virtual && rich.block.Kind == markdownedit.Paragraph && rich.block.Visible == "" {
+				at := rich.virtualBlock.start
+				if r, ok := command.ContinueListBreak(rich.source, at, rich.input.String(), state.session.Current().Newline()); ok {
+					applyMarkdownCommandWithSelection(state, editing.TextSelection(at, at), r, false)
+					return renderedInputState(state.rich.input), nil
+				}
+			}
 			if !composing && event.Kind == vivaapp.TextInsert && state.updateM2Typing(beforeSelection.End) {
 				return state.rich.m2TextResult(), nil
 			}

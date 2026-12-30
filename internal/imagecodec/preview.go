@@ -8,7 +8,8 @@ import (
 // Preview stores decoded pixels and the identity used to reuse a thumbnail.
 type Preview struct {
 	Pixels
-	ID uint64
+	ID        uint64
+	Animation *Animation
 }
 
 func DecodePreview(data []byte) (Preview, error) {

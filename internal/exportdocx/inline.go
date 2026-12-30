@@ -41,14 +41,8 @@ func (line *inlineWriter) node(node *html.Node, format runFormat) {
 		return
 	}
 	if node.Data == "markstack-vector" {
-		if pic, vec, ok := line.doc.vectorByNode(node); ok {
-			if pic.id == 0 {
-				line.text(vec.Label, format)
-			} else {
-				line.flushSpace(format)
-				line.doc.draw(pic, line.width, vec.Label)
-				line.started = true
-			}
+		if index, vec, ok := line.doc.vectorByNode(node); ok {
+			line.vector(index, vec, format)
 			return
 		}
 	}

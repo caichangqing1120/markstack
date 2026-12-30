@@ -5,7 +5,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
@@ -180,7 +179,7 @@ func (state *model) formatContext() formatContext {
 			switch {
 			case state.codeBlock.active:
 				context.block, context.blockFound = state.codeBlock.block, true
-				context.caret = formatCodeOffset(source, state.codeBlock.block.Code, input.Caret())
+				context.caret = markdownedit.FormatCodeOffset(source, state.codeBlock.block.Code, input.Caret())
 			case state.table.active:
 				context.block, context.blockFound = state.table.block, true
 				context.view.Cell = state.table.row*state.parsed.Blocks[index].Columns + state.table.column
@@ -223,20 +222,6 @@ func (state *model) formatContext() formatContext {
 		context.start, context.end = markdownedit.FormatLineStart(source, virtual.Start), virtual.End-len(virtual.Suffix)
 	}
 	return context
-}
-
-func formatCodeOffset(source string, code markdownedit.CodeBody, caret int) int {
-	position := code.Start
-	for caret > 0 && position < code.End {
-		if strings.HasPrefix(source[position:], "\r\n") {
-			position += 2
-		} else {
-			_, size := utf8.DecodeRuneInString(source[position:code.End])
-			position += size
-		}
-		caret--
-	}
-	return position
 }
 
 var atxClosing = regexp.MustCompile(`[ \t]+#+[ \t]*$`)
@@ -301,6 +286,20 @@ func (state *model) runFormat(command formatCommand) {
 		return
 	}
 	context := state.formatContext()
+	if context.block.List != nil && (command == cmdBullet || command == cmdOrdered || command == cmdTask) && context.block.List.HasOtherBlocks {
+		state.message = mdcommand.ErrorText(state.effectiveLocale(), markdownedit.ErrReadOnlyBlock)
+		return
+	}
+	if (command == cmdBullet || command == cmdOrdered) && context.block.List != nil && !context.block.Task &&
+		(command == cmdOrdered) == (context.block.List.Ordinal >= 0) {
+		patch, body, err := markdownedit.PatchListExit([]byte(context.source), context.block, context.document.Newline())
+		if err != nil {
+			state.message = mdcommand.ErrorText(state.effectiveLocale(), err)
+			return
+		}
+		state.commitFormat(context, patch.Start, patch.End, patch.Text, body+max(0, context.caret-context.block.List.Content), body, markdownedit.Paragraph, -1)
+		return
+	}
 	switch {
 	case command == cmdHeadingCenter:
 		state.toggleHeadingCenter(context)
@@ -449,33 +448,12 @@ func (state *model) insertFormatTable(rows, columns int) {
 	state.commitFormat(context, start, end, before+value+after, at+2, at, markdownedit.Table, 0)
 }
 
-func formatInsertion(context formatContext) (start, end int, before, after string) {
-	newline := context.document.Newline()
-	if strings.TrimSpace(context.source[context.start:context.end]) == "" {
-		if context.start > 0 {
-			previousEnd := context.start - 1
-			previousStart := markdownedit.FormatLineStart(context.source, previousEnd)
-			if strings.TrimSpace(context.source[previousStart:previousEnd]) != "" {
-				before = newline
-			}
-		}
-		return context.start, context.end, before, formatBlockSuffix(context.source[context.end:], newline)
-	}
-	return context.end, context.end, newline + newline, formatBlockSuffix(context.source[context.end:], newline)
+func formatInsertion(context formatContext) (int, int, string, string) {
+	return markdownedit.FormatInsertion(context.source, context.start, context.end, context.document.Newline())
 }
 
 func formatBlockSuffix(rest, newline string) string {
-	if rest == "" {
-		return ""
-	}
-	if strings.HasPrefix(rest, newline) {
-		after, _ := strings.CutPrefix(rest, newline)
-		if strings.TrimSpace(after) == "" || strings.TrimSpace(after[:markdownedit.FormatLineEnd(after, 0)]) == "" {
-			return ""
-		}
-		return newline
-	}
-	return newline + newline
+	return markdownedit.FormatBlockSuffix(rest, newline)
 }
 
 func (state *model) insertFormatBlock(context formatContext, command formatCommand) {

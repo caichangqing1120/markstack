@@ -135,7 +135,7 @@ func applyMarkdownCommandWithSelection(state *model, before editing.Selection, r
 		return result
 	}
 	prior := state.rich
-	targetBefore := state.captureViewTarget(current)
+	targetBefore := state.captureViewAt(current, &before)
 	if preserveFormattingSelection && state.selection.active && state.selection.first != state.selection.last {
 		targetBefore.CrossBlock = true
 	}
@@ -164,9 +164,16 @@ func applyMarkdownCommandWithSelection(state *model, before editing.Selection, r
 	state.table = tableEditor{}
 	state.codeBlock = codeBlockEditor{}
 	state.selection = renderedSelection{}
+	snap := r.Snapshot
+	if snap != nil && !bytesEqualString(snap.Source, current.Text()) {
+		snap = nil
+	}
+	state.rich.commandSnapshot = snap
 	state.parseEditableMarkdown(current.Text())
 	restored := false
-	if r.Slot != nil {
+	if r.Sel.Card >= 0 {
+		restored = restoreRenderedAtomicSelection(state, r.Sel, -1, 0)
+	} else if r.Slot != nil {
 		s := r.Slot
 		index := prior.index
 		if s.Kind == markdownedit.Quote {
@@ -183,12 +190,19 @@ func applyMarkdownCommandWithSelection(state *model, before editing.Selection, r
 		restored = restoreRenderedTextSelection(state, r.Sel) || state.restoreMarkdownCommandCaret(r.Sel)
 	}
 	if restored {
-		targetAfter := state.captureViewTarget(current)
+		if state.rich.virtual {
+			state.rich.virtualBlock.afterListDeletion = r.RemovedListMarker && state.rich.block.Kind == markdownedit.Paragraph
+			state.rich.commandSnapshot = snap
+		}
+		targetAfter := state.captureViewAt(current, &r.Sel)
 		if preserveFormattingSelection && state.selection.active && state.selection.first != state.selection.last {
 			targetAfter.CrossBlock = true
 		}
 		targetAfter.Selection = r.Sel
-		targetAfter.BackspaceUndo = !(state.rich.virtual && state.rich.input != nil && state.rich.input.String() == "" && len(r.Patches) == 1 && r.Patches[0].Text == "" && prior.block.Kind != markdownedit.ListItem)
+		if v := targetAfter.Virtual; v != nil && v.End-v.Start == v.SuffixBytes {
+			deleted := len(r.Patches) == 1 && r.Patches[0].Text == "" && prior.block.Kind != markdownedit.ListItem
+			targetAfter.BackspaceUndo = !v.AfterListDeletion && !deleted
+		}
 		current.RememberViewTarget(targetAfter, false)
 		result.Focus = state.focusRequest
 		state.message = ""
@@ -207,8 +221,12 @@ func (state *model) restoreMarkdownCommandCaret(sel editing.Selection) bool {
 	current := state.session.Current()
 	src := current.Text()
 	at := sel.Head
-	locator := state.rich.readOnlyLocator(current.ID, src)
-	blocks := markdownedit.Parse([]byte(src))
+	var blocks []markdownedit.Block
+	if snap := state.rich.commandSnapshot; snap != nil && bytesEqualString(snap.Source, src) {
+		blocks = snap.Blocks
+	} else {
+		blocks = markdownedit.Parse([]byte(src))
+	}
 	markdownview.NormalizeTasks(&state.parsed, blocks)
 	mapping := markdownview.Mapping(&state.parsed, blocks)
 	for row, rendered := range state.parsed.Blocks {
@@ -224,12 +242,7 @@ func (state *model) restoreMarkdownCommandCaret(sel editing.Selection) bool {
 			continue
 		}
 		b := blocks[mapped]
-		li := locator.BlockAt(b.Start)
-		if li < 0 {
-			continue
-		}
-		span := locator.Spans[li]
-		if at < span.Start || at > b.End {
+		if at > b.End || at < markdownview.BlockPrefixStart(src, b) {
 			continue
 		}
 		if b.Visible == "" && b.Kind == markdownedit.ListItem {
@@ -247,11 +260,20 @@ func (state *model) restoreMarkdownCommandCaret(sel editing.Selection) bool {
 			state.setInlineRevealSelection(sel)
 			return true
 		}
-		a, z := locator.SourceToVisible(li, sel.Anchor), locator.SourceToVisible(li, sel.Head)
+		a, direct := markdownview.EdgeCaret(src, b, sel.Anchor, at)
+		z := a
+		if !direct {
+			locator := state.rich.readOnlyLocator(current.ID, src)
+			li := locator.BlockAt(b.Start)
+			if li < 0 || at < locator.Spans[li].Start {
+				continue
+			}
+			a, z = locator.SourceToVisible(li, sel.Anchor), locator.SourceToVisible(li, sel.Head)
+		}
 		if a < 0 || z < 0 || a > len(b.Visible) || z > len(b.Visible) {
 			continue
 		}
-		state.activateRendered(row)
+		state.activateRenderedBlock(row, blocks, mapping)
 		if state.rich.active {
 			state.rich.input.SetSelection(text.Range{Start: utf8.RuneCountInString(b.Visible[:a]), End: utf8.RuneCountInString(b.Visible[:z])})
 			state.focusRequest = richInputID
@@ -259,58 +281,16 @@ func (state *model) restoreMarkdownCommandCaret(sel editing.Selection) bool {
 			return true
 		}
 	}
-	for row, b := range state.parsed.Blocks {
-		if b.Kind != markdown.Code {
-			continue
-		}
-		for _, block := range blocks {
-			if block.Kind == markdownedit.FencedCode && block.Code.Editable && at >= block.Code.Start && at <= b.End {
-				state.activateCodeBlock(row)
-				if state.codeBlock.active {
-					end := min(at, block.Code.Start+len(strings.ReplaceAll(block.Code.Visible, "\n", current.Newline())))
-					p := strings.ReplaceAll(src[block.Code.Start:end], "\r\n", "\n")
-					state.codeBlock.input.MoveTo(utf8.RuneCountInString(p), false)
-					state.focusRequest = codeInputID
-					return true
-				}
-			}
-		}
-	}
-	// A blank paragraph has no AST node. Keep its exact gap in the view metadata.
-	if at == len(src) || at < len(src) && strings.Trim(src[at:markdownedit.SourceLineEnd(src, at)], " \t\r") == "" {
-		row := 0
-		for _, b := range state.parsed.Blocks {
-			if b.Start < at {
-				row++
-			}
-		}
-		end := at
-		for end < len(src) && src[end] != '\n' {
-			end++
-		}
-		if end < len(src) {
-			end++
-		}
-		if strings.Trim(src[at:], "\r\n") == "" {
-			end = len(src)
-		}
-		if strings.ContainsAny(src[at:end], " \t") {
-			end = at
-		}
-		v := &markdownview.VirtualBlock{Kind: markdownedit.Paragraph, Start: at, End: end, Suffix: src[at:end]}
-		if at >= len(current.Newline()) && strings.HasSuffix(src[:at], current.Newline()) {
-			v.Insert = current.Newline()
-			if at >= 2*len(current.Newline()) && strings.HasSuffix(src[:at], current.Newline()+current.Newline()) {
-				v.Insert += current.Newline()
-			}
-		}
-		if state.restoreRenderedStructureView(row, 0, v) {
-			state.focusRequest = richInputID
-			state.setInlineRevealSelection(sel)
+	if row, caret := markdownview.CommandCodeCaret(&state.parsed, src, blocks, at); row >= 0 {
+		state.activateCodeBlock(row)
+		if state.codeBlock.active {
+			state.codeBlock.input.MoveTo(caret, false)
+			state.focusRequest = codeInputID
 			return true
 		}
 	}
-	return false
+	row, v := markdownview.EmptyParagraphAt(&state.parsed, src, at, current.Newline())
+	return v != nil && state.restoreRenderedStructureView(row, 0, v)
 }
 
 func (state *model) pasteRenderedCommand(event vivaapp.TextEvent, automatic bool) (vivaapp.TextState, bool) {
@@ -405,7 +385,7 @@ func (state *renderedEditor) markdownCommandSlot() *command.Slot {
 		return nil
 	}
 	v := state.virtualState()
-	return &command.Slot{Kind: v.Kind, Start: v.Start, End: v.End, Suffix: v.Suffix, Insert: v.Insert, Depth: v.Depth}
+	return &command.Slot{Kind: v.Kind, Start: v.Start, End: v.End, Suffix: v.Suffix, Insert: v.Insert, Depth: v.Depth, AfterListDeletion: v.AfterListDeletion}
 }
 
 func (state *model) applyRenderedSelectionCommand(inserted string, split bool) gfx.EventResult {
@@ -433,7 +413,7 @@ func (state *model) applyRenderedSelectionCommand(inserted string, split bool) g
 	if split {
 		r = command.Split([]byte(current.Text()), sel, current.Newline())
 	} else if inserted == "" {
-		r = command.DeleteRange([]byte(current.Text()), sel, current.Newline())
+		r = command.DeleteRenderedRangeIn([]byte(current.Text()), sel, current.Newline(), state.preview.sourceSnapshot)
 	} else {
 		r = command.InsertMarkdown([]byte(current.Text()), sel, inserted, current.Newline())
 	}
@@ -483,6 +463,9 @@ func (state *model) commandOrdinaryReplacementWithPatch(source string, block mar
 	if strings.ContainsAny(p.Text+block.Visible[p.Start:p.End], "\r\n`~|#>*_-+=![]\\&<$") {
 		next, err := markdownedit.Replace(snapshot.Source, block, value)
 		return next, session.Patch{}, false, err
+	}
+	if m := block.List; m != nil && block.Visible == "" && block.Start == m.Content && block.Start > 0 && !strings.ContainsRune(" \t", rune(source[block.Start-1])) {
+		p.Text = " " + p.Text
 	}
 	sel := editing.TextSelection(block.Start+p.Start, block.Start+p.End)
 	var buffer *markdownedit.TypingBuffer

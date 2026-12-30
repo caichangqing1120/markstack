@@ -6,15 +6,10 @@ import (
 	"encoding/hex"
 	"slices"
 	"sort"
-	"strings"
 	"sync/atomic"
-	"unicode/utf8"
 
-	"github.com/vivaui/viva/text"
-
-	"markstack/cmd/markstack/editoradapter"
+	"markstack/internal/docmap"
 	"markstack/internal/editorcore"
-	"markstack/internal/markdownedit/command"
 	"markstack/internal/markdownview"
 	"markstack/internal/session"
 	"markstack/internal/workspace"
@@ -22,11 +17,11 @@ import (
 
 // A window owns its live journals. Only immutable snapshots reach the writer.
 type longDocument struct {
-	editor        *text.Editor
+	mapView       *docmap.View
+	editor        session.Editor
 	document      *session.Document
 	source        string
-	revision      uint64
-	marked        bool
+	journal       session.ViewJournal
 	changed       bool
 	position      session.DocumentView
 	restoreScroll bool
@@ -57,7 +52,7 @@ func longDocumentCaret(s *model, d *session.Document) int {
 }
 
 func validViewOffset(source string, offset int) bool {
-	return offset >= 0 && offset <= len(source) && (offset == len(source) || utf8.RuneStart(source[offset]))
+	return session.ValidViewOffset(source, offset)
 }
 
 func viewDigest(value string) string {
@@ -155,93 +150,15 @@ func (history *navHistoryState) uniqueHeadingOffset(source, fingerprint string) 
 	return max(matched, 0)
 }
 
-// Rebase through accepted primitives, including Undo and Redo. A canceled
-// composition leaves the committed source identical and produces no stop.
 func (v *longDocument) trackChanges(panel *outlinePanel) {
-	if v.editor == nil {
-		return
-	}
-	_, marked := v.editor.Composition()
-	if v.revision == v.editor.TrackEdits() && marked == v.marked {
-		return
-	}
-	// Native input can commit one syllable and start the next preedit in the
-	// same frame. The journal also includes tentative text; Unmark itself
-	// doesn't advance it. Compare only committed bytes across these events.
-	composition := marked || v.marked
-	v.marked = marked
-	var next string
-	if v.document != nil && editoradapter.Native(v.document.Editor) == v.editor {
-		next = v.document.CommittedText()
-	} else {
-		next = v.editor.CommittedString()
-	}
+	next, edit := v.journal.Advance(v.document, v.source, &v.position)
 	if next == v.source {
-		v.revision = v.editor.TrackEdits()
 		return
 	}
-	edits, revision, ok := v.editor.EditsSince(v.revision, nil)
-	v.revision = revision
-	if composition {
-		edits = edits[:0]
-		for _, patch := range command.Diff([]byte(v.source), []byte(next)) {
-			edits = append(edits, text.Edit{Start: patch.Start, Removed: patch.End - patch.Start, Inserted: len(patch.Text)})
-		}
-		ok = true
+	if (edit.Inserted != 0 || edit.Removed != 0) && panel != nil && panel.Source == v.source && panel.ShiftBodyText(next, edit.Start, edit.Start+edit.Removed, edit.Start+edit.Inserted) {
+		panel.peek = sectionPreview{}
 	}
-	if !ok || len(edits) == 0 {
-		v.position.Edits = nil
-		v.position.Folded = markdownview.MatchSectionFolds(v.source, next, v.position.Folded)
-	} else {
-		if len(edits) == 1 && panel != nil && panel.Source == v.source {
-			edit := edits[0]
-			if panel.ShiftBodyText(next, edit.Start, edit.Start+edit.Removed, edit.Start+edit.Inserted) {
-				panel.peek = sectionPreview{}
-			}
-		}
-		for _, edit := range edits {
-			stops := v.position.Edits
-			kept := stops[:0]
-			for _, pos := range stops {
-				if pos < edit.Start {
-					kept = append(kept, pos)
-				} else if pos > edit.Start+edit.Removed {
-					kept = append(kept, pos+edit.Inserted-edit.Removed)
-				}
-			}
-			if len(kept) >= session.MaxViewEdits {
-				kept = kept[:session.MaxViewEdits-1]
-			}
-			v.position.Edits = slices.Insert(kept, 0, edit.Start+edit.Inserted)
-			folds := v.position.Folded[:0]
-			for _, pos := range v.position.Folded {
-				if pos < edit.Start {
-					folds = append(folds, pos)
-				} else if pos >= edit.Start+edit.Removed {
-					folds = append(folds, pos+edit.Inserted-edit.Removed)
-				}
-			}
-			v.position.Folded = folds
-		}
-		unique := v.position.Edits[:0]
-		var lines [session.MaxViewEdits]int
-		for _, at := range v.position.Edits {
-			if !validViewOffset(next, at) {
-				continue
-			}
-			start := strings.LastIndexAny(next[:at], "\r\n") + 1
-			if slices.Contains(lines[:len(unique)], start) {
-				continue
-			}
-			lines[len(unique)] = start
-			unique = append(unique, at)
-		}
-		v.position.Edits = unique
-	}
-	v.source = next
-	v.changed = true
-	v.position.Digest = ""
-	v.position.Heading = ""
+	v.source, v.changed = next, true
 }
 
 func (h *navHistoryState) rememberClosed(path string, position session.DocumentView) {
@@ -284,15 +201,15 @@ func (h *navHistoryState) bind(d *session.Document, panel *outlinePanel) *longDo
 	if h.views == nil {
 		h.views = make(map[*session.Document]*longDocument)
 	}
-	if current := h.views[d]; current != nil && current.editor == editoradapter.Native(d.Editor) {
+	if current := h.views[d]; current != nil && current.editor == d.Editor {
 		if panel != nil && panel.documentID != d.ID {
 			panel = nil
 		}
 		current.trackChanges(panel)
 		return current
 	}
-	view := &longDocument{editor: editoradapter.Native(d.Editor), document: d, source: d.CommittedText(), revision: d.Editor.TrackEdits()}
-	_, view.marked = d.Editor.Composition()
+	view := &longDocument{editor: d.Editor, document: d, source: d.CommittedText(), journal: session.NewViewJournal(d.Editor)}
+
 	saved := session.DocumentView{}
 	// A new editor on a live tab has a new history owner. Only a closed
 	// document or the explicit session restore path can supply its caret.

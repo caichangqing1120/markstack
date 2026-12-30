@@ -68,6 +68,7 @@ const (
 	cmdIDViewFocus          commandID = "view.focus"
 	cmdIDViewZen            commandID = "view.zen"
 	cmdIDViewPresentation   commandID = "view.presentation"
+	cmdIDViewDocumentMap    commandID = "view.document_map"
 	cmdIDViewPinReference   commandID = "view.pin_reference"
 	cmdIDViewNewWindow      commandID = "view.new_window"
 	cmdIDViewExtractSection commandID = "view.extract_section"

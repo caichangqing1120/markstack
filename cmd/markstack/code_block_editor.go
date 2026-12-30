@@ -93,10 +93,7 @@ func (state *model) codeWrapEnabled(index int) bool {
 	if current == nil || index < 0 || index >= len(state.parsed.Blocks) || state.parsed.Blocks[index].Kind != markdown.Code {
 		return enabled
 	}
-	if override, ok := state.preview.codeWrapOverrides[codeWrapKey{documentID: current.ID, blockStart: state.parsed.Blocks[index].Start}]; ok {
-		return override
-	}
-	return enabled
+	return current.CodeWrap(state.settingsStore, state.parsed.Blocks[index].Start, enabled)
 }
 
 func (state *model) toggleCodeWrap(index int) {
@@ -104,22 +101,7 @@ func (state *model) toggleCodeWrap(index int) {
 	if current == nil || index < 0 || index >= len(state.parsed.Blocks) || state.parsed.Blocks[index].Kind != markdown.Code {
 		return
 	}
-	if state.preview.codeWrapOverrides == nil {
-		state.preview.codeWrapOverrides = make(map[codeWrapKey]bool)
-	}
-	key := codeWrapKey{documentID: current.ID, blockStart: state.parsed.Blocks[index].Start}
-	next := !state.codeWrapEnabled(index)
-	if next == !state.preferences.DisableCodeWrap {
-		delete(state.preview.codeWrapOverrides, key)
-	} else {
-		state.preview.codeWrapOverrides[key] = next
-	}
-	if len(state.preview.codeWrapOverrides) > 128 {
-		for old := range state.preview.codeWrapOverrides {
-			delete(state.preview.codeWrapOverrides, old)
-			break
-		}
-	}
+	current.ToggleCodeWrap(state.settingsStore, state.parsed.Blocks[index].Start, !state.preferences.DisableCodeWrap)
 	state.preview.layoutKey = previewLayoutKey{}
 	state.invalidator.Invalidate()
 }
@@ -294,17 +276,6 @@ func (state *model) applyCodeLanguage(apply bool, language string) gfx.EventResu
 	code.languageInput = nil
 	state.message = ""
 	return result
-}
-
-func codeSelectionInSource(source string, bodyStart int, visible string, selection text.Range) text.Range {
-	base := utf8.RuneCountInString(source[:bodyStart])
-	if bodyStart < 2 || source[bodyStart-2] != '\r' {
-		return shiftedSelection(selection, base)
-	}
-	position := func(offset int) int {
-		return base + offset + strings.Count(visible[:byteOffsetOfRune(visible, offset)], "\n")
-	}
-	return text.Range{Start: position(selection.Start), End: position(selection.End)}
 }
 
 func (state *model) copyCode(index int) gfx.EventResult {

@@ -6,6 +6,7 @@ import (
 	"markstack/internal/icons"
 	"markstack/internal/keybindings"
 	"markstack/internal/session"
+	"markstack/internal/workspace"
 )
 
 func commandSpecsViewWriting() []commandSpec {
@@ -154,6 +155,14 @@ func commandSpecsViewWriting() []commandSpec {
 			},
 		},
 		{
+			id: cmdIDViewDocumentMap, zh: "文档结构图", en: "Document Map", icon: icons.DocumentMap, lab: labGateDocumentMap,
+			enabled: func(r commandRegistry) bool {
+				d := r.state.session.Current()
+				return d != nil && d.Kind == workspace.MarkdownKind && !d.ReadOnly()
+			},
+			checked: func(r commandRegistry) bool { return r.state.panels.refPane.chart != nil },
+			run:     func(r commandRegistry) { r.state.panels.refPane.toggleMap(r.state) },
+		}, {
 			id:        cmdIDViewPinReference,
 			icon:      icons.ParallelReading,
 			zh:        "并排阅读",

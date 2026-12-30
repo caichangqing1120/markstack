@@ -33,18 +33,16 @@ func (state *model) indentRenderedList(outdent bool) gfx.EventResult {
 	}
 	return applyMarkdownCommandWithSelection(state, sel, command.Indent([]byte(state.rich.source), sel, dir, state.session.Current().Newline()), false)
 }
-
 func shiftedSelection(selection text.Range, offset int) text.Range {
 	return text.Range{Start: selection.Start + offset, End: selection.End + offset}
 }
-
 func (state *model) paintTaskMarkers(canvas *gfx.Canvas, palette colors, clip ui.Rect, x, y float32) {
 	for _, task := range state.preview.taskMarkers {
 		if state.rich.active && state.rich.index == task.index {
 			if v := state.rich.markers; state.rich.markerTaskPrefix() && v != nil && len(v.layout.technical) > 0 {
 				// Keep the existing checkbox action over the textual [ ] slot.
-				a := v.layout.technicalCaret(canvas, v.projection.ViewAt(state.rich.block.TaskStart), false)
-				b := v.layout.technicalCaret(canvas, v.projection.ViewAt(state.rich.block.TaskStart+3), true)
+				a := v.layout.technicalCaret(canvas, v.Projection.ViewAt(state.rich.block.TaskStart), false)
+				b := v.layout.technicalCaret(canvas, v.Projection.ViewAt(state.rich.block.TaskStart+3), true)
 				canvas.PushLayer(layerCardAction)
 				canvas.HitWithOptions(taskChecks.At(task.index), ui.Rect{X: a.X, Y: a.Y, Width: max(12, b.X-a.X), Height: a.Height}, task.label, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: task.checked})
 				canvas.PopLayer()
@@ -84,7 +82,6 @@ func (state *model) paintTaskMarkers(canvas *gfx.Canvas, palette colors, clip ui
 		canvas.HitWithOptions(id, marker, task.label, gfx.HitOptions{Role: gfx.RoleCheckbox, Checked: task.checked})
 	}
 }
-
 func (state *model) toggleTaskAt(index int) gfx.EventResult {
 	if !state.flushCardDraft() {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
@@ -132,6 +129,8 @@ func (state *model) toggleTaskAt(index int) gfx.EventResult {
 		return result
 	}
 	state.message = ""
+	state.parseEditableMarkdown(current.Text())
+	state.preview.layoutKey = previewLayoutKey{}
 	if keepSelection {
 		state.rich.source = current.Text()
 		state.rich.block = markdownedit.Parse(next)[state.rich.sourceIndex]

@@ -8,6 +8,7 @@ import (
 	"github.com/vivaui/viva/ui"
 
 	"markstack/internal/icons"
+	"markstack/internal/liststyle"
 	"markstack/internal/markdownedit"
 	"markstack/internal/markdownsyntax"
 )
@@ -55,6 +56,7 @@ type markdownMenu struct {
 	previous  gfx.ID
 	scroll    components.MenuScroll
 	gridIndex int
+	list      liststyle.Picker
 }
 
 type markdownMenuItem struct {
@@ -149,6 +151,9 @@ func (m menuBarController) onMarkdownMenuKey(event gfx.KeyEvent) gfx.EventResult
 	}
 	if event.Modifiers&^gfx.ModifierShift != 0 {
 		return gfx.EventResult{Handled: true}
+	}
+	if state.chrome.formatMenu.list.Sheet != nil {
+		return m.listKeys(event)
 	}
 	if state.chrome.formatMenu.trigger == formatTableTriggerID {
 		index := state.chrome.formatMenu.gridIndex
@@ -331,6 +336,9 @@ func (m menuBarController) viewMenuOptions() []markdownMenuItem {
 		item(12, cmdIDAIQuickPrompt),
 		item(13, cmdIDViewAIChat),
 	}
+	if reg.visible(cmdIDViewDocumentMap) {
+		items = append(items, item(29, cmdIDViewDocumentMap))
+	}
 	if reg.visible(cmdIDViewVaultGraph) {
 		items = append(items, item(15, cmdIDViewVaultGraph))
 	}
@@ -446,11 +454,8 @@ func (m menuBarController) paintMarkdownMenu(canvas *gfx.Canvas, theme ui.Theme,
 	case formatTableTriggerID:
 		m.paintFormatTableGrid(canvas, palette, viewport)
 		return
-	case formatBulletListID:
-		m.paintListStylePopover(canvas, palette, viewport, false)
-		return
-	case formatOrderedListID:
-		m.paintListStylePopover(canvas, palette, viewport, true)
+	case formatBulletPickerID, formatOrderedPickerID:
+		m.paintListStylePopover(canvas, palette, viewport)
 		return
 	default:
 		return
@@ -552,86 +557,6 @@ func (m menuBarController) paintMarkdownMenu(canvas *gfx.Canvas, theme ui.Theme,
 		canvas.PushFocusScope(options.Scope)
 		canvas.SetInitialFocus(first)
 		canvas.PopFocusScope()
-	}
-}
-
-func (m menuBarController) paintListStylePopover(canvas *gfx.Canvas, palette colors, viewport ui.Rect, ordered bool) {
-	state := m.state
-	styles := []listStyle{listStyleDisc, listStyleCircle, listStyleSquare, listStyleTriangle, listStyleDiamond, listStyleStar, listStyleDash, listStyleCheck}
-	if ordered {
-		styles = []listStyle{listStyleOrderedDot, listStyleOrderedParen, listStyleLowerDot, listStyleLowerParen, listStyleUpperDot, listStyleUpperParen, listStyleChinese, listStyleChineseParen}
-	}
-	const cols, cardW, cardH, gap, pad = 4, float32(92), float32(54), float32(6), float32(8)
-	rows := (len(styles) + cols - 1) / cols
-	width := float32(cols)*cardW + float32(cols-1)*gap + 2*pad
-	height := float32(rows)*cardH + float32(rows-1)*gap + 2*pad + 24
-	box := ui.Rect{X: max(6, min(state.chrome.formatMenu.anchor.X, viewport.Width-width-6)), Y: state.chrome.formatMenu.anchor.Y + state.chrome.formatMenu.anchor.Height + 5, Width: width, Height: height}
-	canvas.PushLayer(layerDropdownMenu)
-	defer canvas.PopLayer()
-	canvas.HitWithOptions(markdownMenuBackdropID, viewport, state.local("关闭列表样式", "Close list styles"), gfx.HitOptions{SkipFocus: true})
-	paintPopoverSurface(canvas, palette, box)
-	title := state.local("无序列表样式", "Bullet list style")
-	if ordered {
-		title = state.local("有序列表样式", "Ordered list style")
-	}
-	canvas.Label(title, ui.Rect{X: box.X + pad, Y: box.Y + 4, Width: width - 2*pad, Height: 18}, gfx.TextStyle{Size: palette.textSize(11), Weight: gfx.WeightSemibold, Color: palette.muted})
-	cardIDs := controlTree.Sub(page, controlTree.Name("list-style-card"))
-	for i, style := range styles {
-		r, c := i/cols, i%cols
-		card := ui.Rect{X: box.X + pad + float32(c)*(cardW+gap), Y: box.Y + 25 + float32(r)*(cardH+gap), Width: cardW, Height: cardH}
-		selected := (ordered && listMarkerStyle(state, true) == style) || (!ordered && listMarkerStyle(state, false) == style)
-		if selected {
-			canvas.RoundedBorder(card, radiusSM, 1.5, palette.accent.WithAlpha(.55), palette.selected)
-		} else {
-			canvas.RoundedBorder(card, radiusSM, 1, palette.border, palette.elevated)
-		}
-		if canvas.Hovered() == cardIDs.At(i) {
-			canvas.Rounded(card, radiusSM, palette.hover)
-		}
-		for sample := 0; sample < 3; sample++ {
-			marker := unorderedMarker(style, sample)
-			if ordered {
-				marker = orderedMarker(style, sample+1, sample)
-			}
-			markerStyle := gfx.TextStyle{Size: palette.textSize(11), Weight: gfx.WeightMedium, Color: palette.ink}
-			markerW := canvas.TextWidthStyle(marker, markerStyle)
-			canvas.Label(marker, ui.Rect{X: card.X + 8 - markerW, Y: card.Y + 7 + float32(sample)*13, Width: markerW + 2, Height: 13}, markerStyle)
-			lineX := card.X + 13
-			lineW := card.Width - 23 - float32(sample)*5
-			canvas.Rounded(ui.Rect{X: lineX, Y: card.Y + 11 + float32(sample)*13, Width: max(8, lineW), Height: 4}, 2, palette.borderControl.WithAlpha(.75))
-		}
-		id := cardIDs.At(i)
-		canvas.HitWithOptions(id, card, string(style), gfx.HitOptions{Role: gfx.RoleButton, Hint: string(style), Selected: selected})
-		if canvas.Clicked(id) {
-			chosen := style
-			canvas.AfterPaint(func() {
-				next := state.preferences
-				if ordered {
-					next.OrderedListStyle = string(chosen)
-				} else {
-					next.UnorderedListStyle = string(chosen)
-				}
-				state.changeSettings(next)
-				m.dismissMarkdownMenu()
-			})
-		}
-	}
-}
-
-func (m menuBarController) moreInlineMenuItems() []markdownMenuItem {
-	state := m.state
-	reg := m.registry()
-	disabled := !reg.canFormat()
-	sup := reg.dropdownItemDisabled(formatSuperscriptID, cmdIDFormatSuperscript, disabled)
-	sup.option.Label = state.local("上标 (X²)", "Superscript")
-	sub := reg.dropdownItemDisabled(formatSubscriptID, cmdIDFormatSubscript, disabled)
-	sub.option.Label = state.local("下标 (X₂)", "Subscript")
-	return []markdownMenuItem{
-		sup,
-		sub,
-		reg.dropdownItemDisabled(inlineFormatItems.At(20), cmdIDFormatInlineMath, disabled),
-		{},
-		reg.dropdownItemDisabled(inlineFormatItems.At(21), cmdIDFormatClear, disabled),
 	}
 }
 

@@ -75,8 +75,8 @@ func activeInlineLink(state *model) (inlineLink, bool) {
 	var locator *markdownedit.Locator
 	var i int
 	var spans []markdownedit.InlineSpan
-	if m := rich.markers; m != nil && m.base == rich.block.Visible {
-		locator, i, spans = m.locator, m.owner, m.inlines
+	if m := rich.markers; m != nil && m.Base == rich.block.Visible {
+		locator, i, spans = m.Locator, m.Owner, m.Inlines
 	} else {
 		locator, i, spans = state.rich.inlineMarkerData()
 		if i < 0 || locator.Blocks[i].Visible != rich.block.Visible {

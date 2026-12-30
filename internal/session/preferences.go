@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"markstack/internal/keybindings"
+	"markstack/internal/liststyle"
 )
 
 // Template profiles can include reusable HTML fragments. Local reference
@@ -34,6 +35,7 @@ const (
 // LabsFlags gates experimental or non-core features behind opt-in toggles.
 // All flags default to false so new users start with a focused writing workspace.
 type LabsFlags struct {
+	DocumentMap     bool `json:"documentMap,omitempty"`
 	Graph           bool `json:"graph,omitempty"`
 	GhostText       bool `json:"ghostText,omitempty"`
 	MCPServer       bool `json:"mcpServer,omitempty"`
@@ -224,21 +226,11 @@ func normalizePreferences(state Preferences) Preferences {
 }
 
 func validUnorderedListStyle(style string) bool {
-	switch style {
-	case "", "disc", "circle", "square", "triangle", "diamond", "star", "dash", "check":
-		return true
-	default:
-		return false
-	}
+	return liststyle.Valid(style, false)
 }
 
 func validOrderedListStyle(style string) bool {
-	switch style {
-	case "", "ordered-dot", "ordered-paren", "lower-dot", "lower-paren", "upper-dot", "upper-paren", "chinese", "chinese-paren":
-		return true
-	default:
-		return false
-	}
+	return liststyle.Valid(style, true)
 }
 
 func validReadingTheme(theme string) bool {

@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"markstack/internal/editing"
+	"markstack/internal/markdownsyntax"
 )
 
 func FormatLineStart(source string, offset int) int {
@@ -138,6 +139,9 @@ func BuildInlineReveal(source string, block Block, inlines []InlineSpan, caret i
 		raw := ""
 		if marker && end > at {
 			raw = source[at:end]
+		} else if n := markdownsyntax.InlineBreakWidth(source[at:block.End]); !literal && n > 0 && !block.HasRawInlineHTML {
+			end = at + n
+			raw = "\n"
 		} else if !literal && (source[at] == '\r' || source[at] == '\n') && (block.Kind == Paragraph || block.Kind == Quote) {
 			end = at
 			if source[end] == '\r' {

@@ -66,6 +66,9 @@ func (document *Document) syncViewHistory() bool {
 			switch step.Operation {
 			case HistoryForward:
 				j.revision = step.Context.Current
+				if styles := document.lists; styles != nil && styles.pos < len(styles.history) {
+					styles.history = styles.history[:styles.pos]
+				}
 				kept := j.entries[:0]
 				for _, entry := range j.entries {
 					if entry.revision < j.revision {
@@ -211,6 +214,7 @@ type VirtualSelection struct {
 	SuffixBytes       int
 	Insert            string
 	Literal           bool
+	AfterListDeletion bool // Backspace can collapse this gap without consuming Undo.
 }
 
 // RememberViewTarget enriches one side of a native boundary. The document owns

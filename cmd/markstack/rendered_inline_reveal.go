@@ -160,7 +160,7 @@ func (state *model) anchorInlineReveal(canvas *gfx.Canvas, bounds ui.Rect) {
 	_, width := state.markdownColumn(bounds)
 	size, lineHeight, weight := float32(state.preferences.ReadingSize), state.preferences.BodyLineHeight(float32(state.preferences.ReadingSize)), float32(gfx.WeightRegular)
 	row := ui.Rect{Width: width}
-	inset, size, weight := renderedTextGeometry(&state.parsed, rich.index, row, state.dark, size)
+	inset, size, weight := state.preview.renderedTextGeometry(&state.parsed, rich.index, row, state.dark, size)
 	inset -= state.rich.revealedTaskInset(&state.parsed, rich.index, width, float32(state.preferences.ReadingSize))
 	if rich.block.Kind == markdownedit.Heading {
 		_, lineHeight = markdownHeadingGeometry(state.parsed.Blocks[rich.index].Level, state.dark, float32(state.preferences.ReadingSize))
@@ -169,7 +169,7 @@ func (state *model) anchorInlineReveal(canvas *gfx.Canvas, bounds ui.Rect) {
 	at := byteOffsetOfRune(rich.input.String(), rich.input.Caret())
 	rowY := float32(rich.caretRow(at, rich.caretState.upstream)) * lineHeight
 	if v := rich.markers; v != nil && len(v.layout.technical) > 0 {
-		caret := v.layout.technicalCaret(canvas, v.viewAt(at, rich.caretState.upstream), rich.caretState.upstream)
+		caret := v.layout.technicalCaret(canvas, v.ViewAt(at, rich.caretState.upstream), rich.caretState.upstream)
 		rowY = caret.Y - v.layout.technicalOrigin.Y
 	}
 	y := bounds.Y + previewTopInset - state.previewScroll + state.preview.blocks[rich.index].top + rowY

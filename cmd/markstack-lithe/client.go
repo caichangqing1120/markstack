@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strings"
 	"unicode/utf8"
 
@@ -18,6 +19,7 @@ type client struct {
 }
 
 type snapshot struct {
+	focus    *protocol.Focus
 	Document summary `json:"document"`
 	Text     *string `json:"text"`
 }
@@ -141,13 +143,30 @@ func (c client) handle(q protocol.Request) (protocol.Reply, error) {
 	switch q.Op {
 	case "open":
 		return c.open()
-	case "apply", "save", "source", "read", "preview":
+	case "apply", "save", "source", "read", "preview", "link":
 	default:
 		return reply, problem("invalid")
 	}
 	s, err := c.resolve(q)
 	if err != nil {
 		return reply, err
+	}
+	if q.Op == "link" {
+		u, err := url.Parse(q.URL)
+		if q.Target != c.target(s) {
+			return reply, problem("stale")
+		}
+		if err != nil || u.User != nil || u.Hostname() == "" || (u.Scheme != "https" && u.Scheme != "http") || strings.ContainsAny(q.URL, "\\\r\n") {
+			return reply, problem("invalid")
+		}
+		var result struct{ Opened bool }
+		if err := c.request("browser/openExternal", map[string]any{"url": q.URL}, &result); err != nil {
+			return reply, err
+		}
+		if !result.Opened {
+			return reply, problem("failed")
+		}
+		return reply, nil
 	}
 	if q.Op == "source" {
 		return reply, c.source(s.Document)
@@ -227,6 +246,7 @@ func (c client) apply(s snapshot, change protocol.Change) (snapshot, bool, error
 	if next.Document.Path != d.Path || next.Document.Version != result.Version || *next.Text != edit.Next {
 		return s, true, problem("stale")
 	}
+	next.focus = edit.Focus
 	return next, true, nil
 }
 
@@ -256,14 +276,35 @@ func (c client) page(s snapshot, q protocol.Request) (protocol.Reply, error) {
 	// never appear in a different project with the same file name.
 	r.Scope = fmt.Sprintf("%x", sha256.Sum256([]byte(fmt.Sprintf("%s/%d/%s/%s", c.ctx.ID(), c.ctx.Generation(), d.ID, d.Path))))
 	buffer := editorhost.Buffer{Source: *s.Text, LineEnding: d.LineEnding}
+	if q.Canvas && (q.Op == "read" || q.Op == "preview") && c.host != nil {
+		r.Pictures = c.pictures(s)
+	}
 	if q.Op == "preview" {
 		r.Source, r.Page = buffer.Reading(), q.Page
+		// JSON escaping can expand Markdown beyond the budget available to
+		// thumbnails. Keep the complete reading text even in that case.
+		if len(r.Pictures) > 0 {
+			if encoded, err := json.Marshal(r); err != nil || len(encoded) > 1<<20-4096 {
+				r.Pictures = nil
+			}
+		}
+		return r, nil
+	}
+	// Send a single bounded snapshot to the continuous view. Even a document
+	// of thousands of short blocks fits the host's 1 MiB reply budget.
+	if q.Canvas {
+		r.Focus = s.focus
+		r.Markdown = []byte(buffer.Source)
 		return r, nil
 	}
 	blocks := buffer.Blocks()
 	r.Total = len(blocks)
 	last := max(0, len(blocks)-1) / protocol.PageSize
 	r.Page = min(q.Page, last)
+	if s.focus != nil {
+		r.Focus = s.focus
+		r.Page = s.focus.Index / protocol.PageSize
+	}
 	if q.Change != nil && q.Change.Action == "append" {
 		r.Page = last
 	}

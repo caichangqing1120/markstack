@@ -2,7 +2,7 @@
   "schemaVersion": 0,
   "id": "io.github.caichangqing1120.markstack",
   "displayName": "MarkStack",
-  "version": "0.1.0",
+  "version": "0.3.0",
   "pluginAPIVersion": 0,
   "requires": { "backend": 0, "nativeUI": 0, "ui": 0 },
   "vendor": {
@@ -13,7 +13,7 @@
   "repository": "https://github.com/caichangqing1120/markstack",
   "permissions": [
     "backend.launch", "ui.contribute", "workspace.metadata",
-    "documents.read", "documents.save", "editor.open", "editor.edit"
+    "documents.read", "documents.save", "editor.open", "editor.edit", "browser.open", "workspace.files.read"
   ],
   "activationEvents": [
     "onView:io.github.caichangqing1120.markstack.editor",

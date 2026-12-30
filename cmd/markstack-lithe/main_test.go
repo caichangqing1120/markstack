@@ -37,3 +37,20 @@ func TestTabTitleBoundedAndUnique(t *testing.T) {
 		}
 	}
 }
+
+func TestWritingPatchThroughDocument(t *testing.T) {
+	for _, nl := range []string{"\n", "\r\n"} {
+		for _, src := range []string{"hello", "- hello", "> hello", "# hello"} {
+			b := editorhost.Buffer{Source: "\ufeff" + src + nl + nl + "world\n"}
+			for _, text := range []string{"hel\nlo", "hello\n"} {
+				e, err := b.Change(editorhost.Change{Text: text})
+				if err != nil {
+					t.Fatalf("%q + %q: %v", src, text, err)
+				}
+				if err = checkPatch(b, e); err != nil {
+					t.Fatalf("%q + %q => %q: %v", src, text, e.Next, err)
+				}
+			}
+		}
+	}
+}

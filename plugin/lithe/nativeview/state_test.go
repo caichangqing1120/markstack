@@ -351,3 +351,120 @@ func TestSourceClickDuringSaveUsesConfirmedState(t *testing.T) {
 		})
 	}
 }
+
+func TestWritingFollowsAcknowledgedProjection(t *testing.T) {
+	for _, tc := range []struct {
+		input, text string
+		index       int
+	}{
+		{"# 初稿", "初稿", 0}, {"**初稿**", "初稿", 0}, {"初稿\n\n新", "新", 1}, {"", "后文", 0}, {"初稿\n\n新", "新", protocol.PageSize},
+	} {
+		p := opened(t)
+		p.input(tc.input, false, len(tc.input), len(tc.input))
+		p.next()
+		r := ans(2, tc.text)
+		r.Applied = true
+		r.Focus = &protocol.Focus{Index: tc.index, Caret: len(tc.text)}
+		r.Page = tc.index / protocol.PageSize
+		if tc.index == 1 {
+			r.Blocks = append(ans(2, "初稿").Blocks, r.Blocks...)
+		}
+		p.complete(r)
+		if p.blocked || p.local() || p.selected != tc.index%protocol.PageSize || p.doc.Page != r.Page || p.draft != tc.text {
+			t.Fatalf("%q -> %+v", tc.input, p)
+		}
+		if _, ok := p.next(); ok {
+			t.Fatal("replayed acknowledged change")
+		}
+	}
+}
+
+func TestWritingKeepsNewInputAfterSplit(t *testing.T) {
+	p := opened(t)
+	p.input("初稿\n\n新", false, 11, 11)
+	p.next()
+	p.input("初稿\n\n新稿", false, 14, 14)
+	p.save()
+	r := ans(2, "初稿")
+	r.Blocks = append(r.Blocks, ans(2, "新").Blocks...)
+	r.Focus = &protocol.Focus{Index: 1, Caret: 3}
+	r.Applied = true
+	p.complete(r)
+	q, ok := p.next()
+	if !ok || q.Op != "save" || q.Change == nil || q.Change.Index != 1 || q.Change.Text != "新稿" {
+		t.Fatalf("%+v %+v", q, p)
+	}
+}
+
+func TestWritingTrailingBreakSurvivesSave(t *testing.T) {
+	p := opened(t)
+	p.input("初稿\n", false, 7, 7)
+	p.next()
+	r := ans(2, "初稿")
+	r.Focus = &protocol.Focus{Index: 0, Caret: 7, Trailing: 1}
+	r.Applied = true
+	p.complete(r)
+	p.save()
+	if q, ok := p.next(); !ok || q.Op != "save" || q.Change != nil {
+		t.Fatalf("save %+v", q)
+	}
+	r = ans(2, "初稿")
+	r.Saved = true
+	p.complete(r)
+	p.input("初稿\n继续", false, 13, 13)
+	q, ok := p.next()
+	if !ok || q.Change == nil || q.Change.Trailing != 1 {
+		t.Fatalf("lost trailing newline %+v", q.Change)
+	}
+}
+
+func TestWritingIncompleteMarkerKeepsFieldUntilCommit(t *testing.T) {
+	for _, text := range []string{"#", "## ", "*", "**hello*", "- ", "1. "} {
+		p := opened(t)
+		p.input(text, false, len(text), len(text))
+		if _, sent := p.next(); sent {
+			t.Fatalf("prematurely converted %q", text)
+		}
+		p.selectBlock(-1)
+		if q, ok := p.next(); !ok || q.Change.Text != text {
+			t.Fatalf("did not finish %q", text)
+		}
+	}
+}
+
+func TestWritingDoneWaitsOrExplains(t *testing.T) {
+	for _, failed := range []bool{true, false} {
+		p := opened(t)
+		p.input("修改", false, 6, 6)
+		p.next()
+		p.selectBlock(-1)
+		if failed {
+			p.complete(protocol.Reply{Code: "unsafe"})
+			if !p.finishRefused || p.selected != 0 || p.draft != "修改" || p.code != "unsafe" {
+				t.Fatal("missing refusal or draft")
+			}
+			p.selectBlock(-1)
+			if !p.finishRefused {
+				t.Fatal("ignored Done")
+			}
+		} else {
+			p.complete(ans(2, "修改"))
+			if p.selected != -1 || p.local() {
+				t.Fatal("Done didn't finish after acknowledgement")
+			}
+		}
+	}
+}
+
+func TestWritingCommitCandidate(t *testing.T) {
+	for _, tc := range []struct{ value, want string }{
+		{"前你好\n后", "前你好后"}, {"前\n后", "前原后"}, {"前你好后", "前你好后"}, {"前原后", "前原后"},
+	} {
+		p := opened(t)
+		p.draft = "前原后"
+		p.markedPrefix, p.markedSuffix = "前", "后"
+		if got := p.commitCandidate(tc.value); got != tc.want {
+			t.Fatalf("got %q want %q", got, tc.want)
+		}
+	}
+}

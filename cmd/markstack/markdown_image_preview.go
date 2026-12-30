@@ -4,7 +4,7 @@ import (
 	"crypto/sha256"
 	"image"
 	"os"
-	"sort"
+
 	"sync"
 	"sync/atomic"
 	"time"
@@ -12,15 +12,18 @@ import (
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
 
+	"markstack/internal/i18n"
+	"markstack/internal/imagecodec"
 	"markstack/internal/lru"
 	"markstack/internal/markdownmedia"
-	"markstack/internal/markdownsyntax"
+
 	"markstack/internal/mediadecode"
 	"markstack/internal/session"
 )
 
 type cachedDecodedImage struct {
 	bitmap     gfx.Bitmap
+	animation  *imagecodec.Animation
 	size       int
 	pixelBytes int64
 	lastUsed   uint64
@@ -42,7 +45,7 @@ func bitmapPixelBytes(bitmap gfx.Bitmap) int64 {
 	return int64(bitmap.Width) * int64(bitmap.Height) * 4
 }
 
-func storeDecodedImage(cache *map[[32]byte]cachedDecodedImage, digest [32]byte, bitmap gfx.Bitmap, dataSize int) {
+func storeDecodedImage(cache *map[[32]byte]cachedDecodedImage, digest [32]byte, bitmap gfx.Bitmap, dataSize int, animation ...*imagecodec.Animation) {
 	if *cache == nil {
 		*cache = make(map[[32]byte]cachedDecodedImage)
 	}
@@ -54,10 +57,12 @@ func storeDecodedImage(cache *map[[32]byte]cachedDecodedImage, digest [32]byte, 
 		pixelBytes: incomingBytes,
 		lastUsed:   decodedImageUseSeq.Add(1),
 	}
-	if _, exists := m[digest]; exists {
-		m[digest] = entry
-		return
+	if len(animation) > 0 && animation[0] != nil {
+		entry.animation = animation[0]
+		incomingBytes = entry.animation.PixelBytes()
+		entry.pixelBytes = incomingBytes
 	}
+	delete(m, digest)
 	var totalBytes int64
 	for _, existing := range m {
 		totalBytes += existing.pixelBytes
@@ -199,106 +204,43 @@ func (state *model) markdownPreviewImagesForSource(current *session.Document, so
 
 // Keep image spans, alignment and alt text identical in both projections.
 func (state *model) mapPreviewImages(parsed *markdown.Document, source string, references []markdownmedia.ImageReference, load func(string) (gfx.Bitmap, bool), pending bool, images map[int]markdownPreviewImage, mixed map[int][]inlinePreviewPart) {
-	findBlock := func(start, end int) int {
-		pos := sort.Search(len(parsed.Blocks), func(i int) bool {
-			return parsed.Blocks[i].Start >= start
-		})
-		for i := pos; i < len(parsed.Blocks) && parsed.Blocks[i].Start == start; i++ {
-			block := parsed.Blocks[i]
-			if block.Kind == markdown.Paragraph && block.End == end {
-				return i
+	resolve := func(p markdownmedia.ProjectedImage, waiting bool) (markdownPreviewImage, bool) {
+		bitmap, ok := load(p.Destination)
+		img := markdownPreviewImage{bitmap: bitmap, alt: p.Alt, ref: p.Ref, widthPx: p.WidthPx, widthPct: p.WidthPct, align: p.Align}
+		if !ok && (waiting || markdownmedia.IsRemoteImage(p.Destination)) {
+			img.remoteLabel = remoteImageLabel(state, p.Destination)
+			if img.alt != "" {
+				img.remoteLabel = img.alt + " · " + img.remoteLabel
+			}
+			return img, true
+		}
+		return img, ok
+	}
+	markdownmedia.ProjectImages(parsed, source, references, func(i int, p markdownmedia.ProjectedImage) bool {
+		img, ok := resolve(p, pending)
+		if ok {
+			images[i] = img
+		}
+		return ok
+	}, func(i int, src []markdownmedia.ProjectedImage) {
+		parts := make([]inlinePreviewPart, len(src))
+		for j, p := range src {
+			if p.Destination == "" {
+				parts[j].text = p.Text
+				continue
+			}
+			if img, ok := resolve(p, false); ok {
+				parts[j].markdownPreviewImage = img
+			} else {
+				alt := p.Alt
+				if alt == "" {
+					alt = i18n.Text(state.effectiveLocale(), "image.inline_alt")
+				}
+				parts[j].text = "▧ " + i18n.Text(state.effectiveLocale(), "image.unavailable_inline", alt)
 			}
 		}
-		return -1
-	}
-	for _, candidate := range markdownmedia.StandaloneImages([]byte(source)) {
-		if index := findBlock(candidate.Start, candidate.End); index >= 0 {
-			if bitmap, ok := load(candidate.Destination); ok || markdownmedia.IsRemoteImage(candidate.Destination) || pending {
-				image := markdownPreviewImage{bitmap: bitmap, alt: candidate.Alt}
-				if !ok {
-					image.remoteLabel = remoteImageLabel(state, candidate.Destination)
-					if candidate.Alt != "" {
-						image.remoteLabel = candidate.Alt + " · " + image.remoteLabel
-					}
-				}
-				position := sort.Search(len(references), func(index int) bool { return references[index].Start >= candidate.Start })
-				if position < len(references) && references[position].Start == candidate.Start {
-					image.ref = references[position]
-				}
-				images[index] = image
-			}
-		}
-	}
-	for index := range parsed.Blocks {
-		if _, exists := images[index]; exists {
-			continue
-		}
-		blk := parsed.Blocks[index]
-		if blk.Kind != markdown.Paragraph || blk.Start < 0 || blk.End <= blk.Start || blk.End > len(source) {
-			continue
-		}
-		if src, alt, wPx, wPct, align, ok := markdownsyntax.ParseHTMLImgBlock(source[blk.Start:blk.End]); ok {
-			if bitmap, loadedOK := load(src); loadedOK || markdownmedia.IsRemoteImage(src) || pending {
-				var reference markdownmedia.ImageReference
-				for _, candidate := range references {
-					if candidate.Start >= blk.Start && candidate.End <= blk.End && candidate.Destination == src {
-						reference = candidate
-						break
-					}
-				}
-				images[index] = markdownPreviewImage{
-					bitmap:   bitmap,
-					alt:      alt,
-					align:    align,
-					widthPx:  wPx,
-					widthPct: wPct,
-					ref:      reference,
-				}
-				if !loadedOK {
-					image := images[index]
-					image.remoteLabel = remoteImageLabel(state, src)
-					if alt != "" {
-						image.remoteLabel = alt + " · " + image.remoteLabel
-					}
-					images[index] = image
-				}
-			}
-		}
-	}
-	for _, candidate := range markdownmedia.MixedParagraphs([]byte(source)) {
-		if index := findBlock(candidate.Start, candidate.End); index >= 0 {
-			parts := make([]inlinePreviewPart, 0, len(candidate.Parts))
-			position := sort.Search(len(references), func(index int) bool { return references[index].Start >= candidate.Start })
-			for _, part := range candidate.Parts {
-				if part.Destination == "" {
-					parts = append(parts, inlinePreviewPart{text: part.Text})
-					continue
-				}
-				image := markdownPreviewImage{alt: part.Alt}
-				if position < len(references) && references[position].Start < candidate.End && references[position].Destination == part.Destination {
-					image.ref = references[position]
-					position++
-				}
-				if bitmap, ok := load(part.Destination); ok {
-					image.bitmap = bitmap
-					parts = append(parts, inlinePreviewPart{markdownPreviewImage: image})
-				} else if markdownmedia.IsRemoteImage(part.Destination) {
-					image.remoteLabel = remoteImageLabel(state, part.Destination)
-					if part.Alt != "" {
-						image.remoteLabel = part.Alt + " · " + image.remoteLabel
-					}
-					parts = append(parts, inlinePreviewPart{markdownPreviewImage: image})
-				} else {
-					alt := part.Alt
-					if alt == "" {
-						alt = "图"
-					}
-					parts = append(parts, inlinePreviewPart{text: "▧ 图片不可用: " + alt})
-				}
-			}
-			mixed[index] = parts
-		}
-	}
+		mixed[i] = parts
+	})
 }
 
 func previewImageBitmap(state *model, current *session.Document, destination string) (gfx.Bitmap, bool) {
@@ -353,12 +295,14 @@ func previewImageBitmap(state *model, current *session.Document, destination str
 		storePreviewImageTarget(key, previewImageTargetEntry{ok: true, digest: digest, dataSize: len(data), resolvedAbs: resolved, size: size, modTimeNano: modified, checkedAt: now})
 		return cached.bitmap, true
 	}
-	bitmap, err := decodeRichImage(data)
+	preview, err := imagecodec.DecodeAnimatedPreview(data, maxCachedDecodedImageBytes)
+	bitmap := previewBitmap(preview)
 	if err != nil {
 		storePreviewImageTarget(key, previewImageTargetEntry{checkedAt: now})
 		return gfx.Bitmap{}, false
 	}
-	storeDecodedImage(&state.media.decodedImages, digest, bitmap, len(data))
+	storeDecodedImage(&state.media.decodedImages, digest, bitmap, len(data), preview.Animation)
+	state.preview.asyncImage.player.Bind(bitmap.ID, preview.Animation)
 	storePreviewImageTarget(key, previewImageTargetEntry{ok: true, digest: digest, dataSize: len(data), resolvedAbs: resolved, size: size, modTimeNano: modified, checkedAt: now})
 	return bitmap, true
 }
@@ -377,4 +321,19 @@ func readDocumentOrVaultAssetWithPath(state *model, current *session.Document, d
 		return nil, "", os.ErrNotExist
 	}
 	return markdownmedia.ReadImageAt(state.session.Root, current.Path, current.SavedLocation(), destination, state.imageHost.cfg.Local.AuthorizedRoots)
+}
+
+func (media *mediaCacheState) beginAnimations(canvas *gfx.Canvas, main *previewView, ref *referencePaneState) {
+	now := time.Now()
+	mainPlayer, referencePlayer := &main.asyncImage.player, &ref.preview.asyncImage.player
+	mainPlayer.Begin(now, canvas.ReduceMotion())
+
+	referencePlayer.Begin(now, canvas.ReduceMotion())
+
+	for _, img := range media.decodedImages {
+		mainPlayer.Bind(img.bitmap.ID, img.animation)
+	}
+	for _, img := range ref.imageCache {
+		referencePlayer.Bind(img.ID, img.Animation)
+	}
 }

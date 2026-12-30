@@ -239,6 +239,7 @@ func (state *model) saveAutoDocument(index int, document *session.Document) {
 		if document == state.session.Current() {
 			state.message = state.local("已自动保存 ", "Auto-saved ") + document.Title
 		}
+		state.reportListSaveWarning(document)
 	}
 	state.invalidator.Invalidate()
 }

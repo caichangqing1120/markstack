@@ -3,7 +3,6 @@ package editing
 
 import (
 	"errors"
-	"strings"
 	"unicode/utf8"
 
 	"markstack/internal/grapheme"
@@ -59,50 +58,24 @@ func (s Selection) Overlaps(start, end int) bool {
 // Validate checks cluster boundaries and mutually exclusive text/card/gap
 // states. The engine additionally checks that Card/Gap denotes a real block.
 func (s Selection) Validate(source string) error {
-	if !utf8.ValidString(source) || s.Card < -1 || s.Affinity > Upstream || s.Gap > GapAfterBlock ||
-		s.Anchor < 0 || s.Head < 0 || s.Anchor > len(source) || s.Head > len(source) {
+	if !utf8.ValidString(source) {
 		return errors.New("invalid source selection")
 	}
-	if s.Gap != GapNone && !s.IsGap() {
-		return errors.New("gap must be a collapsed non-card selection")
-	}
-	if s.Card >= 0 && s.Card != min(s.Anchor, s.Head) {
-		return errors.New("card must start at the selection boundary")
-	}
-	anchor, head := s.Anchor == 0, s.Head == 0
-	for at := 0; at < len(source) && (!anchor || !head); {
-		at = grapheme.Next(source, at)
-		anchor = anchor || at == s.Anchor
-		head = head || at == s.Head
-	}
-	if !anchor || !head {
-		return errors.New("selection splits a grapheme cluster")
-	}
-	return nil
+	return s.ValidateKnownUTF8(source)
 }
 
 // ValidateKnownUTF8 validates bounds, card/gap invariants, and grapheme-cluster
 // boundaries for s assuming caller already verified source is valid UTF-8.
 func (s Selection) ValidateKnownUTF8(source string) error {
-	if s.Card < -1 || s.Affinity > Upstream || s.Gap > GapAfterBlock ||
-		s.Anchor < 0 || s.Head < 0 || s.Anchor > len(source) || s.Head > len(source) {
-		return errors.New("invalid source selection")
-	}
-	if s.Gap != GapNone && !s.IsGap() {
-		return errors.New("gap must be a collapsed non-card selection")
-	}
-	if s.Card >= 0 && s.Card != min(s.Anchor, s.Head) {
-		return errors.New("card must start at the selection boundary")
-	}
-	if !localGraphemeBoundary(source, s.Anchor) || !localGraphemeBoundary(source, s.Head) {
-		return errors.New("selection splits a grapheme cluster")
-	}
-	return nil
+	return validateSelection(s, source)
 }
 
-// ValidateKnownUTF8Bytes validates bounds, card/gap invariants, and grapheme-cluster
-// boundaries directly on a UTF-8 byte slice without copying the full document to string.
+// ValidateKnownUTF8Bytes is the no-copy variant for a verified byte slice.
 func (s Selection) ValidateKnownUTF8Bytes(source []byte) error {
+	return validateSelection(s, source)
+}
+
+func validateSelection[T string | []byte](s Selection, source T) error {
 	if s.Card < -1 || s.Affinity > Upstream || s.Gap > GapAfterBlock ||
 		s.Anchor < 0 || s.Head < 0 || s.Anchor > len(source) || s.Head > len(source) {
 		return errors.New("invalid source selection")
@@ -113,56 +86,10 @@ func (s Selection) ValidateKnownUTF8Bytes(source []byte) error {
 	if s.Card >= 0 && s.Card != min(s.Anchor, s.Head) {
 		return errors.New("card must start at the selection boundary")
 	}
-	if !localGraphemeBoundaryBytes(source, s.Anchor) || !localGraphemeBoundaryBytes(source, s.Head) {
+	if !grapheme.BoundaryUTF8(source, s.Anchor) || s.Head != s.Anchor && !grapheme.BoundaryUTF8(source, s.Head) {
 		return errors.New("selection splits a grapheme cluster")
 	}
 	return nil
-}
-
-func localGraphemeBoundaryBytes(source []byte, pos int) bool {
-	if pos == 0 || pos == len(source) {
-		return true
-	}
-	if pos < len(source) && pos > 0 && source[pos-1] < 0x80 && source[pos] < 0x80 {
-		return !(source[pos-1] == '\r' && source[pos] == '\n')
-	}
-	start := max(0, pos-128)
-	for start > 0 && !utf8.RuneStart(source[start]) {
-		start--
-	}
-	end := min(len(source), pos+128)
-	for end < len(source) && !utf8.RuneStart(source[end]) {
-		end++
-	}
-	return localGraphemeBoundary(string(source[start:end]), pos-start)
-}
-
-func localGraphemeBoundary(source string, pos int) bool {
-	if pos == 0 || pos == len(source) {
-		return true
-	}
-	if pos < len(source) && pos > 0 && source[pos-1] < 0x80 && source[pos] < 0x80 {
-		return !(source[pos-1] == '\r' && source[pos] == '\n')
-	}
-	start := max(0, pos-128)
-	for start > 0 && !utf8.RuneStart(source[start]) {
-		start--
-	}
-	if start > 0 {
-		if nl := strings.LastIndexByte(source[start:pos], '\n'); nl >= 0 {
-			start += nl + 1
-		}
-	}
-	for at := start; at < pos; {
-		at = grapheme.Next(source, at)
-		if at == pos {
-			return true
-		}
-		if at > pos {
-			return false
-		}
-	}
-	return false
 }
 
 // GapCursor places a virtual caret at either edge of the supplied atomic block.

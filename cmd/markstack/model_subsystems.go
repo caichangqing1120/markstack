@@ -12,6 +12,7 @@ import (
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/cmd/markstack/structureview"
 	"markstack/cmd/markstack/vivaapp"
 
 	"markstack/internal/aiclient"
@@ -238,13 +239,14 @@ type renderedRevealState struct {
 }
 
 type renderedVirtualBlock struct {
-	literal     bool
-	start       int
-	end         int
-	suffix      string
-	insert      string
-	depth       int
-	emptyTarget *renderedEmptyTarget
+	afterListDeletion bool
+	literal           bool
+	start             int
+	end               int
+	suffix            string
+	insert            string
+	depth             int
+	emptyTarget       *renderedEmptyTarget
 }
 
 type renderedWrapCache struct {
@@ -293,4 +295,22 @@ type renderedIMEState struct {
 	pendingCross         bool
 	crossStart           int
 	crossEnd             int
+}
+
+// A press becomes a list selection only after crossing a row boundary.
+// Keep source identity so a tab switch or a new revision cancels the gesture.
+type mapPanel struct {
+	structureview.Panel
+	prior  chromestate.ReferenceLayout
+	resume bool
+	owner  int
+}
+
+type renderedTextDrag struct {
+	first, last      int
+	documentID       int
+	source           string
+	index, offset    int
+	x, y             float32
+	marker, extended bool
 }

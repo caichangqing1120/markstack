@@ -25,7 +25,8 @@ var (
 )
 
 type referencePaneState struct {
-	open bool
+	chart *mapPanel
+	open  bool
 	session.Reference
 	root               string
 	imageScan          panelScan[map[string]imagecodec.Preview]
@@ -43,6 +44,7 @@ type referencePaneState struct {
 	bounds, mainBounds ui.Rect
 	windowWidth        float32
 	mainTarget         *chromestate.ReferenceAnchor
+	highlightByte      int
 	mainID             int
 	restoreSplit       bool
 	reading            chromestate.ReadingSelection
@@ -76,7 +78,6 @@ func (v *previewView) referenceAnchor(parsed *markdown.Document, y float32) chro
 	}
 	return chromestate.ReferenceAnchor{Byte: max(0, offset), Inside: inside, Fraction: (y - b.top) / max(1, b.height)}
 }
-
 func (v *previewView) referenceScroll(parsed *markdown.Document, a chromestate.ReferenceAnchor) float32 {
 	n := min(len(v.blocks), len(parsed.Blocks))
 	if n == 0 {
@@ -98,7 +99,6 @@ func (v *previewView) referenceScroll(parsed *markdown.Document, a chromestate.R
 	}
 	return b.top + a.Fraction*max(1, b.height)
 }
-
 func (state *model) currentReferenceAnchor() chromestate.ReferenceAnchor {
 	if state.mode == editMode {
 		if at, ok := state.source.OffsetAtY(state.source.ScrollY()); ok {
@@ -107,7 +107,6 @@ func (state *model) currentReferenceAnchor() chromestate.ReferenceAnchor {
 	}
 	return state.preview.referenceAnchor(&state.parsed, state.previewScroll)
 }
-
 func (rp *referencePaneState) position() chromestate.ReferenceAnchor {
 	if rp.target != nil {
 		return *rp.target
@@ -119,8 +118,8 @@ func (rp *referencePaneState) position() chromestate.ReferenceAnchor {
 	}
 	return rp.preview.referenceAnchor(&rp.parsed, rp.scroll)
 }
-
 func (rp *referencePaneState) show(note session.Reference, where chromestate.ReferenceAnchor) {
+	rp.restoreReference()
 	same := rp.Document == note.Document && (note.Document != nil || rp.Path == note.Path)
 	if rp.open && same {
 		prev := rp.position()
@@ -141,7 +140,6 @@ func (rp *referencePaneState) show(note session.Reference, where chromestate.Ref
 	rp.Reference = note
 	rp.target = &where
 }
-
 func (rp *referencePaneState) begin(s *model) bool {
 	cur := s.session.Current()
 	if cur == nil || s.session.Pending() != nil || !s.pendingCompositionFocus().IsZero() {
@@ -195,6 +193,7 @@ func (state *model) toggleReferencePane() {
 }
 
 func (rp *referencePaneState) clear() {
+	rp.restoreReference()
 	rp.imageScan.stop()
 	*rp = referencePaneState{layout: rp.layout}
 }
@@ -229,6 +228,11 @@ func (state *model) openPathInReferencePane(absPath string) bool {
 func (state *model) closeReferencePane() {
 	rp := &state.panels.refPane
 	if !rp.open || !state.pendingCompositionFocus().IsZero() {
+		return
+	}
+	if rp.restoreReference() {
+		state.focusRequest = (eventRouter{state: state}).activeEditorFocus()
+		state.invalidator.Invalidate()
 		return
 	}
 	rp.open = false
@@ -318,9 +322,28 @@ func (state *model) activateReferencePaneTab() {
 	state.invalidator.Invalidate()
 }
 
+func (rp *referencePaneState) paintCurrentHighlight(c *gfx.Canvas, body, clip ui.Rect, left float32, pal colors) {
+	if !rp.open || rp.target != nil {
+		return
+	}
+	at := rp.position().Byte
+	for i, b := range rp.parsed.Blocks {
+		if i < len(rp.preview.blocks) && b.Start <= at && at <= b.End {
+			r := ui.Rect{X: left + 4, Y: body.Y + referenceTop - rp.scroll + rp.preview.blocks[i].top, Width: max(0, body.Width-8), Height: rp.preview.blocks[i].height}
+			if r.Y+r.Height > clip.Y && r.Y < clip.Bottom() {
+				c.Rounded(r.Inset(gfx.All(2)), 4, pal.accent.WithAlpha(.08))
+			}
+			return
+		}
+	}
+}
 func (state *model) paintReferencePane(canvas *gfx.Canvas, theme ui.Theme, palette colors, bounds ui.Rect) {
 	rp := &state.panels.refPane
 	rp.rect = bounds
+	if rp.chart != nil {
+		rp.paintMap(state, canvas, palette, bounds)
+		return
+	}
 	rp.advance(canvas, state.viewport.Enabled)
 	anchor := rp.position()
 	before := rp.Source
@@ -394,6 +417,11 @@ func (state *model) paintReferencePane(canvas *gfx.Canvas, theme ui.Theme, palet
 		rp.preview.passiveImages = true
 		rp.preview.editingInline = -1 // Read-only preview has no active editor, including the first block.
 		rp.preview.source = expandedSrc
+		if rp.Document != nil && expandedSrc == rp.Document.Text() {
+			rp.preview.lists.Bind(&rp.parsed, rp.Document.ListView(state.settingsStore, state.preferences, nil))
+		} else {
+			rp.preview.lists.Bind(&rp.parsed, nil)
+		}
 		rp.preview.topOffset = 0
 		rp.preview.hooks.local, rp.preview.hooks.locale = state.local, string(state.effectiveLocale())
 		var images map[int]markdownPreviewImage
@@ -441,6 +469,7 @@ func (state *model) paintReferencePane(canvas *gfx.Canvas, theme ui.Theme, palet
 		hit.Width -= referenceTrackWidth
 	}
 	canvas.HitWithOptions(refPaneBodyID, hit, state.local("参考正文，只读", "Reference text, read-only"), gfx.HitOptions{Role: gfx.RoleButton, Cursor: gfx.PointerCursorText})
+	rp.paintCurrentHighlight(canvas, body, clip, left, pagePal)
 	if !rp.reading.Selection.Empty() {
 		paint.Look.Selection = palette.accent.WithAlpha(0.25)
 		selection := readingHighlight(&rp.reading)

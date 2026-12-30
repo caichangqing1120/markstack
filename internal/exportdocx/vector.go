@@ -69,25 +69,25 @@ func (doc *document) renderHighlightedCode(pre *html.Node, line *inlineWriter, f
 	return true
 }
 
-func (doc *document) singleParagraphVector(parent *html.Node) (picture, exporthtml.Vector, bool) {
+func (doc *document) singleParagraphVector(parent *html.Node) (int, exporthtml.Vector, bool) {
 	var target *html.Node
 	for child := parent.FirstChild; child != nil; child = child.NextSibling {
 		if child.Type == html.TextNode && strings.TrimSpace(child.Data) == "" {
 			continue
 		}
 		if target != nil || child.Type != html.ElementNode || child.Data != "markstack-vector" {
-			return picture{}, exporthtml.Vector{}, false
+			return 0, exporthtml.Vector{}, false
 		}
 		target = child
 	}
 	if target == nil {
-		return picture{}, exporthtml.Vector{}, false
+		return 0, exporthtml.Vector{}, false
 	}
-	pic, vec, ok := doc.vectorByNode(target)
+	index, vec, ok := doc.vectorByNode(target)
 	if !ok || vec.Inline {
-		return picture{}, exporthtml.Vector{}, false
+		return 0, exporthtml.Vector{}, false
 	}
-	return pic, vec, true
+	return index, vec, true
 }
 
 type vectorAsset struct {
@@ -95,30 +95,34 @@ type vectorAsset struct {
 	width, height        int
 }
 
-func (doc *document) vectorByNode(node *html.Node) (picture, exporthtml.Vector, bool) {
+func (doc *document) vectorByNode(node *html.Node) (int, exporthtml.Vector, bool) {
 	raw := attribute(node, "data-index")
 	index, err := strconv.Atoi(raw)
 	if err != nil || index < 0 || index >= len(doc.vectors) {
-		return picture{}, exporthtml.Vector{}, false
+		return 0, exporthtml.Vector{}, false
 	}
-	vec := doc.vectors[index]
+	return index, doc.vectors[index], true
+}
+
+// Resolve image relationships only after excluding editable Word equations.
+func (doc *document) vectorPicture(index int) picture {
 	asset, ok := doc.vectorAssets[index]
 	if !ok {
-		asset = doc.embedVector(index, vec)
+		asset = doc.embedVector(doc.vectors[index])
 		doc.vectorAssets[index] = asset
 	}
 	if asset.pngTarget == "" {
-		return picture{}, vec, true
+		return picture{}
 	}
 	return picture{
 		id:     doc.imageRelID(asset.pngTarget),
 		svgID:  doc.imageRelID(asset.svgTarget),
 		width:  asset.width,
 		height: asset.height,
-	}, vec, true
+	}
 }
 
-func (doc *document) embedVector(index int, vec exporthtml.Vector) vectorAsset {
+func (doc *document) embedVector(vec exporthtml.Vector) vectorAsset {
 	if doc.theme != nil && doc.theme.DarkPaper() {
 		vec.Scene = vec.Scene.WithBackground("#f8fafc")
 	}
@@ -156,14 +160,29 @@ func (doc *document) embedVector(index int, vec exporthtml.Vector) vectorAsset {
 	}
 }
 
-func (doc *document) renderVectorParagraph(ctx blockContext, pic picture, vec exporthtml.Vector) {
+func (doc *document) renderVectorParagraph(ctx blockContext, index int, vec exporthtml.Vector) {
 	centered := ctx
 	centered.centered = true
 	line := doc.startParagraph(centered, "", false)
-	if pic.id == 0 {
-		line.text(vec.Label, runFormat{})
-	} else {
-		line.doc.draw(pic, centered.imageWidth(), vec.Label)
-	}
+	line.vector(index, vec, runFormat{})
 	doc.out().write(`</w:p>`)
+}
+
+func (line *inlineWriter) vector(index int, vec exporthtml.Vector, format runFormat) {
+	if vec.Math {
+		if equation := wordEquation(vec.Body, vec.Inline); equation != "" {
+			line.flushSpace(format)
+			line.doc.out().write(equation)
+			line.started = true
+			return
+		}
+	}
+	pic := line.doc.vectorPicture(index)
+	if pic.id == 0 {
+		line.text(vec.Label, format)
+		return
+	}
+	line.flushSpace(format)
+	line.doc.draw(pic, line.width, vec.Label)
+	line.started = true
 }

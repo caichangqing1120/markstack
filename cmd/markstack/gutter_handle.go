@@ -50,7 +50,6 @@ func (state *gutterState) closeGutterMenu() {
 	state.menuOpen = false
 	state.menuBlock = -1
 }
-
 func contentLineBlockBounds(state *model, source string, blockIdx int) (int, int, bool) {
 	if blockIdx < 0 || blockIdx >= len(state.parsed.Blocks) || len(source) == 0 {
 		return 0, 0, false
@@ -238,7 +237,8 @@ func (state *model) paintGutterBlockHandle(canvas *gfx.Canvas, palette colors, c
 
 	alpha := state.viewport.Motion.PulseAlpha(time.Now(), canvas.ReduceMotion(), canvas.RequestFrame, "gutter-handle", true, 0.35, 110*time.Millisecond)
 
-	if marginAvail >= 52 && !state.gutter.dragging {
+	hidePlus := state.rich.active && state.rich.virtual && state.rich.index == targetIdx && state.rich.documentID == cur.ID
+	if marginAvail >= 52 && !state.gutter.dragging && !hidePlus {
 		plusRect := ui.Rect{
 			X:      gripRect.X - handleSize - 2,
 			Y:      handleY,

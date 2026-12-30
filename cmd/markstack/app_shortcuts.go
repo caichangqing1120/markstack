@@ -220,7 +220,7 @@ func (state *model) onShortcut(event gfx.KeyEvent) gfx.EventResult {
 		}
 		return gfx.EventResult{Handled: true}
 	}
-	if !event.Release && event.Target == refPaneBodyID && state.panels.refPane.open && state.preferences.Shortcuts.Matches(keybindings.SearchDocument, keybindingsEvent(event)) {
+	if !event.Release && event.Target == refPaneBodyID && state.panels.refPane.open && state.panels.refPane.chart == nil && state.preferences.Shortcuts.Matches(keybindings.SearchDocument, keybindingsEvent(event)) {
 		state.paletteCtrl().openReference()
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 	}

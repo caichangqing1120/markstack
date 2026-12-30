@@ -21,6 +21,14 @@ func withTrailingInlineSpaces(source []byte, block Block) Block {
 		return block
 	}
 	visibleEnd := len(block.Visible)
+	if block.literalInline != nil {
+		for at := block.End; at < end; at++ {
+			visible := visibleEnd + at - block.End
+			block.literalInline.units = append(block.literalInline.units, cellInlineUnit{
+				start: at, end: at + 1, visibleStart: visible, visibleEnd: visible + 1,
+			})
+		}
+	}
 	if block.styled && len(block.parts) == 0 {
 		block.parts = []inlinePart{{visibleStart: 0, visibleEnd: visibleEnd, sourceStart: block.textFrom, sourceEnd: block.textTo}}
 	}
@@ -54,7 +62,7 @@ func simple(source []byte, node ast.Node, kind Kind, fingerprint [32]byte) (bloc
 		}
 	}
 	if node.Lines().Len() != 1 {
-		if kind == Quote || kind == Paragraph {
+		if kind == Quote || kind == Paragraph || kind == ListItem {
 			return multilineBlock(source, node, kind, block)
 		}
 		return block
@@ -171,7 +179,17 @@ func simple(source []byte, node ast.Node, kind Kind, fingerprint [32]byte) (bloc
 	return withTrailingInlineSpaces(source, block)
 }
 func literalInlineBlock(source []byte, node ast.Node, block Block) Block {
-	if block.Editable || block.Start < 0 || block.End > len(source) || !bytes.ContainsAny(source[block.Start:block.End], "\\&") {
+	if block.Editable || block.Start < 0 || block.End > len(source) || block.Start > block.End {
+		return block
+	}
+	// A title made entirely of code has no prose anchor for the rendered
+	// editor. Keep the existing source-only contract for that standalone span.
+	if code, ok := node.FirstChild().(*ast.CodeSpan); ok && block.Kind == Heading && code.NextSibling() == nil {
+		return block
+	}
+	raw := source[block.Start:block.End]
+	if !bytes.ContainsAny(raw, "\\&") && !bytes.Contains(raw, []byte("<br")) &&
+		!(block.Kind == Heading && bytes.IndexByte(raw, '`') >= 0 && atxHeadingContentStart(source, block.Start)) {
 		return block
 	}
 	cell := Cell{Start: block.Start, End: block.End}
@@ -187,12 +205,12 @@ func literalInlineBlock(source []byte, node ast.Node, block Block) Block {
 	block.Visible, block.Editable, block.literalInline = cell.Visible, true, cell.inline
 	for child := node.FirstChild(); child != nil; child = child.NextSibling() {
 		switch child.(type) {
-		case *ast.Text, *extast.TaskCheckBox:
+		case *ast.Text, *extast.TaskCheckBox, *markdownsyntax.InlineBreak:
 		default:
 			block.literalStyled = true
 		}
 	}
-	return block
+	return withTrailingInlineSpaces(source, block)
 }
 func mixedInline(source []byte, node ast.Node, block Block) Block {
 	var visible strings.Builder

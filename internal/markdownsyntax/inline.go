@@ -56,8 +56,12 @@ type Markdown struct{}
 
 func (Markdown) Extend(markdown goldmark.Markdown) {
 	markdown.Parser().AddOptions(
+		nestedListOption{},
 		parser.WithInlineParsers(util.Prioritized(inlineParser{}, 350), util.Prioritized(shortcodeParser{}, 360), util.Prioritized(headingAttrParser{}, 365)),
-		parser.WithBlockParsers(util.Prioritized(dialectBlockParser{}, 785), util.Prioritized(calloutParser{}, 790)),
+		parser.WithBlockParsers(
+			util.Prioritized(dialectBlockParser{}, 785), util.Prioritized(calloutParser{}, 790),
+			util.Prioritized(breakParagraph{parser.NewParagraphParser()}, 850),
+		),
 		parser.WithASTTransformers(util.Prioritized(dialectTabGroupTransformer{}, 95), util.Prioritized(inlinePairs{}, 100)),
 	)
 	markdown.Renderer().AddOptions(renderer.WithNodeRenderers(util.Prioritized(syntaxRenderer{}, 500)))
@@ -65,16 +69,23 @@ func (Markdown) Extend(markdown goldmark.Markdown) {
 
 type inlineParser struct{}
 
-func (inlineParser) Trigger() []byte { return []byte{'<', '=', '~', '^'} }
+func (inlineParser) Trigger() []byte { return []byte{'<', '=', '~', '^', '*', '_'} }
 
 func (inlineParser) Parse(parent ast.Node, reader text.Reader, context parser.Context) ast.Node {
 	line, segment := reader.PeekLine()
 	if len(line) == 0 || segment.Padding != 0 {
 		return nil
 	}
+	if line[0] == '*' || line[0] == '_' {
+		return parseCJKDelimiter(parser.NewEmphasisParser(), parent, reader, context)
+	}
 	parsed := &token{}
 	width := 0
 	if line[0] == '<' {
+		if n := InlineBreakWidth(string(line[:min(len(line), 6)])); n > 0 {
+			reader.Advance(n)
+			return &InlineBreak{Range: segment.WithStop(segment.Start + n)}
+		}
 		for style := Highlight; style <= Keyboard; style++ {
 			name := styleTags[style]
 			if hasExactTagPrefix(line, name, false) {
@@ -105,7 +116,7 @@ func (inlineParser) Parse(parent ast.Node, reader text.Reader, context parser.Co
 			return nil
 		}
 		if marker == '~' && width == 2 {
-			return extension.NewStrikethroughParser().Parse(parent, reader, context)
+			return parseCJKDelimiter(extension.NewStrikethroughParser(), parent, reader, context)
 		}
 		parsed.shorthand = true
 		switch {
@@ -225,6 +236,7 @@ type syntaxRenderer struct{}
 
 func (syntaxRenderer) RegisterFuncs(reg renderer.NodeRendererFuncRegisterer) {
 	reg.Register(kindInline, renderInline)
+	reg.Register(kindInlineBreak, renderInlineBreak)
 	reg.Register(kindCallout, renderCallout)
 	reg.Register(kindDialectBlock, renderDialectBlock)
 	reg.Register(kindEmojiShortcode, renderEmojiShortcode)

@@ -628,6 +628,8 @@ func (session *Session) finishSave(document *Document, next workspace.Snapshot, 
 	document.saved = document.Text()
 	document.encoding.rawChanged = false
 	document.markCleanBaseline()
+	document.persistLists()
+	document.persistFences()
 	if session.Root != "" {
 		if nodes, err := workspace.Scan(session.Root); err == nil {
 			session.Nodes = nodes

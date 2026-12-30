@@ -187,7 +187,7 @@ func paintSelectionFormat(state *model, canvas *gfx.Canvas, palette colors) {
 			return
 		}
 	}
-	if pressed := canvas.Pressed(); state.aiCtrl().proposalCardVisible() || state.aiCtrl().visibleAIBar() != nil || pressed == sourceID || pressed == richInputID || pressed == tableInputID {
+	if pressed := canvas.Pressed(); state.aiCtrl().proposalCardVisible() || state.aiCtrl().visibleAIBar() != nil || pressed == sourceID || pressed == richInputID || pressed == tableInputID || state.selection.drag != nil {
 		return
 	}
 	var selection text.Range
@@ -266,14 +266,8 @@ func paintSelectionFormat(state *model, canvas *gfx.Canvas, palette colors) {
 			return
 		}
 		clip = state.previewRect
-		anchor, ok = renderedFormatSelectionAnchor(state, canvas)
-		selTop, selBottom = anchor.Y, anchor.Y+anchor.Height
+		anchor, selTop, selBottom, ok = renderedFormatSelectionAnchor(state, canvas)
 		firstRow, lastRow = state.selection.first, state.selection.last
-		if lastRow >= 0 && lastRow < len(state.preview.blocks) {
-			if caret, valid := state.preview.blocks[lastRow].view.CaretAt(state.selection.lastOffset); valid {
-				selBottom = max(selBottom, caret.Y+caret.Height)
-			}
-		}
 	case tableInputID:
 		if state.mode != renderedMode || !state.table.active || state.table.input == nil || state.table.tableComposing() {
 			return
@@ -306,6 +300,11 @@ func paintSelectionFormat(state *model, canvas *gfx.Canvas, palette colors) {
 		}
 		if value == state.table.cell.Visible && (!markdownedit.CellTextBoundary(state.table.cell, startByte) || !markdownedit.CellTextBoundary(state.table.cell, endByte)) {
 			return
+		}
+		if state.table.textCanvas != nil {
+			left, right := state.table.caretAtByte(startByte), state.table.caretAtByte(endByte)
+			anchor = left
+			anchor.X = (left.X + right.X) / 2
 		}
 		selTop, selBottom = anchor.Y, anchor.Y+anchor.Height
 		ok = true

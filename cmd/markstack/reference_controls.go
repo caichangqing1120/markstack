@@ -53,15 +53,21 @@ func (rp *referencePaneState) toggleWidth(s *model, pal colors, available, unit 
 	title := s.local("并排阅读", "Side by side")
 	return title, 38 + 5.5*pal.textSize(12)
 }
-
 func (rp *referencePaneState) paintToggle(s *model, c *gfx.Canvas, p colors, caption string, rect ui.Rect) {
+	if rp.chart != nil {
+		label := s.local("文档结构图", "Document Map")
+		if caption != "" {
+			caption = ellipsize(c, label, max(0, rect.Width-34), p.textSize(12))
+		}
+		iconButton(c, refPaneToggleID, icons.DocumentMap, caption, label, rect, true, false, p, s.closeReferencePane)
+		return
+	}
 	label := s.local("并排阅读", "Side-by-side Reading")
 	if rp.open {
 		label = s.local("收起参考栏，保留两处位置", "Hide reference and keep both positions")
 	}
 	iconButton(c, refPaneToggleID, icons.ParallelReading, caption, s.preferences.Shortcuts.Hint(label, keybindings.ViewReference), rect, rp.open, !s.cmdReg().enabled(cmdIDViewPinReference), p, s.toggleReferencePane)
 }
-
 func (rp *referencePaneState) split(s *model, canvas *gfx.Canvas, theme ui.Theme, p colors, bounds ui.Rect) ui.Rect {
 	rp.bounds = bounds
 	rp.windowWidth = s.chrome.viewport.Width
@@ -128,7 +134,6 @@ func (rp *referencePaneState) split(s *model, canvas *gfx.Canvas, theme ui.Theme
 	canvas.HitWithOptions(refPaneDividerID, divider, label, gfx.HitOptions{Role: gfx.RoleSlider, Cursor: cursor, Hint: label})
 	return main
 }
-
 func (rp *referencePaneState) paintHeader(s *model, c *gfx.Canvas, p colors, bounds ui.Rect, ref bool) ui.Rect {
 	local := s.local
 	bar := bounds
@@ -216,7 +221,6 @@ func (rp *referencePaneState) paintHeader(s *model, c *gfx.Canvas, p colors, bou
 	bounds.Height = max(0, bounds.Height-bar.Height)
 	return bounds
 }
-
 func (rp *referencePaneState) sectionTitle(at int) string {
 	i := sort.Search(len(rp.headings), func(i int) bool { return rp.headings[i].Start > at })
 	if i > 0 {
@@ -224,7 +228,6 @@ func (rp *referencePaneState) sectionTitle(at int) string {
 	}
 	return rp.Title
 }
-
 func (rp *referencePaneState) afterLayout(s *model) {
 	rp.stopInput()
 	if focus := (eventRouter{state: s}).activeEditorFocus(); !focus.IsZero() {
@@ -259,6 +262,11 @@ func (rp *referencePaneState) resizeKey(e gfx.KeyEvent) gfx.EventResult {
 }
 
 func (rp *referencePaneState) shortcut(s *model, e gfx.KeyEvent) gfx.EventResult {
+	if rp.chart != nil {
+		if a := rp.chart.Key(e); a.Kind != 0 {
+			return rp.mapAction(s, a)
+		}
+	}
 	if !rp.open || e.Target != refPaneBodyID || e.Release {
 		return gfx.EventResult{}
 	}
@@ -298,7 +306,10 @@ func (rp *referencePaneState) shortcut(s *model, e gfx.KeyEvent) gfx.EventResult
 	return result
 }
 
-func (rp *referencePaneState) pointer(event gfx.PointerEvent) gfx.EventResult {
+func (rp *referencePaneState) pointer(s *model, event gfx.PointerEvent) gfx.EventResult {
+	if rp.chart != nil {
+		return rp.mapAction(s, rp.chart.Pointer(event))
+	}
 	if !rp.open {
 		return gfx.EventResult{}
 	}
@@ -346,6 +357,10 @@ func (rp *referencePaneState) pointer(event gfx.PointerEvent) gfx.EventResult {
 }
 
 func (rp *referencePaneState) trackMain(s *model, bounds ui.Rect) {
+	if s.mode == splitMode && s.session.Current() != nil {
+		a := s.currentReferenceAnchor()
+		rp.highlightByte = a.Byte
+	}
 	cur := s.session.Current()
 	if rp.mainID == cur.ID && rp.mainTarget == nil && rp.mainBounds.Width != bounds.Width && s.mode != editMode && s.viewport.PendingAnchor < 0 && !s.historyReveal {
 		p := s.currentReferenceAnchor()

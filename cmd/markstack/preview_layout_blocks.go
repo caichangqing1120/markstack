@@ -39,7 +39,7 @@ func (view *previewView) layoutBlock(layout *previewBlock, canvas *gfx.Canvas, i
 		}
 		layout.centerX = max(0, (width-canvas.TextWidthStyle(markdownview.Plain(document, index), gfx.TextStyle{Size: size, Weight: weight, Face: style.Face}))/2)
 	}
-	_, layout.inset = markdownListInset(block, style.Size, width)
+	_, layout.inset = view.lists.Inset(index, block, style.Size, width)
 	layout.level = block.Level
 	layout.number = block.Number
 	layout.heading = 0
@@ -133,6 +133,15 @@ func (view *previewView) layoutBlock(layout *previewBlock, canvas *gfx.Canvas, i
 	} else {
 		part := *document
 		part.Blocks = document.Blocks[index : index+1]
+		if block.Kind == markdown.Item {
+			if _, ok := view.lists.Item(index); ok {
+				// A continuation paragraph has the same native text inset without
+				// an extra baked-in marker. Keep the source block immutable.
+				body := *block
+				body.Kind, body.Level = markdown.Paragraph, block.Level+1
+				part.Blocks = []markdown.Block{body}
+			}
+		}
 		blockStyle := style
 		if block.Kind == markdown.Heading {
 			blockStyle.Size, blockStyle.LineHeight, _ = markdownHeadingStyle(block.Level, view.night, style.Size)
@@ -142,9 +151,18 @@ func (view *previewView) layoutBlock(layout *previewBlock, canvas *gfx.Canvas, i
 		centeredHeading := block.Kind == markdown.Heading && index < len(view.centeredHeadings) && view.centeredHeadings[index]
 		layout.technicalEditable = (!edited || !view.composingInline) && view.editableTechnical(spans)
 		if !edited || layout.technicalEditable {
-			nativeInset, extra := markdownListInset(block, style.Size, width)
+			nativeInset, extra := view.lists.Inset(index, block, style.Size, width)
 			inset := float32(block.Quote*14) + nativeInset + extra
-			layout.technical, layout.height = view.layoutTechnicalInline(canvas, spans, blockStyle, width, inset)
+			if block.Kind == markdown.Heading && inlineHasBreak(spans) {
+				blockStyle.Size, blockStyle.LineHeight = markdownHeadingGeometry(block.Level, view.night, style.Size)
+				weight := gfx.WeightSemibold
+				if block.Level == 1 {
+					weight = gfx.WeightBold
+				}
+				layout.technical, layout.height = view.layoutTechnicalInline(canvas, spans, blockStyle, width, inset, gfx.TextStyle{Weight: weight})
+			} else {
+				layout.technical, layout.height = view.layoutTechnicalInline(canvas, spans, blockStyle, width, inset)
+			}
 			layout.technicalEditable = layout.technicalEditable && len(layout.technical) > 0
 		}
 		// Active plain single-span paragraph/list-item is rendered and hit-tested
@@ -161,7 +179,7 @@ func (view *previewView) layoutBlock(layout *previewBlock, canvas *gfx.Canvas, i
 		case len(layout.technical) > 0:
 			needNativeView = !edited && (view.mode == readMode || view.mode == renderedMode)
 		case plainActive:
-			nativeInset, extra := markdownListInset(block, style.Size, width)
+			nativeInset, extra := view.lists.Inset(index, block, style.Size, width)
 			inset := float32(block.Quote*14) + nativeInset + extra
 			available := max(1, width-inset)
 			plainStyle := gfx.TextStyle{Size: blockStyle.Size, Weight: gfx.WeightRegular, Face: blockStyle.Face}
@@ -208,6 +226,10 @@ func (view *previewView) layoutBlock(layout *previewBlock, canvas *gfx.Canvas, i
 			layout.rule = layout.top + layout.height + 5
 			layout.height += 6
 		}
+	}
+	if block.Kind == markdown.Item {
+		// An empty item still needs a full line for its marker and caret.
+		layout.height = max(layout.height, layout.lineHeight)
 	}
 	layout.baseHeight = layout.height
 	if canStoreCache {

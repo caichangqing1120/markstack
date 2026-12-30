@@ -13,34 +13,31 @@ func (state *model) parseMarkdownProjectionWithBlocks(source string) []markdowne
 	previous := state.preview.sourceSnapshot
 	state.preview.sourceSnapshot = nil
 	state.preview.typingBuffer = markdownedit.TypingBuffer{}
-	_, hasMetadata := markdownsyntax.Metadata(source)
-	if !hasMetadata && !markdownview.HasTechnicalSyntax(source) {
-		state.preview.inlineSource, state.preview.sourceInlines = "", nil
-		markdownview.ParseFresh(&state.parsed, source)
-		state.preview.formulas, state.preview.displayMath = nil, nil
-		markdownview.RestoreHeadingLeadingSpaces(&state.parsed, source)
-		state.preview.centeredHeadings = markdownview.CenteredHeadings(&state.parsed, source)
-		if (state.mode == splitMode || state.mode == renderedMode) && len(source) >= editorcore.LocalIncrementalThreshold {
-			d := state.session.Current()
-			if d != nil && !d.ReadOnly() && !d.Composing() && source == d.CommittedText() {
-				if previous == nil || state.preview.documentID != d.ID || !bytesEqualString(previous.Source, source) {
-					previous = markdownedit.ParseSnapshot([]byte(source))
-				}
-				state.preview.sourceSnapshot = previous
-				if state.mode == splitMode {
-					state.preview.splitRevision = d.Editor.TrackEdits()
-				}
-				return previous.Blocks
+	_, metadata := markdownsyntax.Metadata(source)
+	technical, large := metadata || markdownview.HasTechnicalSyntax(source), len(source) >= editorcore.LocalIncrementalThreshold
+	if state.session != nil && (state.mode == renderedMode || state.mode == splitMode && !technical && large) {
+		if d := state.session.Current(); d != nil && !d.ReadOnly() && !d.Composing() && source == d.CommittedText() {
+			var cmd *markdownedit.Snapshot
+			if state.preview.documentID != d.ID {
+				previous = nil
+			}
+			if state.mode == renderedMode && state.rich.documentID == d.ID {
+				cmd = state.rich.commandSnapshot
+			}
+			state.preview.sourceSnapshot = markdownview.FrameSnapshot(source, previous, cmd, technical, large)
+			if state.mode == splitMode {
+				state.preview.splitRevision = d.Editor.TrackEdits()
 			}
 		}
-		return markdownedit.Parse([]byte(source))
 	}
-	projection := markdownedit.ParseProjection([]byte(source))
-	state.preview.inlineSource, state.preview.sourceInlines = source, projection.Inlines
-	state.preview.formulas, state.preview.displayMath = markdownview.Project(&state.parsed, source, projection.Technical)
-	markdownview.RestoreHeadingLeadingSpaces(&state.parsed, source)
+	p, formulas, display := markdownview.ProjectFrame(&state.parsed, source, state.preview.sourceSnapshot, technical)
+	state.preview.formulas, state.preview.displayMath = formulas, display
+	state.preview.inlineSource, state.preview.sourceInlines = "", nil
+	if technical {
+		state.preview.inlineSource, state.preview.sourceInlines = source, p.Inlines
+	}
 	state.preview.centeredHeadings = markdownview.CenteredHeadings(&state.parsed, source)
-	return projection.Blocks
+	return p.Blocks
 }
 
 func (preview *previewView) parseInlines(source string) []markdownedit.InlineSpan {

@@ -18,6 +18,7 @@ func TestSafeRenderedInlinePatchPreservesBlocks(t *testing.T) {
 		command                                       formatCommand
 		block                                         int
 	}{
+		{"heading code", "# Alpha beta\n", "beta", "", "# Alpha `beta`\n", cmdInlineCode, 0},
 		{"heading bold", "# Alpha beta\n", "beta", "", "# Alpha **beta**\n", cmdBold, 0},
 		{"quote italic", "> Alpha beta\n", "beta", "", "> Alpha *beta*\n", cmdItalic, 0},
 		{"list code", "- Alpha beta\n", "beta", "", "- Alpha `beta`\n", cmdInlineCode, 0},
@@ -182,6 +183,7 @@ func TestSafeRenderedInlinePatchRejectsUncertainMarkup(t *testing.T) {
 		{"unsafe link URL", "> Alpha beta\n", cmdLink},
 		{"heading link stays read-only", "# Alpha beta\n", cmdLink},
 		{"heading code stays read-only", "# Alpha beta\n", cmdInlineCode},
+		{"heading code cannot swallow a line break", "# Alpha<br>beta\n", cmdInlineCode},
 		{"task checkbox stays read-only", "- [ ] Alpha beta\n", cmdBold},
 		{"list parent with children", "- Alpha beta\n  - Child\n", cmdBold},
 	} {

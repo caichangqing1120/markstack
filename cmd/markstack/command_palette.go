@@ -101,7 +101,7 @@ func classifyPaletteCommand(id commandID) paletteCategory {
 	case cmdIDViewSidebar, cmdIDViewFormatBar, cmdIDViewOutline,
 		cmdIDViewTypewriter, cmdIDViewFocus, cmdIDViewZen, cmdIDViewQuickCapture,
 		cmdIDViewRendered, cmdIDViewSource, cmdIDViewSplit, cmdIDViewRead,
-		cmdIDViewPresentation, cmdIDViewPinReference,
+		cmdIDViewPresentation, cmdIDViewDocumentMap, cmdIDViewPinReference,
 		cmdIDViewTypographyLint, cmdIDViewNewWindow,
 		cmdIDNavBack, cmdIDNavForward:
 		return paletteCatView
@@ -222,6 +222,9 @@ func decoratedPaletteEntry(reg commandRegistry, id commandID) paletteEntry {
 	entry := reg.paletteEntry(id)
 	entry.command = id
 	entry.category = classifyPaletteCommand(id)
+	if id == cmdIDViewDocumentMap {
+		entry.aliases = "思维导图 结构 导航 章节 大纲 mind map outline headings"
+	}
 	if id == cmdIDViewPinReference {
 		entry.aliases = "对照 对照栏 分屏 分栏 多开 同一文件 双栏 双窗口 side by side split reference compare open beside"
 	}
@@ -310,6 +313,9 @@ func (p paletteController) commands() []paletteEntry {
 				run:      func() { state.aiCtrl().runAIDocumentAction(idx) },
 			})
 		}
+	}
+	if reg.visible(cmdIDViewDocumentMap) {
+		commands = append(commands, decoratedPaletteEntry(reg, cmdIDViewDocumentMap))
 	}
 	if reg.visible(cmdIDViewVaultGraph) {
 		commands = append(commands, decoratedPaletteEntry(reg, cmdIDViewVaultGraph))

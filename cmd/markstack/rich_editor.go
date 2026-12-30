@@ -82,6 +82,10 @@ func (rich *renderedEditor) replaceVisible(value string) ([]byte, error) {
 }
 
 func (state *model) activateRendered(index int) gfx.EventResult {
+	return state.activateRenderedBlock(index, nil, nil)
+}
+
+func (state *model) activateRenderedBlock(index int, blocks []markdownedit.Block, mapping []int) gfx.EventResult {
 	current := state.session.Current()
 	if current == nil || index < 0 || index >= len(state.parsed.Blocks) {
 		return gfx.EventResult{}
@@ -95,22 +99,19 @@ func (state *model) activateRendered(index int) gfx.EventResult {
 	if !(activeSurfaceController{state: state}).ActivateExclusive(surfaceRich) {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: state.focusRequest}
 	}
-	state.chrome.headingMenuOpen = false
-	state.chrome.linkOpen = false
 	docText := current.Text()
-	var blocks []markdownedit.Block
-	var mapping []int
-	if state.preview.source == docText && len(state.preview.sourceBlocks) > 0 {
-		blocks = state.preview.sourceBlocks
-		if len(state.preview.mapping) == len(state.parsed.Blocks) {
-			mapping = state.preview.mapping
+	if mapping == nil {
+		if state.preview.documentID == current.ID && state.preview.source == docText && len(state.preview.sourceBlocks) > 0 {
+			blocks, mapping = state.preview.sourceBlocks, state.preview.mapping
 		} else {
+			blocks = markdownedit.Parse([]byte(docText))
+		}
+		if len(mapping) != len(state.parsed.Blocks) {
 			mapping = markdownview.Mapping(&state.parsed, blocks)
 		}
-	} else {
-		blocks = markdownedit.Parse([]byte(docText))
-		mapping = markdownview.Mapping(&state.parsed, blocks)
 	}
+	state.chrome.headingMenuOpen = false
+	state.chrome.linkOpen = false
 	if mapping[index] < 0 {
 		state.deactivateRenderedView(current)
 		state.rich.virtualBlock.emptyTarget = nil
@@ -119,7 +120,7 @@ func (state *model) activateRendered(index int) gfx.EventResult {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: renderedModeID}
 	}
 	block := blocks[mapping[index]]
-	prevLocator := state.rich.locatorCache
+	prevLocator, snap := state.rich.locatorCache, state.rich.commandSnapshot
 	state.rich = renderedEditor{
 		active: true, index: index, sourceIndex: mapping[index], documentID: current.ID, source: docText,
 		block: block, input: text.NewEditor(block.Visible),
@@ -127,7 +128,9 @@ func (state *model) activateRendered(index int) gfx.EventResult {
 	if prevLocator.locatorFor(current.ID, docText) != nil {
 		state.rich.locatorCache = prevLocator
 	}
-	if snap := state.preview.sourceSnapshot; snap != nil && state.preview.documentID == current.ID && bytesEqualString(snap.Source, docText) {
+	if snap != nil && bytesEqualString(snap.Source, docText) {
+		state.rich.commandSnapshot = snap
+	} else if snap := state.preview.sourceSnapshot; snap != nil && state.preview.documentID == current.ID && bytesEqualString(snap.Source, docText) {
 		state.rich.commandSnapshot = snap
 	}
 	state.rich.input.MoveTo(utf8.RuneCountInString(block.Visible), false)
@@ -305,7 +308,11 @@ func virtualBlockSource(rich *renderedEditor, value string) ([]byte, error) {
 }
 
 func (rich *renderedEditor) virtualListRow(parsed *markdown.Document) bool {
-	return rich.active && rich.virtual && rich.block.Kind == markdownedit.ListItem && rich.input.String() == "" && rich.index >= 0 && rich.index < len(parsed.Blocks) && parsed.Blocks[rich.index].Kind == markdown.Item && markdownview.Plain(parsed, rich.index) == ""
+	// Marked text belongs to the empty source row. Using the live input
+	// here would insert a second paragraph until the IME commits.
+	return rich.active && rich.virtual && rich.block.Kind == markdownedit.ListItem && rich.block.Visible == "" &&
+		rich.index >= 0 && rich.index < len(parsed.Blocks) && parsed.Blocks[rich.index].Kind == markdown.Item &&
+		markdownview.Plain(parsed, rich.index) == ""
 }
 
 func syncPendingRenderedForSelection(state *model) {

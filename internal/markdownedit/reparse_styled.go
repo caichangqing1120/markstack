@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"strings"
 	"unicode/utf8"
+
+	"markstack/internal/markdownsyntax"
 )
 
 // PlanOrdinaryBlockPatch maps a visible edit back to the exact source range.
@@ -92,39 +94,22 @@ func planLiteralInlinePatch(source []byte, block Block, visibleText string) (Sou
 		return SourcePatch{Start: block.Start, End: block.Start, Text: ""}, true
 	}
 	cell := Cell{Start: block.Start, End: block.End, Visible: block.Visible, inline: block.literalInline}
-	if !CellTextBoundary(cell, start) || !CellTextBoundary(cell, end) ||
-		strings.ContainsAny(visibleText[start:newEnd], "\r\n") || strings.ContainsAny(block.Visible[start:end], "\r\n") {
+	if !CellTextBoundary(cell, start) || !CellTextBoundary(cell, end) || strings.ContainsAny(visibleText[start:newEnd], "\r\n") {
 		return SourcePatch{}, false
 	}
-	from, to := literalCellSourceOffset(cell, start), literalCellSourceOffset(cell, end)
-	if start < end {
-		for _, unit := range block.literalInline.units {
-			if start >= unit.visibleStart && start < unit.visibleEnd {
-				from = unit.start
-				break
-			}
-		}
-	}
+	from, to, _ := CellEditRange("", cell, start, end)
 	if from < block.Start || to > block.End || from > to {
 		return SourcePatch{}, false
 	}
+	// Replacing a displayed newline may consume a whole br atom, never a
+	// physical line ending, a continuation prefix or a hidden style marker.
+	if strings.ContainsAny(block.Visible[start:end], "\r\n") {
+		raw := source[from:to]
+		if block.Visible[start:end] != "\n" || len(raw) == 0 || markdownsyntax.InlineBreakWidth(string(raw)) != len(raw) {
+			return SourcePatch{}, false
+		}
+	}
 	return SourcePatch{Start: from, End: to, Text: visibleText[start:newEnd]}, true
-}
-
-func literalCellSourceOffset(cell Cell, visible int) int {
-	units := cell.inline.units
-	for _, unit := range units {
-		if visible <= unit.visibleStart {
-			return unit.start
-		}
-		if visible <= unit.visibleEnd {
-			return unit.end
-		}
-	}
-	if len(units) == 0 {
-		return cell.Start
-	}
-	return units[len(units)-1].end
 }
 
 // styledBlockLocalSafe is the conservative escape hatch for block-local edits.

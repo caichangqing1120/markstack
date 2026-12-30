@@ -25,11 +25,11 @@ func (a Access) ReferenceImages(ctx context.Context, destinations []string, rema
 		if err != nil || !imagecodec.ValidDimensions(w, h) || w > remaining/4/h || ctx.Err() != nil {
 			continue
 		}
-		decoded, err := imagecodec.DecodePreview(data)
-		if err != nil || len(decoded.Pix) > remaining {
+		decoded, err := imagecodec.DecodeAnimatedPreview(data, remaining)
+		if err != nil || decoded.PixelBytes() > remaining {
 			continue
 		}
-		remaining -= len(decoded.Pix)
+		remaining -= decoded.PixelBytes()
 		out[dest] = decoded
 	}
 	return out

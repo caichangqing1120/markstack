@@ -94,6 +94,10 @@ func (state *model) runNativeMarkdownFormat(cmd formatCommand) bool {
 		return false
 	}
 	b := locator.Blocks[i]
+	if b.List != nil && (cmd == cmdBullet || cmd == cmdOrdered || cmd == cmdTask) && b.List.HasOtherBlocks {
+		state.message = command.ErrorText(state.effectiveLocale(), markdownedit.ErrReadOnlyBlock)
+		return false
+	}
 	switch b.Kind {
 	case markdownedit.Paragraph, markdownedit.Heading, markdownedit.ListItem, markdownedit.Quote:
 	default:

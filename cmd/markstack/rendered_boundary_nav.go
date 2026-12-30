@@ -2,7 +2,6 @@ package main
 
 import (
 	"strings"
-	"unicode/utf8"
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/markdown"
@@ -84,30 +83,23 @@ func (state *model) enterRenderedBlock(index int, atEnd bool) gfx.EventResult {
 }
 
 func (state *model) enterRenderedBlockVertical(index int, fromUp bool) gfx.EventResult {
-	col := -1
-	if state.rich.active && state.rich.input != nil {
-		if !(fromUp && state.rich.virtual && state.rich.input.RuneCount() == 0) {
-			value := state.rich.input.String()
-			caret := byteOffsetOfRune(value, state.rich.input.Caret())
-			lineStart := strings.LastIndexByte(value[:caret], '\n') + 1
-			col = utf8.RuneCountInString(value[lineStart:caret])
-		}
+	rich := &state.rich
+	if !rich.active || rich.input == nil || (fromUp && rich.virtual && rich.input.RuneCount() == 0) {
+		return state.enterRenderedBlock(index, fromUp)
+	}
+	current, ok := rich.CaretBounds()
+	goal := current.X
+	if rich.wrapCache.goalActive && rich.wrapCache.goalCaret == rich.input.ByteOffset(rich.input.Caret()) {
+		goal, ok = rich.wrapCache.goalX, true
 	}
 	res := state.enterRenderedBlock(index, fromUp)
-	if state.rich.active && state.rich.input != nil && col >= 0 {
-		targetVal := state.rich.input.String()
-		targetRunes := state.rich.input.RuneCount()
-		targetPos := min(col, targetRunes)
+	if ok && rich.active && rich.index == index && rich.input != nil && res.Handled {
+		// The new block's first layout resolves the nearest visual column.
+		rich.wrapCache.goalActive, rich.wrapCache.goalX = true, goal
+		rich.wrapCache.goalCaret = -1
 		if fromUp {
-			if lastNL := strings.LastIndexByte(targetVal, '\n'); lastNL >= 0 {
-				lineBase := utf8.RuneCountInString(targetVal[:lastNL+1])
-				lineLen := targetRunes - lineBase
-				targetPos = lineBase + min(col, lineLen)
-			}
+			rich.wrapCache.goalCaret = -2
 		}
-		state.rich.input.MoveTo(targetPos, false)
-		state.rich.caretByte = byteOffsetOfRune(targetVal, targetPos)
-		state.rich.caretState.upstream = false
 	}
 	return res
 }

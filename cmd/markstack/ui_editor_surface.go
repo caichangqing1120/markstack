@@ -17,6 +17,7 @@ import (
 )
 
 func (state *model) paintDocument(canvas *gfx.Canvas, theme ui.Theme, palette colors, bounds ui.Rect) {
+	state.reportListSaveWarning(state.session.Current())
 	if !state.reading.Selection.Empty() && !readingSelectionValid(&state.reading, state.mode, state.session.Current()) {
 		state.reading.Selection.Clear()
 		state.reading.Dragging = false
@@ -228,7 +229,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		activeTable = &state.table
 	}
 	var marked text.Range
-	composing := state.rich.input != nil && state.rich.richComposing()
+	composing := state.rich.input != nil && state.rich.richComposing() && !state.rich.needsPlaceholder(&state.parsed)
 	if composing {
 		marked, _ = state.rich.input.Composition()
 	}
@@ -236,7 +237,6 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	if state.mode == renderedMode && state.rich.active && !state.rich.needsPlaceholder(&state.parsed) && state.rich.documentID == current.ID {
 		editingInline = state.rich.index
 	}
-	cacheable := !state.rich.needsPlaceholder(&state.parsed) && state.selection.anchorVirtual == nil
 	formatted := state.mode == renderedMode && state.chrome.formatBarRect.Height > 0
 	key := state.preview.typographyKey(state, canvas, current.ID, current.Path, source, width, readingSize, state.mode, editingInline, formatted)
 	if composing {
@@ -263,11 +263,11 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		key.codeBlockWrap, key.codeBlockLineNums = wrap, lineNumbers
 		key.codeBlockLines = activeCodeBlockVisualLines(canvas, theme, codeVal, width, state.preferences.CodeFontSize(), state.codeFace(), state.preferences.TabWidth(), wrap, lineNumbers)
 	}
-	if !cacheable || state.preview.layoutKey != key || state.media.markdownBlocks == nil {
+	if state.preview.layoutKey != key || state.media.markdownBlocks == nil {
 		if !composing && state.tryApplyLocalPreviewPatch(canvas, current, source, width, readingSize, bodyLineHeight, key) {
 			state.preview.compBaseline = compositionProjectionBaseline{}
 			state.preview.layoutKey = key
-		} else if composing && cacheable && state.preview.tryApplyLocalCompositionProjection(
+		} else if composing && state.preview.tryApplyLocalCompositionProjection(
 			canvas,
 			state.markdownStyle(readingSize, bodyLineHeight),
 			&state.parsed,
@@ -307,6 +307,15 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 			state.preview.sourceBlocks = sourceBlocks
 			markdownview.NormalizeTasks(&state.parsed, sourceBlocks)
 			state.projectRenderedComposition()
+			sheet := state.preview.lists.Sheet
+			if source != current.Text() || composing && (sheet == nil || sheet.Source != source) {
+				sheet = nil
+			} else if !composing {
+				sheet = current.ListView(state.settingsStore, state.preferences, sourceBlocks)
+			}
+			// A full layout during preedit still needs the committed levels.
+			// Reuse the matching sheet without journaling uncommitted text.
+			state.preview.lists.Bind(&state.parsed, sheet)
 			images := state.markdownPreviewImagesForSource(current, source)
 			state.preview.night = state.dark
 			state.preview.topOffset = 0
@@ -327,9 +336,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 				}
 				state.preview.taskMarkers = append(state.preview.taskMarkers, previewTaskMarker{index: index, checked: block.Checked, label: state.local("任务 ", "Task ") + markdownview.Plain(&state.parsed, index)})
 			})
-			if cacheable {
-				state.preview.layoutKey = key
-			}
+			state.preview.layoutKey = key
 		}
 	}
 	activeTableIdx, activeCodeIdx, activeRichIdx := -1, -1, -1
@@ -344,6 +351,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	}
 	state.preview.ensureVisibleLaidOut(canvas, state.previewScroll, bounds.Height, activeTableIdx, activeCodeIdx, activeRichIdx)
 	sourceBlocks := state.preview.sourceBlocks
+	state.preview.lists.Preview(state.chrome.formatMenu.list)
 	if activeTable != nil && activeTable.renderedIndex < len(state.preview.blocks) && state.preview.blocks[activeTable.renderedIndex].kind == markdown.Table {
 		layout := &state.preview.blocks[activeTable.renderedIndex]
 		activeTable.columns = append(activeTable.columns[:0], layout.table.columns...)
@@ -374,7 +382,7 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 	if state.mode == renderedMode && state.rich.active && !state.rich.needsPlaceholder(&state.parsed) && state.rich.documentID == current.ID && state.rich.index >= 0 && state.rich.index < len(state.preview.blocks) {
 		index := state.rich.index
 		block := &state.parsed.Blocks[index]
-		textInset, size, weight := renderedTextGeometry(&state.parsed, index, ui.Rect{Width: width}, state.dark, readingSize)
+		textInset, size, weight := state.preview.renderedTextGeometry(&state.parsed, index, ui.Rect{Width: width}, state.dark, readingSize)
 		textInset -= state.rich.revealedTaskInset(&state.parsed, index, width, readingSize)
 		lineHeight := bodyLineHeight
 		if block.Kind == markdown.Heading {
@@ -413,10 +421,11 @@ func (state *model) paintPreview(canvas *gfx.Canvas, theme ui.Theme, palette col
 		virtualIndex, virtualDepth = state.selection.anchorIndex, state.selection.anchorVirtual.Depth
 	}
 	if virtualIndex >= 0 && virtualIndex <= len(state.preview.blocks) {
-		state.preview.layoutKey = previewLayoutKey{}
 		paragraphGap := markdownParagraphGap(state.dark, 0)
 		gap := float32(virtualDepth)*(bodyLineHeight+paragraphGap) + textHeight + paragraphGap
-		state.preview.shiftBlocks(virtualIndex, gap)
+		state.preview.reserveGap(virtualIndex, gap)
+	} else {
+		state.preview.reserveGap(0, 0)
 	}
 	state.anchorInlineReveal(canvas, bounds)
 	restoreTableLayoutAnchor(state, bounds, current)
@@ -579,14 +588,12 @@ func (view *previewView) typographyKey(state *model, canvas *gfx.Canvas, id int,
 	view.bodyFont = state.preferences.BodyFont
 	view.equalTableColumns = !state.preferences.TableAutoWidth
 	view.codeTabSize = state.preferences.TabWidth()
-	view.unorderedListStyle = listMarkerStyle(state, false)
-	view.orderedListStyle = listMarkerStyle(state, true)
 	view.fontFace, view.codeFace, view.codeSize = state.bodyFace(), state.codeFace(), state.preferences.CodeFontSize()
 	view.cjkVisualSpacing = state.preferences.CJKVisualSpacing
 	return previewLayoutKey{
 		documentID: id, path: path, source: source,
 		width: width, size: readingSize, scale: canvas.PixelScale(), readingTheme: state.preferences.ReadingTheme, night: state.dark, mode: mode, editingInline: editingInline,
-		lineSpacing: state.preferences.LineSpacing, editorWidth: state.preferences.EditorWidth, bodyFont: state.preferences.BodyFont, unorderedListStyle: view.unorderedListStyle, orderedListStyle: view.orderedListStyle, formatted: formatted, cjkSpacing: state.preferences.CJKVisualSpacing,
+		lineSpacing: state.preferences.LineSpacing, editorWidth: state.preferences.EditorWidth, bodyFont: state.preferences.BodyFont, formatted: formatted, cjkSpacing: state.preferences.CJKVisualSpacing,
 		fontFace: state.bodyFace(), codeFace: state.codeFace(), codeSize: state.preferences.CodeFontSize(), fontGeneration: canvas.FontGeneration(),
 		equalTableColumns: !state.preferences.TableAutoWidth, codeTabSize: state.preferences.TabWidth(),
 		uiLocale: string(state.effectiveLocale()),

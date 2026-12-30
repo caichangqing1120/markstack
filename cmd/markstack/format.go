@@ -50,10 +50,13 @@ func (state *model) formatControlCompositionFocus(target gfx.ID) gfx.ID {
 		return state.pendingFormatCompositionFocus()
 	}
 	switch target {
-	case boldBlockID, italicBlockID, strikeBlockID, linkBlockID, headingMenuID, linkApplyID, gutterMenuBackdrop:
+	case formatBulletPickerID, formatOrderedPickerID, formatBulletListID, formatOrderedListID, boldBlockID, italicBlockID, strikeBlockID, linkBlockID, headingMenuID, linkApplyID, gutterMenuBackdrop:
 		return state.pendingFormatCompositionFocus()
 	}
 	_, heading := target.In(headingLevels)
+	if _, ok := target.In(listMarkerButtons); ok {
+		return state.pendingFormatCompositionFocus()
+	}
 	_, structure := target.In(blockFormats)
 	_, table := target.In(tableActions)
 	_, task := target.In(taskChecks)

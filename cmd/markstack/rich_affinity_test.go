@@ -83,7 +83,7 @@ func TestRenderedInteriorLineEdgesKeepVisualAffinity(t *testing.T) {
 			rows := affinityPaintedRows(t, state, canvas, test.visible)
 			active := func() markdownedit.Span {
 				if state.rich.markers != nil {
-					return state.rich.markers.projection.Active
+					return state.rich.markers.Projection.Active
 				}
 				return markdownedit.Span{}
 			}

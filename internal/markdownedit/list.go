@@ -2,6 +2,7 @@ package markdownedit
 
 import (
 	"bytes"
+	"strconv"
 	"strings"
 
 	"github.com/yuin/goldmark/ast"
@@ -11,6 +12,8 @@ import (
 type ListMarker struct {
 	Line, Start, Content, Depth int
 	Parent, Previous            int
+	Ordinal                     int  // position from the list's declared start, -1 for bullets
+	HasOtherBlocks              bool // Changing the marker width would also reparent these blocks.
 }
 
 func countListBlocks(source []byte, list *ast.List, parent int) int {
@@ -37,6 +40,7 @@ func countListBlocks(source []byte, list *ast.List, parent int) int {
 
 func appendList(blocks []Block, source []byte, list *ast.List, fingerprint [32]byte, depth, parent int) []Block {
 	previous := -1
+	number := list.Start
 	for item := list.FirstChild(); item != nil; item = item.NextSibling() {
 		marker, ok := listMarkerAt(source, item.Pos())
 		if !ok || marker.Line <= parent {
@@ -45,6 +49,11 @@ func appendList(blocks []Block, source []byte, list *ast.List, fingerprint [32]b
 			continue
 		}
 		marker.Depth, marker.Parent, marker.Previous = depth, parent, previous
+		marker.Ordinal = -1
+		if list.IsOrdered() {
+			marker.Ordinal = number
+			number++
+		}
 		previous = marker.Line
 		child := item.FirstChild()
 		block := Block{Kind: ListItem, Start: marker.Content, End: marker.Content, Editable: true, source: fingerprint}
@@ -58,6 +67,7 @@ func appendList(blocks []Block, source []byte, list *ast.List, fingerprint [32]b
 		}
 		for sibling := child; sibling != nil; sibling = sibling.NextSibling() {
 			if _, nested := sibling.(*ast.List); !nested {
+				marker.HasOtherBlocks = true
 				block.Editable = false
 				break
 			}
@@ -171,6 +181,16 @@ func PatchListIndent(source []byte, block Block, outdent bool) (SourcePatch, int
 		}
 	}
 	var replacement strings.Builder
+	ordinal := 1
+	if outdent && peerMarker.Ordinal >= 0 {
+		ordinal = peerMarker.Ordinal + 1
+	} else if !outdent && marker.Ordinal >= 0 {
+		for _, child := range blocks {
+			if m := child.List; m != nil && m.Parent == parent && m.Line < marker.Line {
+				ordinal = max(1, m.Ordinal+1)
+			}
+		}
+	}
 	positions := make(map[int]int)
 	targetLine := marker.Line
 	if end > branchEnd {
@@ -204,20 +224,30 @@ func PatchListIndent(source []byte, block Block, outdent bool) (SourcePatch, int
 			}
 			positions[cursor] = marker.Line + replacement.Len()
 			replacement.WriteString(strings.Repeat(" ", indent))
-			if !outdent && cursor == marker.Line {
-				// An indented ordered item counts within its new level, which
-				// starts at 1, not from the number it had one level up.
-				digits := content
-				for digits < lineEnd && source[digits] >= '0' && source[digits] <= '9' {
-					digits++
+			if cursor == marker.Line {
+				// An empty leaf returning to its parent's level continues
+				// that list. Keeping the child delimiter can absorb an
+				// unrelated list immediately below the parent.
+				style := marker
+				if outdent && !block.Task && block.Start == block.End && block.End == marker.Content && branchEnd == lineEnd {
+					style = peerMarker
 				}
-				if digits > content && digits < lineEnd && (source[digits] == '.' || source[digits] == ')') {
-					replacement.WriteByte('1')
-					// Children are indented relative to the body, so account for
-					// any digits removed from the parent's marker as well.
-					change += 1 - (digits - content)
-					content = digits
+				token := bytes.TrimRight(source[style.Start:style.Content], " \t")
+				width := len(bytes.TrimRight(source[marker.Start:marker.Content], " \t"))
+				if len(token) == 0 || width == 0 {
+					return SourcePatch{}, 0, ErrReadOnlyBlock
 				}
+				begin := replacement.Len()
+				if style.Ordinal >= 0 {
+					number := strconv.Itoa(ordinal)
+					if len(number) > 9 {
+						return SourcePatch{}, 0, ErrReadOnlyBlock
+					}
+					replacement.WriteString(number)
+				}
+				replacement.WriteByte(token[len(token)-1])
+				change += replacement.Len() - begin - width
+				content += width
 			}
 			replacement.Write(source[content:lineEnd])
 		}
@@ -228,8 +258,14 @@ func PatchListIndent(source []byte, block Block, outdent bool) (SourcePatch, int
 		value = strings.TrimSuffix(value, lineEndingBefore(source, branchEnd))
 	}
 	patch := SourcePatch{Start: marker.Line, End: end, Text: value}
-	if target, ok := verifyListMove(patch, source, blocks, items, positions, marker.Line, targetLine, parent, depth); ok {
-		return patch, target, nil
+	// Keep new empty first children portable, even though the canvas can
+	// recover a compact marker from an earlier version.
+	needsGap := !outdent && block.Visible == "" && !block.Task && peer.End < marker.Line &&
+		string(source[peer.End:marker.Line]) == lineEndingBefore(source, marker.Line)
+	if !needsGap {
+		if target, ok := verifyListMove(patch, source, blocks, items, positions, marker.Line, targetLine, parent, depth); ok {
+			return patch, target, nil
+		}
 	}
 	ending := lineEndingBefore(source, marker.Line)
 	if ending != "" {
@@ -310,7 +346,13 @@ func textListBranchEnd(source []byte, line int) (int, bool) {
 				collect = func(child ast.Node) {
 					if child.Type() == ast.TypeBlock {
 						switch child.(type) {
-						case *ast.List, *ast.ListItem, *ast.Paragraph, *ast.TextBlock:
+						case *ast.ListItem:
+							// A newly created empty child has no paragraph lines.
+							// Its marker still belongs to its parent's subtree.
+							if m, ok := listMarkerAt(source, child.Pos()); ok {
+								end = max(end, nextLine(source, m.Line))
+							}
+						case *ast.List, *ast.Paragraph, *ast.TextBlock:
 						default:
 							safe = false
 						}
@@ -341,6 +383,18 @@ func textListBranchEnd(source []byte, line int) (int, bool) {
 }
 
 func ExitEmptyList(source []byte, block Block) (SourcePatch, error) {
+	return exitEmptyList(source, block, nil)
+}
+
+// ExitEmptyList uses the same validated revision for the item and its children.
+func (s *Snapshot) ExitEmptyList(i int) (SourcePatch, error) {
+	if s == nil || i < 0 || i >= len(s.Blocks) {
+		return SourcePatch{}, ErrStaleBlock
+	}
+	return exitEmptyList(s.Source, s.Blocks[i], s.Blocks)
+}
+
+func exitEmptyList(source []byte, block Block, blocks []Block) (SourcePatch, error) {
 	if sourceFingerprint(source) != block.source {
 		return SourcePatch{}, ErrStaleBlock
 	}
@@ -350,7 +404,10 @@ func ExitEmptyList(source []byte, block Block) (SourcePatch, error) {
 	start := block.List.Line
 	end := nextLine(source, start)
 	ending := lineEndingBefore(source, end)
-	for _, candidate := range Parse(source) {
+	if blocks == nil {
+		blocks = Parse(source)
+	}
+	for _, candidate := range blocks {
 		if candidate.List != nil && candidate.List.Parent == start {
 			return SourcePatch{}, ErrReadOnlyBlock
 		}

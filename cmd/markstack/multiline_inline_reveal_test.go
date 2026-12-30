@@ -77,7 +77,7 @@ func TestMultilineInlineRevealParagraphAndQuote(t *testing.T) {
 			if state.rich.markers == nil {
 				t.Fatal("expected marker view on styled multiline/quote block")
 			}
-			if got := state.rich.markers.projection.Value; got != tc.wantCollapsed {
+			if got := state.rich.markers.Projection.Value; got != tc.wantCollapsed {
 				t.Fatalf("collapsed projection = %q, want %q", got, tc.wantCollapsed)
 			}
 
@@ -93,10 +93,10 @@ func TestMultilineInlineRevealParagraphAndQuote(t *testing.T) {
 			if err := driver.Pump(); err != nil {
 				t.Fatal(err)
 			}
-			if state.rich.markers == nil || state.rich.markers.projection.Value != tc.wantRevealed {
+			if state.rich.markers == nil || state.rich.markers.Projection.Value != tc.wantRevealed {
 				var got string
 				if state.rich.markers != nil {
-					got = state.rich.markers.projection.Value
+					got = state.rich.markers.Projection.Value
 				}
 				t.Fatalf("revealed projection = %q, want %q", got, tc.wantRevealed)
 			}

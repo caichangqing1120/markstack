@@ -65,18 +65,42 @@ func restoreRenderedTextSelection(state *model, sel editing.Selection) bool {
 	return true
 }
 
-func renderedFormatSelectionAnchor(state *model, canvas *gfx.Canvas) (gfx.Rect, bool) {
-	selection := state.selection
-	if !selection.active || selection.first < 0 || selection.first >= len(state.preview.blocks) || selection.last >= len(state.preview.blocks) {
-		return gfx.Rect{}, false
+// A selection can extend far beyond the viewport. Only use measured
+// on-screen endpoints. A clipped first line places actions below the last.
+func renderedFormatSelectionAnchor(state *model, canvas *gfx.Canvas) (gfx.Rect, float32, float32, bool) {
+	sel, clip := state.selection, state.previewRect
+	caret := func(index, off int) (gfx.Rect, bool) {
+		if index < 0 || index >= len(state.preview.blocks) {
+			return gfx.Rect{}, false
+		}
+		b := &state.preview.blocks[index]
+		if b.folded || b.lazyPending || b.previewBlockContent == nil {
+			return gfx.Rect{}, false
+		}
+		y := clip.Y + previewTopInset - state.previewScroll + b.top
+		if y >= clip.Y+clip.Height || y+b.height <= clip.Y {
+			return gfx.Rect{}, false
+		}
+		var r gfx.Rect
+		var ok bool
+		if len(b.technical) > 0 {
+			r, ok = b.technicalCaret(canvas, off, false), true
+		} else {
+			r, ok = b.view.CaretAt(off)
+		}
+		return r, ok && contains(clip, gfx.Point{X: r.X, Y: r.Y})
 	}
-	first, ok := state.preview.blocks[selection.first].view.CaretAt(selection.firstOffset)
-	last, lastOK := state.preview.blocks[selection.last].view.CaretAt(selection.lastOffset)
-	if !ok || !lastOK {
-		return gfx.Rect{}, false
+	first, start := caret(sel.first, sel.firstOffset)
+	last, end := caret(sel.last, sel.lastOffset)
+	if !start && !end {
+		return gfx.Rect{}, 0, 0, false
 	}
-	if !contains(state.previewRect, gfx.Point{X: first.X, Y: first.Y}) {
-		first = last
+	if !start {
+		return last, clip.Y, last.Y + last.Height, true
 	}
-	return first, contains(state.previewRect, gfx.Point{X: first.X, Y: first.Y})
+	bottom := clip.Y + clip.Height
+	if end {
+		bottom = last.Y + last.Height
+	}
+	return first, first.Y, bottom, true
 }

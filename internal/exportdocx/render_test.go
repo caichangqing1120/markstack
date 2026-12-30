@@ -278,7 +278,7 @@ func TestM14MarkdownCalloutsInlineAndMetadata(t *testing.T) {
 	}
 }
 
-func TestDOCXEmbedsMermaidAndMathSVGsAndPNGs(t *testing.T) {
+func TestDOCXEmbedsMermaidAlongsideEditableMath(t *testing.T) {
 	source := []byte("# Diagrams and Math\n\n" +
 		"```go\npackage main\nfunc main() { return }\n```\n\n" +
 		"```mermaid\nflowchart TD\n    开始[用户下单] --> 完成[支付成功]\n```\n\n" +
@@ -317,8 +317,8 @@ func TestDOCXEmbedsMermaidAndMathSVGsAndPNGs(t *testing.T) {
 			}
 		}
 	}
-	if pngCount < 3 || svgCount < 3 {
-		t.Fatalf("expected >= 3 PNGs and >= 3 SVGs (mermaid + block math + inline math), got png=%d svg=%d", pngCount, svgCount)
+	if pngCount != 1 || svgCount != 1 || bytes.Count(doc, []byte(`<m:oMath>`)) != 2 {
+		t.Fatalf("expected one Mermaid PNG/SVG pair and two editable equations, got png=%d svg=%d", pngCount, svgCount)
 	}
 	if got := bytes.Count(doc, []byte(`<asvg:svgBlip`)); got != svgCount {
 		t.Errorf("<asvg:svgBlip count = %d, want %d", got, svgCount)
@@ -392,7 +392,7 @@ func TestDOCXSupports5K8192ImageAndSingleBlockDetailsMath(t *testing.T) {
 			t.Fatalf("9000x10 oversized PNG should not be embedded (%s)", name)
 		}
 	}
-	if got := bytes.Count(parts["word/document.xml"], []byte(`<asvg:svgBlip`)); got < 2 {
-		t.Fatalf("expected >= 2 vector math equations inside single-block <details>, got %d", got)
+	if got := bytes.Count(parts["word/document.xml"], []byte(`<m:oMath>`)); got != 2 {
+		t.Fatalf("expected two editable equations inside single-block <details>, got %d", got)
 	}
 }

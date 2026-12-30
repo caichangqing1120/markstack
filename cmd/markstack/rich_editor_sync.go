@@ -39,6 +39,17 @@ func (state *model) syncRendered(current *session.Document) {
 		state.syncM2Literal(min(rich.input.Caret(), utf8.RuneCountInString(rich.block.Visible)))
 		return
 	}
+	if rich.block.List != nil && rich.block.Visible == "" {
+		if r, ok := command.FillBeforeParagraph(rich.source, rich.commandSnapshot, rich.block, replacement, current.Newline()); ok {
+			if r.Err != nil {
+				state.refuseRenderedInput("", replacement)
+				return
+			}
+			at := rich.block.Start
+			applyMarkdownCommandWithSelection(state, editing.TextSelection(at, at), r, false)
+			return
+		}
+	}
 	if rich.virtual && rich.block.Kind == markdownedit.Quote {
 		sel := editing.TextSelection(rich.virtualBlock.start, rich.virtualBlock.end-len(rich.virtualBlock.suffix))
 		applyMarkdownCommandWithSelection(state, sel, command.InsertText([]byte(rich.source), sel, replacement, current.Newline()), false)

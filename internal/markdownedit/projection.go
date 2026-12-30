@@ -37,6 +37,10 @@ type TechnicalSpan struct {
 // Local-link discovery deliberately retains its raw GFM grammar: for example a
 // link in FrontMatter is clickable in source mode but is not an editing inline.
 func ParseProjection(source []byte) Projection {
+	return parseProjection(source, nil)
+}
+
+func parseProjection(source []byte, inspect func(ast.Node)) Projection {
 	if len(source) == 0 {
 		return Projection{}
 	}
@@ -54,6 +58,9 @@ func ParseProjection(source []byte) Projection {
 		result.Blocks = []Block{{Kind: Raw, Start: 0, End: len(source), source: fingerprint}}
 	} else {
 		root, captured := parseInlineTree(source)
+		if inspect != nil {
+			inspect(root)
+		}
 		result.Blocks = blocksFromAST(source, root, fingerprint, metadata, hasMetadata, captured)
 		result.Inlines = collectSourceInlines(source, root, captured, func(node ast.Node) bool {
 			switch node.(type) {
@@ -161,6 +168,10 @@ func (c *technicalCollector) observe(node ast.Node) bool {
 					Name: "left", Text: typed.BodyText})
 			}
 			return false
+		}
+	case *markdownsyntax.InlineBreak:
+		if node.Parent().Kind() != ast.KindImage {
+			c.ranges = append(c.ranges, TechnicalSpan{Span: Span{typed.Range.Start, typed.Range.Stop}, Text: "\n"})
 		}
 	case *markdownsyntax.EmojiShortcode:
 		if node.Parent().Kind() != ast.KindImage {

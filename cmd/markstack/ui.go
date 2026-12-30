@@ -51,6 +51,9 @@ func (state *model) paint(canvas *gfx.Canvas, size ui.Size) {
 	}()
 	defer state.runtime.enterUI()()
 	state.drainUIQueue()
+	state.media.beginAnimations(canvas, &state.preview, &state.panels.refPane)
+	defer state.preview.asyncImage.player.End()
+	defer state.panels.refPane.preview.asyncImage.player.End()
 	state.syncDocumentView()
 	menuCtrl := menuBarController{state: state}
 	defer menuCtrl.syncNativeMenuBar()

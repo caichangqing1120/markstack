@@ -8,10 +8,12 @@ import (
 	"unicode/utf8"
 
 	"github.com/yuin/goldmark"
+	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
 	"github.com/yuin/goldmark/renderer"
 	"github.com/yuin/goldmark/util"
 	"markstack/internal/markdownsyntax"
+	"markstack/internal/mathrender"
 )
 
 type fragmentTOCRenderer struct{}
@@ -19,10 +21,29 @@ type fragmentTOCRenderer struct{}
 func (fragmentTOCRenderer) RegisterFuncs(register renderer.NodeRendererFuncRegisterer) {
 	register.Register(kindPDFContents, renderPDFContents)
 	registerSafeDetailsRenderer(register)
+	register.Register(mathrender.KindInline, renderLiteralMath)
+	register.Register(mathrender.KindDisplay, renderLiteralMath)
+}
+
+// The non-vector fragment keeps formula source visible without interpreting
+// emphasis or HTML inside it. Escape before writing even in this legacy path.
+func renderLiteralMath(w util.BufWriter, source []byte, n ast.Node, entering bool) (ast.WalkStatus, error) {
+	if !entering {
+		return ast.WalkContinue, nil
+	}
+	var value string
+	switch formula := n.(type) {
+	case *mathrender.Inline:
+		value = html.EscapeString(string(formula.Range.Value(source)))
+	case *mathrender.Display:
+		value = "<p>" + html.EscapeString(string(source[formula.Start:formula.End])) + "</p>\n"
+	}
+	_, err := w.WriteString(value)
+	return ast.WalkSkipChildren, err
 }
 
 var gfmFragment = goldmark.New(
-	goldmark.WithExtensions(extension.GFM, extension.Footnote, markdownsyntax.Markdown{}),
+	goldmark.WithExtensions(extension.GFM, extension.Footnote, mathrender.Markdown{}, markdownsyntax.Markdown{}),
 	goldmark.WithRendererOptions(renderer.WithNodeRenderers(util.Prioritized(fragmentTOCRenderer{}, 100))),
 )
 

@@ -114,14 +114,18 @@ type UnderlineRect struct {
 
 // UnderlineCacheKey keys block-relative underline geometry for zero-redraw painting.
 type UnderlineCacheKey struct {
-	DocID       int
-	BlockIdx    int
-	VisibleHash uint64
-	VisibleLen  int
-	WidthBits   uint32
-	HeightBits  uint32
-	FontGen     uint32
-	Seq         uint64
+	DocID    int
+	BlockIdx int
+	// Equal text and line height can have different origins and wrap
+	// points after indenting a list, changing its type or quoting it.
+	BlockKind, Level, Quote int
+	InsetBits, SizeBits     uint32
+	VisibleHash             uint64
+	VisibleLen              int
+	WidthBits               uint32
+	HeightBits              uint32
+	FontGen                 uint32
+	Seq                     uint64
 }
 
 type underlineCacheEntry struct {

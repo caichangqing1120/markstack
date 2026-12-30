@@ -15,6 +15,7 @@ import (
 )
 
 type renderedEmptyTarget struct {
+	afterListDeletion        bool
 	index, start, end, depth int
 	insert                   string
 }
@@ -48,7 +49,7 @@ func (rich *renderedEditor) emptyTargetSnapshot(current *session.Document) *rend
 	}
 	return &renderedEmptyTarget{
 		index: rich.index, start: rich.virtualBlock.start, end: rich.virtualBlock.end, depth: rich.virtualBlock.depth,
-		insert: strings.Clone(rich.virtualBlock.insert),
+		insert: strings.Clone(rich.virtualBlock.insert), afterListDeletion: rich.virtualBlock.afterListDeletion,
 	}
 }
 func (state *model) restoreRenderedEmptyTarget(current *session.Document) {
@@ -90,7 +91,7 @@ func (state *model) restoreRenderedEmptyTarget(current *session.Document) {
 	}
 	virtual := &markdownview.VirtualBlock{
 		Kind: markdownedit.Paragraph, Start: target.start, End: target.end,
-		Suffix: source[target.start:target.end], Insert: target.insert, Depth: target.depth,
+		Suffix: source[target.start:target.end], Insert: target.insert, Depth: target.depth, AfterListDeletion: target.afterListDeletion,
 	}
 	state.preview.layoutKey = previewLayoutKey{}
 	state.parsed = parsed
@@ -102,7 +103,7 @@ func (rich *renderedEditor) virtualState() *markdownview.VirtualBlock {
 	}
 	return &markdownview.VirtualBlock{
 		Kind: rich.block.Kind, Start: rich.virtualBlock.start, End: rich.virtualBlock.end,
-		Suffix: strings.Clone(rich.virtualBlock.suffix), Insert: strings.Clone(rich.virtualBlock.insert), Depth: rich.virtualBlock.depth, Literal: rich.virtualBlock.literal,
+		Suffix: strings.Clone(rich.virtualBlock.suffix), Insert: strings.Clone(rich.virtualBlock.insert), Depth: rich.virtualBlock.depth, Literal: rich.virtualBlock.literal, AfterListDeletion: rich.virtualBlock.afterListDeletion,
 	}
 }
 func (state *model) restoreRenderedStructureView(index, caret int, virtual *markdownview.VirtualBlock) bool {
@@ -172,7 +173,7 @@ func newRenderedVirtualEditor(documentID int, source string, index, caret int, v
 		input: text.NewEditor(value), block: markdownedit.Block{Kind: virtual.Kind},
 		virtualBlock: renderedVirtualBlock{
 			start: virtual.Start, end: virtual.End, suffix: virtual.Suffix,
-			insert: virtual.Insert, depth: virtual.Depth, literal: virtual.Literal,
+			insert: virtual.Insert, depth: virtual.Depth, literal: virtual.Literal, afterListDeletion: virtual.AfterListDeletion,
 		},
 	}
 	if next, err := virtualBlockSource(&rich, value); err != nil || string(next) != source {

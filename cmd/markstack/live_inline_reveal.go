@@ -209,14 +209,14 @@ func (c activeSurfaceController) maybeEnterLiveMath() bool {
 
 func (rich *renderedEditor) liveMarkerHit(point ui.Point) (markdownedit.InlineSpan, int, bool) {
 	v := rich.markers
-	if v == nil || v.projection == nil || rich.wrapCanvas == nil || rich.block.IsCard() {
+	if v == nil || v.Projection == nil || rich.wrapCanvas == nil || rich.block.IsCard() {
 		return markdownedit.InlineSpan{}, 0, false
 	}
 	at := v.layout.technicalOffsetAt(rich.wrapCanvas, point)
 	var sourcePos int
 	markerStartX := float32(0)
 	inMarker := false
-	for _, piece := range v.projection.Pieces {
+	for _, piece := range v.Projection.Pieces {
 		if !piece.Marker || piece.View.End <= piece.View.Start {
 			continue
 		}
@@ -239,7 +239,7 @@ func (rich *renderedEditor) liveMarkerHit(point ui.Point) (markdownedit.InlineSp
 	var best markdownedit.InlineSpan
 	bestLen := 0
 	found := false
-	for _, in := range v.inlines {
+	for _, in := range v.Inlines {
 		if !markdownedit.CanRevealInline(rich.block, rich.source, in) {
 			continue
 		}

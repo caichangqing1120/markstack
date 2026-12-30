@@ -217,6 +217,9 @@ func (table *previewTable) readingOffsetAt(canvas *gfx.Canvas, point gfx.Point, 
 	cellOffset, ok := cell.view.OffsetAt(point)
 	if !ok {
 		cellOffset = cell.view.TextLen()
+		if first, found := cell.view.CaretAt(0); found && point.X <= first.X && point.Y < first.Y+first.Height {
+			cellOffset = 0
+		}
 	}
 	return offset + cellOffset
 }

@@ -153,7 +153,6 @@ func (rich *renderedEditor) moveVisualRow(key gfx.Key, extend bool) bool {
 		upstream := rich.upstreamAt(point, offset)
 		next, ok := rich.caretBoundsAt(offset, upstream)
 		if !ok || next.Y == current.Y {
-			rich.wrapCache.goalActive = false
 			return false
 		}
 		rich.input.MoveTo(utf8.RuneCountInString(value[:offset]), extend)
@@ -171,19 +170,18 @@ func (rich *renderedEditor) moveVisualRow(key gfx.Key, extend bool) bool {
 		target = rowIndex + 1
 	}
 	if target < 0 || target >= len(rich.wrapCache.rows) {
-		rich.wrapCache.goalActive = false
 		return false
 	}
 	current, ok := rich.CaretBounds()
 	if !ok {
 		return false
 	}
-	goal := current.X - rich.wrapCache.x
+	goal := current.X
 	if rich.wrapCache.goalActive && rich.wrapCache.goalCaret == caret {
 		goal = rich.wrapCache.goalX
 	}
 	next := rich.wrapCache.rows[target]
-	offset := next.Start + rich.wrapCanvas.TextOffsetAtStyle(value[next.Start:next.End], rich.wrapTextStyle(), goal-rich.rowOffset(target))
+	offset := next.Start + rich.wrapCanvas.TextOffsetAtStyle(value[next.Start:next.End], rich.wrapTextStyle(), goal-rich.wrapCache.x-rich.rowOffset(target))
 	rich.input.MoveTo(utf8.RuneCountInString(value[:offset]), extend)
 	upstream := target+1 < len(rich.wrapCache.rows) && rich.wrapCache.rows[target+1].Start == offset && offset == next.End
 	rich.caretByte, rich.caretState.upstream, rich.caretState.fromPointer = offset, upstream, false
@@ -324,7 +322,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 				state.selection.refresh(&state.parsed, blocks, mapping)
 			} else if mapping[index] >= 0 {
 				value := blocks[mapping[index]].Visible
-				textX, fontSize, weight := renderedTextGeometry(&state.parsed, index, row, state.dark, baseSize)
+				textX, fontSize, weight := state.preview.renderedTextGeometry(&state.parsed, index, row, state.dark, baseSize)
 				offset := canvas.TextOffsetAtStyle(value, gfx.TextStyle{Size: fontSize, Weight: weight, Face: state.bodyFace()}, state.selection.clickX-textX)
 				if placed, ok := layout.view.OffsetAt(ui.Point{X: state.selection.clickX, Y: state.selection.clickY}); ok {
 					offset = placed
@@ -421,10 +419,13 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 				state.renderedContext.selectionHits = append(state.renderedContext.selectionHits, row)
 			}
 		}
+		if layout.kind == markdown.Item {
+			state.menuCtrl().markerHit(canvas, index, row, bounds, baseSize, lineHeight)
+		}
 		if state.rich.active && state.rich.index == index && !state.rich.needsPlaceholder(&state.parsed) {
 			block := state.rich.block
 			inputBounds := row
-			textX, fontSize, weight := renderedTextGeometry(&state.parsed, index, row, state.dark, baseSize)
+			textX, fontSize, weight := state.preview.renderedTextGeometry(&state.parsed, index, row, state.dark, baseSize)
 			textX -= state.rich.revealedTaskInset(&state.parsed, index, row.Width, baseSize)
 			textColor := appearance.headingColor(layout.heading, state.dark)
 			if layout.quoted {
@@ -439,7 +440,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 				if layout.quoted {
 					markerColor = palette.muted
 				}
-				paintMarkdownListMarkerWithStyles(canvas, state.parsed.Blocks[index].Number, state.parsed.Blocks[index].Level, listMarkerStyle(state, false), listMarkerStyle(state, true), textX, row.Y, baseSize, lineHeight, markerColor, state.bodyFace())
+				state.preview.paintListMarker(canvas, index, textX, row.Y, baseSize, lineHeight, markerColor)
 			}
 			if block.Kind == markdownedit.Quote && !state.rich.activeMixedSpan(&state.parsed, &state.preview) {
 				canvas.Fill(ui.Rect{X: row.X + 2, Y: row.Y, Width: 3, Height: inputBounds.Height}, appearance.quoteBar)
@@ -477,7 +478,10 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 			}
 			state.rich.wrapCanvas = canvas
 			if state.rich.wrapWidth != inputBounds.Width || state.rich.wrapSize != fontSize || state.rich.wrapCache.weight != weight || state.rich.wrapCache.lineHeight != lineHeight {
-				state.rich.caretState.upstream, state.rich.caretState.fromPointer, state.rich.wrapCache.goalActive = false, false, false
+				state.rich.caretState.upstream, state.rich.caretState.fromPointer = false, false
+				if state.rich.wrapCache.goalCaret >= 0 {
+					state.rich.wrapCache.goalActive = false
+				}
 			}
 			state.rich.wrapWidth = inputBounds.Width
 			state.rich.wrapCache.x, state.rich.wrapCache.y = inputBounds.X, inputBounds.Y
@@ -485,6 +489,19 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 			if state.rich.markers != nil {
 				state.rich.layoutMarkerView(canvas, inputBounds.Width, fontSize, lineHeight, weight)
 				state.rich.markers.layout.technicalOrigin = ui.Point{X: inputBounds.X, Y: inputBounds.Y}
+			}
+			if w := &state.rich.wrapCache; w.goalActive && w.goalCaret < 0 {
+				y := inputBounds.Y + lineHeight/2
+				if w.goalCaret == -2 {
+					y = inputBounds.Y + inputBounds.Height - lineHeight/2
+				}
+				pt := ui.Point{X: w.goalX, Y: y}
+				w.goalActive = false
+				if off, ok := state.rich.offsetAt(pt); ok && off >= 0 && off <= len(value) {
+					state.rich.input.MoveTo(utf8.RuneCountInString(value[:off]), false)
+					state.rich.caretState.upstream = state.rich.upstreamAt(pt, off)
+					state.rich.caretByte, w.goalCaret, w.goalActive = off, off, true
+				}
 			}
 			if state.rich.caretState.placeDragAnchor {
 				offset := canvas.TextOffsetAtStyle(value, gfx.TextStyle{Size: fontSize, Weight: weight, Face: state.rich.face}, state.rich.caretState.dragAnchorX-inputBounds.X)
@@ -640,7 +657,7 @@ func (state *model) paintRendered(canvas *gfx.Canvas, theme ui.Theme, palette co
 	state.paintRenderedWritingModes(canvas, palette, bounds, y)
 }
 
-func renderedTextGeometry(document *markdown.Document, index int, row ui.Rect, night bool, baseSize float32) (float32, float32, float32) {
+func (view *previewView) renderedTextGeometry(document *markdown.Document, index int, row ui.Rect, night bool, baseSize float32) (float32, float32, float32) {
 	if markdownview.IsCard(&document.Blocks[index]) {
 		return row.X + markdownCardInset, baseSize, gfx.WeightRegular
 	}
@@ -653,7 +670,7 @@ func renderedTextGeometry(document *markdown.Document, index int, row ui.Rect, n
 			weight = gfx.WeightBold
 		}
 	}
-	nativeInset, extra := markdownListInset(block, baseSize, row.Width)
+	nativeInset, extra := view.lists.Inset(index, block, baseSize, row.Width)
 	x += nativeInset + extra
 	if block.Quote > 0 {
 		x += float32(block.Quote) * 14

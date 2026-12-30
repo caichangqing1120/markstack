@@ -371,6 +371,12 @@ func (r eventRouter) dispatchRichInputKey(event gfx.KeyEvent) (gfx.EventResult, 
 		}
 	}
 	if event.Key == gfx.KeyEnter {
+		if event.Modifiers == gfx.ModifierShift {
+			if !event.Release {
+				s.onRenderedTextEvent(vivaapp.TextEvent{Kind: vivaapp.TextCommandEvent, Command: vivaapp.TextInsertLineBreak})
+			}
+			return gfx.EventResult{Handled: true, Repaint: true, Focus: richInputID}, true
+		}
 		if result := s.enterM2Marker(); result.Handled {
 			return result, true
 		}

@@ -9,6 +9,7 @@ import (
 
 	"markstack/cmd/markstack/vivaapp"
 	"markstack/internal/icons"
+	"markstack/internal/markdownedit"
 	"markstack/internal/markdownview"
 )
 
@@ -68,6 +69,18 @@ func copyActiveTable(state *model) gfx.EventResult {
 	if doc == nil || !t.active || t.documentID != doc.ID || t.source != doc.Text() || row < 0 || row >= len(state.parsed.Blocks) || state.parsed.Blocks[row].Kind != markdown.Table {
 		return result
 	}
-	copyWithFeedback(state, tableCopyID, row, markdownview.Plain(&state.parsed, row))
+	value := t.copyRange()
+	if t.selectionAxis == tableSelectionNone {
+		value = markdownview.Plain(&state.parsed, row)
+	}
+	copyWithFeedback(state, tableCopyID, row, value)
 	return result
+}
+
+func (t *tableEditor) copyRange() string {
+	if t.selectionAxis == tableSelectionNone {
+		return ""
+	}
+	first, last := tableSelectionRange(t, t.selectionAxis)
+	return markdownedit.CopyTableAxis(t.block, t.selectionAxis == tableSelectionColumns, first, last)
 }

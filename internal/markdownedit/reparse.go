@@ -22,6 +22,9 @@ type Skeleton struct {
 }
 
 type Snapshot struct {
+	// Preview contains source ranges only. Viva span pointers are never shared
+	// across parses. A local replacement discards this full-document view.
+	Preview         *Projection
 	Source          []byte
 	Blocks          []Block
 	Skeleton        []Skeleton
@@ -32,12 +35,28 @@ type Snapshot struct {
 }
 
 func ParseSnapshot(src []byte) *Snapshot {
-	s := &Snapshot{Source: bytes.Clone(src), LocalBlockIndex: -1, HasLinkDefs: bytes.Contains(src, []byte("]:"))}
-	s.Blocks = parseBlocks(s.Source, func(root ast.Node) {
+	return snapshotOwned(bytes.Clone(src), false)
+}
+
+// ParseProjectedSnapshot builds command metadata and a technical preview in
+// one AST walk for an editable document. The input remains caller-owned.
+func ParseProjectedSnapshot(src []byte) *Snapshot {
+	return snapshotOwned(bytes.Clone(src), true)
+}
+
+func snapshotOwned(src []byte, projected bool) *Snapshot {
+	s := &Snapshot{Source: src, LocalBlockIndex: -1, HasLinkDefs: nextHasLinkDefs(src)}
+	inspect := func(root ast.Node) {
 		for n := root.FirstChild(); n != nil; n = n.NextSibling() {
-			s.Skeleton = append(s.Skeleton, skeletonNode(s.Source, n, 0))
+			s.Skeleton = append(s.Skeleton, skeletonNode(src, n, 0))
 		}
-	})
+	}
+	if projected {
+		preview := parseProjection(src, inspect)
+		s.Blocks, s.Preview = preview.Blocks, &preview
+	} else {
+		s.Blocks = parseBlocks(src, inspect)
+	}
 	if metadata, ok := markdownsyntax.Metadata(string(src)); ok {
 		s.Skeleton = append([]Skeleton{{Kind: string(FrontMatter), Span: Span{metadata.Start, metadata.End}}}, s.Skeleton...)
 	}
@@ -87,7 +106,18 @@ func skeletonNode(src []byte, n ast.Node, depth int) Skeleton {
 	}
 	for c := n.FirstChild(); c != nil; c = c.NextSibling() {
 		if c.Type() == ast.TypeBlock {
-			s.Children = append(s.Children, skeletonNode(src, c, depth+1))
+			child := skeletonNode(src, c, depth+1)
+			s.Children = append(s.Children, child)
+			// A trailing marker with no body has no text segment in
+			// readOnly. Keep its line inside every owning list so a
+			// structural edit there still validates the following blocks.
+			switch n.(type) {
+			case *ast.List, *ast.ListItem:
+				switch c.(type) {
+				case *ast.List, *ast.ListItem:
+					s.Span.End = max(s.Span.End, child.Span.End)
+				}
+			}
 		}
 	}
 	return s
@@ -143,7 +173,7 @@ func (s *Snapshot) reparse(start, end int, replacement string, ordinary bool, af
 			return fast, nil
 		}
 	}
-	out := ParseSnapshot(next)
+	out := snapshotOwned(next, s.Preview != nil && !ordinary)
 	affectedStart, affectedEnd := affected.Start, affected.End
 	for _, top := range s.Skeleton {
 		if top.Span.Start <= affected.End && top.Span.End >= affected.Start {
@@ -595,6 +625,7 @@ func (dst *Snapshot) replaceLocal(next []byte, root, index int, fragment *Snapsh
 	// but report only the most recent change to the preview and outline.
 	shift := len(next) - len(dst.Source)
 	offset := dst.Skeleton[root].Span.Start
+	dst.Preview = nil
 	dst.Source, dst.LocalDelta, dst.HasLinkDefs = next, delta, nextHasLinkDefs(next)
 	dst.Skeleton[root] = fragment.Skeleton[0]
 	shiftSkeleton(&dst.Skeleton[root], offset)

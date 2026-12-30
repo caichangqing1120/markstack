@@ -62,6 +62,13 @@ func (cache renderedLocatorCache) locatorFor(documentID int, source string) *mar
 }
 
 func (state *model) captureViewTarget(current *session.Document) session.ViewTarget {
+	return state.captureViewAt(current, nil)
+}
+
+// Structural commands already have the exact source selection on both sides
+// of the edit. Keep presentation metadata without projecting the same caret
+// back through every inline in the document.
+func (state *model) captureViewAt(current *session.Document, known *editing.Selection) session.ViewTarget {
 	t := session.ViewTarget{Index: -1, Cell: -1, BackspaceUndo: true}
 	if current == nil {
 		return t
@@ -73,7 +80,7 @@ func (state *model) captureViewTarget(current *session.Document) session.ViewTar
 		at := utf8.RuneCountInString(markdownview.Plain(&state.parsed, t.Index)[:min(state.selection.anchorOffset, len(markdownview.Plain(&state.parsed, t.Index)))])
 		t.InputSelection = text.Range{Start: at, End: at}
 		if v := state.selection.anchorVirtual; v != nil {
-			t.Virtual = &session.VirtualSelection{Kind: string(v.Kind), Start: v.Start, End: v.End, Depth: v.Depth, SuffixBytes: len(v.Suffix), Insert: v.Insert, Literal: v.Literal}
+			t.Virtual = &session.VirtualSelection{Kind: string(v.Kind), Start: v.Start, End: v.End, Depth: v.Depth, SuffixBytes: len(v.Suffix), Insert: v.Insert, Literal: v.Literal, AfterListDeletion: v.AfterListDeletion}
 		}
 		return t
 	}
@@ -104,13 +111,17 @@ func (state *model) captureViewTarget(current *session.Document) session.ViewTar
 		}
 		t.Reveal, t.ContinueLink, t.LinkSourceEnd = rich.revealState.active != nil, rich.linkTail.continuePending || rich.linkTail.outside, rich.linkTail.continueSourceEnd
 		if rich.virtual {
-			t.Virtual = &session.VirtualSelection{Kind: string(rich.block.Kind), Start: rich.virtualBlock.start, End: rich.virtualBlock.end, Depth: rich.virtualBlock.depth, SuffixBytes: len(rich.virtualBlock.suffix), Insert: strings.Clone(rich.virtualBlock.insert), Literal: rich.virtualBlock.literal}
+			t.Virtual = &session.VirtualSelection{Kind: string(rich.block.Kind), Start: rich.virtualBlock.start, End: rich.virtualBlock.end, Depth: rich.virtualBlock.depth, SuffixBytes: len(rich.virtualBlock.suffix), Insert: strings.Clone(rich.virtualBlock.insert), Literal: rich.virtualBlock.literal, AfterListDeletion: rich.virtualBlock.afterListDeletion}
 			a, b := byteOffsetOfRune(rich.block.Visible, t.InputSelection.Start), byteOffsetOfRune(rich.block.Visible, t.InputSelection.End)
 			if rich.virtualBlock.literal {
 				a = len(markdownedit.LiteralMarkdown(rich.block.Visible[:a]))
 				b = len(markdownedit.LiteralMarkdown(rich.block.Visible[:b]))
 			}
 			t.Selection = editing.TextSelection(rich.virtualBlock.start+a, rich.virtualBlock.start+b)
+			return t
+		}
+		if known != nil {
+			t.Selection = *known
 			return t
 		}
 		if rich.revealState.active != nil {
@@ -159,7 +170,7 @@ func (state *model) restoreViewTarget(t session.ViewTarget) bool {
 			return false
 		}
 		suffix := source[p.End-p.SuffixBytes : p.End]
-		v = &markdownview.VirtualBlock{Kind: markdownedit.Kind(p.Kind), Start: p.Start, End: p.End, Depth: p.Depth, Suffix: suffix, Insert: p.Insert, Literal: p.Literal}
+		v = &markdownview.VirtualBlock{Kind: markdownedit.Kind(p.Kind), Start: p.Start, End: p.End, Depth: p.Depth, Suffix: suffix, Insert: p.Insert, Literal: p.Literal, AfterListDeletion: p.AfterListDeletion}
 	}
 	state.restoreFormatTarget(markdownview.FormatTarget{Index: t.Index, Cell: t.Cell, Selection: t.InputSelection, Virtual: v, ContinueLink: t.ContinueLink})
 	_, input := state.renderedStructureInput()
@@ -187,6 +198,11 @@ func (state *model) stepSourceHistory(command vivaapp.TextCommand, _ bool) vivaa
 		return vivaapp.TextState{}
 	}
 	undo := command == vivaapp.TextUndo
+	if current.StepListStyle(undo) {
+		_, input := state.renderedStructureInput()
+		state.invalidator.Invalidate()
+		return renderedInputState(input)
+	}
 	if !state.stepMarkdownEdit(current, undo) {
 		_, input := state.renderedStructureInput()
 		return renderedInputState(input)
@@ -306,7 +322,7 @@ func (state *model) restoreDocumentView() {
 		state.rich = renderedEditor{documentID: d.ID, source: d.Text()}
 		if t, ok := d.NavigationView(); ok && t.Virtual != nil {
 			p := t.Virtual
-			state.rich.virtualBlock.emptyTarget = &renderedEmptyTarget{index: t.Index, start: p.Start, end: p.End, depth: p.Depth, insert: p.Insert}
+			state.rich.virtualBlock.emptyTarget = &renderedEmptyTarget{index: t.Index, start: p.Start, end: p.End, depth: p.Depth, insert: p.Insert, afterListDeletion: p.AfterListDeletion}
 		}
 	}
 	restoreLongDocument(state)
@@ -324,7 +340,7 @@ func (state *model) syncDocumentView() {
 }
 func (state *renderedEditor) storeNavigationView(d *session.Document) {
 	if e := state.emptyTargetSnapshot(d); e != nil {
-		d.RememberNavigationView(session.ViewTarget{Index: e.index, Cell: -1, Selection: editing.TextSelection(e.start, e.start), Virtual: &session.VirtualSelection{Kind: string(markdownedit.Paragraph), Start: e.start, End: e.end, Depth: e.depth, Insert: e.insert}})
+		d.RememberNavigationView(session.ViewTarget{Index: e.index, Cell: -1, Selection: editing.TextSelection(e.start, e.start), Virtual: &session.VirtualSelection{Kind: string(markdownedit.Paragraph), Start: e.start, End: e.end, Depth: e.depth, Insert: e.insert, AfterListDeletion: e.afterListDeletion}})
 	}
 }
 func (state *renderedEditor) syncInactiveViewSource(current *session.Document, before string) {

@@ -100,10 +100,7 @@ func restoreRenderedAtomicSelection(state *model, sel editing.Selection, anchorI
 
 func prepareAtomicSelectionProjection(state *model) {
 	state.selection.locator = markdownedit.NewLocator([]byte(state.selection.source))
-	state.selection.projection = make([]markdownedit.Span, len(state.parsed.Blocks))
-	for i, row := range state.parsed.Blocks {
-		state.selection.projection[i] = markdownedit.Span{Start: row.Start, End: row.End}
-	}
+	state.selection.projection = markdownview.SelectionSpans(&state.parsed, state.selection.locator)
 }
 
 func renderedDeletionSelection(state *model, selection renderedSelection) (editing.Selection, bool) {

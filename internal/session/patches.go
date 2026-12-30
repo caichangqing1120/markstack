@@ -94,6 +94,10 @@ func (document *Document) ApplyPatches(patches []Patch, before, after Range) err
 			return ErrNewlineMismatch
 		}
 	}
+	patches, after, err := document.connectedPatches(value, patches, after)
+	if err != nil {
+		return err
+	}
 	return document.applyNativeBytePatches(value, patches, before, after)
 }
 

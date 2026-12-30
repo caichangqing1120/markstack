@@ -182,6 +182,9 @@ func changeImageSource(state *model, current *session.Document, target markdownm
 }
 
 func (state *model) stepMarkdownEdit(current *session.Document, undo bool) bool {
+	if current.StepListStyle(undo) {
+		return true
+	}
 	move, restore := current.Editor.Redo, current.Editor.Undo
 	if undo {
 		move, restore = current.Editor.Undo, current.Editor.Redo

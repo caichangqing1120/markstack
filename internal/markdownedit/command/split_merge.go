@@ -17,15 +17,36 @@ func Split(src []byte, sel Selection, newline string) Result {
 	}
 	at := pos.Head
 	locator := markdownedit.NewLocator(next)
+	var listPrefix string
 	if i := locator.BlockAt(at); i >= 0 {
 		b := locator.Blocks[i]
 		if b.Kind == markdownedit.ListItem && b.Visible == "" && b.List != nil {
+			if b.List.Depth > 0 && sel.Anchor == sel.Head {
+				return Indent(src, sel, -1, newline)
+			}
 			patch, err := markdownedit.ExitEmptyList(next, b)
 			if err != nil {
 				return failure(sel, err)
 			}
 			caret := patch.Start + len(patch.Text)
 			return finish(markdownedit.ParseSnapshot(src), sel, replacement(next, patch.Start, patch.End, patch.Text), editing.TextSelection(caret, caret), false)
+		}
+		if b.List != nil && b.Editable && at >= b.Start {
+			listPrefix = nextListPrefix(next, b)
+			if at == lineEnd(next, at) && i+1 < len(locator.Blocks) && locator.Blocks[i+1].List != nil && locator.Blocks[i+1].List.Parent == b.List.Line {
+				for _, desc := range locator.Blocks[i+1:] {
+					if desc.List == nil || desc.List.Depth <= b.List.Depth {
+						break
+					}
+					if !desc.Editable {
+						return failure(sel, markdownedit.ErrReadOnlyBlock)
+					}
+					at = lineEnd(next, desc.End)
+				}
+				text := newline + listPrefix
+				caret := at + len(text)
+				return finish(markdownedit.ParseSnapshot(src), sel, replacement(next, at, at, text), editing.TextSelection(caret, caret), false)
+			}
 		}
 		if b.Kind == markdownedit.FencedCode && b.Code.Editable && at >= b.Code.Start && at <= b.Code.End {
 			out := replacement(next, at, at, newline)
@@ -65,6 +86,9 @@ func Split(src []byte, sel Selection, newline string) Result {
 		}
 	}
 	prefix := containerPrefix(next, at, true)
+	if listPrefix != "" {
+		prefix = listPrefix
+	}
 	if prefix != "" {
 		old := containerPrefix(next, at, false)
 		if string(next[start:end]) == old || strings.TrimSpace(string(next[start:end])) == strings.TrimSpace(old) {
@@ -116,6 +140,11 @@ func inlineEdges(src []byte, at int) (string, string) {
 	return close, open
 }
 func MergeBackward(src []byte, sel Selection, newline string) Result {
+	return MergeBackwardIn(src, sel, newline, nil)
+}
+
+// MergeBackwardIn reuses a matching snapshot for an empty list boundary.
+func MergeBackwardIn(src []byte, sel Selection, newline string, snapshot *markdownedit.Snapshot) Result {
 	if err := valid(src, sel, newline); err != nil {
 		return failure(sel, err)
 	}
@@ -126,11 +155,20 @@ func MergeBackward(src []byte, sel Selection, newline string) Result {
 	if at == 0 {
 		return Result{Sel: sel}
 	}
+	if r, ok := removeEmptyListItem(src, sel, snapshot); ok {
+		return r
+	}
 	l := markdownedit.NewLocator(src)
 	i := l.BlockAt(at)
 	if i >= 0 {
 		b := l.Blocks[i]
+		if r, ok := deleteEmptyItem(src, sel, l.Blocks, i, nil); ok {
+			return r
+		}
 		content := l.VisibleToSource(i, 0)
+		if b.List != nil && at == content && !b.Task {
+			return Indent(src, sel, -1, newline)
+		}
 		if at == content && i > 0 {
 			prev := l.Blocks[i-1]
 			a := prev.End
@@ -188,6 +226,11 @@ func nextCluster(src []byte, at int) int {
 // MergeForward mirrors MergeBackward for TextDeleteForward at a block's end
 // or before a grapheme cluster/newline.
 func MergeForward(src []byte, sel Selection, newline string) Result {
+	return MergeForwardIn(src, sel, newline, nil)
+}
+
+// MergeForwardIn reuses a matching snapshot for an empty list boundary.
+func MergeForwardIn(src []byte, sel Selection, newline string, snapshot *markdownedit.Snapshot) Result {
 	if err := valid(src, sel, newline); err != nil {
 		return failure(sel, err)
 	}
@@ -195,13 +238,19 @@ func MergeForward(src []byte, sel Selection, newline string) Result {
 		return DeleteRange(src, sel, newline)
 	}
 	at := sel.Head
-	if at >= len(src) {
-		return Result{Sel: sel}
+	if r, ok := removeEmptyListItem(src, sel, snapshot); ok {
+		return r
 	}
 	l := markdownedit.NewLocator(src)
 	i := l.BlockAt(at)
 	if i >= 0 {
 		b := l.Blocks[i]
+		if r, ok := deleteEmptyItem(src, sel, l.Blocks, i, nil); ok {
+			return r
+		}
+		if at >= len(src) {
+			return Result{Sel: sel}
+		}
 		contentEnd := l.VisibleToSourceUpstream(i, len(b.Visible))
 		if tail, ok := centeredTail(src, b); ok {
 			contentEnd = tail.start
@@ -258,6 +307,27 @@ func Indent(src []byte, sel Selection, dir int, newline string) Result {
 	block := l.Blocks[i]
 	a, b := sel.Range()
 	if block.List != nil && (a == b || a >= block.Start && b <= block.End) {
+		if dir < 0 && block.List.Depth == 0 {
+			return exitListItem(src, sel, block, newline)
+		}
+		if dir > 0 && block.Editable && block.List.Previous < 0 {
+			// A first child cannot be indented under itself. A previous
+			// sibling with a different delimiter may still be eligible.
+			first := true
+			for j := i - 1; j >= 0; j-- {
+				m := l.Blocks[j].List
+				if m == nil || m.Depth < block.List.Depth {
+					break
+				}
+				if m.Parent == block.List.Parent {
+					first = false
+					break
+				}
+			}
+			if first {
+				return Result{Sel: sel}
+			}
+		}
 		p, target, err := markdownedit.PatchListIndent(src, block, dir < 0)
 		if err != nil {
 			return failure(sel, err)

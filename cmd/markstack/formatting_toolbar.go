@@ -351,6 +351,10 @@ func (state *model) paintFormattingToolbar(canvas *gfx.Canvas, palette colors, b
 			}
 			w := iconBtnW
 			switch tool.id {
+			case formatBulletListID, formatOrderedListID:
+				if !state.htmlFormatBarVisible() {
+					w += 19
+				}
 			case formatHeadingTriggerID:
 				w = headingW
 				tool.caption = headingLabel
@@ -445,6 +449,12 @@ func (state *model) paintFormattingToolbar(canvas *gfx.Canvas, palette colors, b
 }
 
 func (state *model) paintFormatTool(canvas *gfx.Canvas, palette colors, tool formatTool, bounds ui.Rect, active bool) {
+	if tool.id == formatBulletListID || tool.id == formatOrderedListID {
+		tool.dropdown = false
+		if !state.htmlFormatBarVisible() {
+			bounds.Width -= state.menuCtrl().listTrigger(canvas, palette, bounds, tool.id == formatOrderedListID)
+		}
+	}
 	label := state.local(tool.zh, tool.en)
 	if tool.id == formatAIID {
 		label = state.preferences.Shortcuts.Hint(label, keybindings.AIQuickPrompt)
@@ -519,9 +529,6 @@ func (state *model) paintFormatTool(canvas *gfx.Canvas, palette colors, tool for
 			switch tool.id {
 			case formatHeadingTriggerID, formatMoreInlineID, formatInsertMenuID, formatCalloutTriggerID, formatTableTriggerID, formatDiagramTriggerID:
 				state.menuCtrl().toggleMarkdownMenu(tool.id, bounds)
-			case formatBulletListID, formatOrderedListID:
-				state.runFormat(tool.command)
-				state.menuCtrl().toggleMarkdownMenu(tool.id, bounds)
 			case formatAIID:
 				state.aiCtrl().openAIQuickPrompt()
 			case formatCollapseID:
@@ -532,5 +539,22 @@ func (state *model) paintFormatTool(canvas *gfx.Canvas, palette colors, tool for
 				state.runFormat(tool.command)
 			}
 		})
+	}
+}
+
+func (m menuBarController) moreInlineMenuItems() []markdownMenuItem {
+	state := m.state
+	reg := m.registry()
+	disabled := !reg.canFormat()
+	sup := reg.dropdownItemDisabled(formatSuperscriptID, cmdIDFormatSuperscript, disabled)
+	sup.option.Label = state.local("上标 (X²)", "Superscript")
+	sub := reg.dropdownItemDisabled(formatSubscriptID, cmdIDFormatSubscript, disabled)
+	sub.option.Label = state.local("下标 (X₂)", "Subscript")
+	return []markdownMenuItem{
+		sup,
+		sub,
+		reg.dropdownItemDisabled(inlineFormatItems.At(20), cmdIDFormatInlineMath, disabled),
+		{},
+		reg.dropdownItemDisabled(inlineFormatItems.At(21), cmdIDFormatClear, disabled),
 	}
 }

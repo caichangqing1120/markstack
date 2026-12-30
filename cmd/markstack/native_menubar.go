@@ -331,6 +331,9 @@ func (m menuBarController) buildNativeMenus() []vivaapp.Menu {
 		reg.nativeItem(cmdIDAIQuickPrompt),
 		reg.nativeItem(cmdIDViewAIChat),
 	}
+	if reg.visible(cmdIDViewDocumentMap) {
+		viewItems = append(viewItems, reg.nativeItem(cmdIDViewDocumentMap))
+	}
 	if reg.visible(cmdIDViewVaultGraph) {
 		viewItems = append(viewItems, reg.nativeItem(cmdIDViewVaultGraph))
 	}

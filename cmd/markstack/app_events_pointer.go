@@ -2,6 +2,7 @@ package main
 
 import (
 	"time"
+	"unicode/utf8"
 
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
@@ -10,6 +11,22 @@ import (
 
 func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 	defer state.runtime.enterUI()()
+	if event.Kind == gfx.PointerDown {
+		state.selection.drag = nil
+		if event.Target == tableInputID {
+			state.table.selectionAxis = tableSelectionNone
+		}
+	}
+	if event.Kind == gfx.PointerUp {
+		defer func() { state.selection.drag = nil }()
+	}
+	if p := &state.chrome.formatMenu.list; p.Sheet != nil && event.Kind == gfx.PointerMove {
+		i, ok := event.Target.In(listStyleCards)
+		if !ok {
+			i = -1
+		}
+		p.Hover(i)
+	}
 	if state.table.reorder != nil || event.Target == tableRowGripID || event.Target == tableColumnGripID {
 		if result := onTableReorderPointer(state, event); result.Handled {
 			return result
@@ -211,7 +228,7 @@ func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 			return gfx.EventResult{Handled: true, Focus: focus}
 		}
 	}
-	if result := state.panels.refPane.pointer(event); result.Handled {
+	if result := state.panels.refPane.pointer(state, event); result.Handled {
 		return result
 	}
 	if result := state.onReadingSelectionPointer(event); result.Handled {
@@ -224,6 +241,9 @@ func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 		return result
 	}
 	if result := onEditorBlankChromePointer(state, event); result.Handled {
+		return result
+	}
+	if result := state.onRenderedTextDrag(event); result.Handled {
 		return result
 	}
 	if result := onTableSelectionPointer(state, event); result.Handled {
@@ -333,6 +353,16 @@ func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 		state.chrome.inPaperTOCPopover = false
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: (eventRouter{state: state}).activeEditorFocus()}
 	}
+	// Whitespace belongs to the nearer row, but never extend a hit across
+	// cards, over an overlay, or into the separate reference pane.
+	if event.Target.IsZero() && event.Button == gfx.PointerButtonPrimary && state.mode == renderedMode && !closedHeadingMenu && !hasBlockingOverlay(state) && !(overlayDispatcher{state: state}).inlineOverlayActive() && contains(state.previewRect, ui.Point{X: event.X, Y: event.Y}) {
+		left, width := state.markdownColumn(state.previewRect)
+		if event.X >= left && event.X < left+width {
+			if at, ok := state.preview.proseGap(event.Y - state.previewRect.Y - previewTopInset + state.previewScroll); ok {
+				event.Target = renderedRows.At(at)
+			}
+		}
+	}
 	if index, ok := event.Target.In(renderedRows); ok {
 		if focus := state.pendingCompositionFocus(); focus != (gfx.ID{}) {
 			return gfx.EventResult{Handled: true, Repaint: true, Focus: focus}
@@ -347,7 +377,15 @@ func (state *model) onPointer(event gfx.PointerEvent) (res gfx.EventResult) {
 		return result
 	}
 	if index, ok := event.Target.In(renderedTableCells); ok {
-		return activateTableCell(state, index)
+		drag := state.table.selectionDrag
+		result := activateTableCell(state, index)
+		cell := &state.table
+		if drag != nil && !drag.active && result.Focus == tableInputID && cell.active && drag.documentID == cell.documentID && drag.source == cell.source && drag.index == cell.renderedIndex && drag.anchor.Row == cell.row && drag.anchor.Column == cell.column {
+			if at := drag.anchor.Offset; at >= 0 && at <= len(cell.cell.Visible) {
+				cell.input.MoveTo(utf8.RuneCountInString(cell.cell.Visible[:at]), false)
+			}
+		}
+		return result
 	}
 	if event.Target.IsZero() && state.mode == renderedMode && state.codeBlock.active && !state.codeBlock.codeBlockComposing() &&
 		contains(state.previewRect, ui.Point{X: event.X, Y: event.Y}) && !contains(state.codeBlock.cardRect, ui.Point{X: event.X, Y: event.Y}) &&

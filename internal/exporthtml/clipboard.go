@@ -533,7 +533,7 @@ func extractClipboardPlainText(root *htmlnode.Node) string {
 		}
 		if node.Type == htmlnode.ElementNode {
 			switch node.DataAtom {
-			case atom.P, atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6, atom.Li, atom.Blockquote, atom.Pre, atom.Tr, atom.Div:
+			case atom.Br, atom.P, atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6, atom.Li, atom.Blockquote, atom.Pre, atom.Tr, atom.Div:
 				parts = append(parts, "\n")
 			}
 		}

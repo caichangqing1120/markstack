@@ -35,7 +35,7 @@ func multilineBlock(source []byte, node ast.Node, kind Kind, block Block) Block 
 	collect = func(current ast.Node, inlineDepth int) bool {
 		switch typed := current.(type) {
 		case *ast.Text:
-			if typed.IsRaw() || typed.HardLineBreak() || typed.Segment.Padding != 0 {
+			if typed.IsRaw() || (typed.HardLineBreak() && kind != ListItem) || typed.Segment.Padding != 0 {
 				return false
 			}
 			segment := typed.Segment
@@ -56,7 +56,10 @@ func multilineBlock(source []byte, node ast.Node, kind Kind, block Block) Block 
 					crossSafe:    inlineDepth == 0,
 				})
 			}
-			if typed.SoftLineBreak() {
+			if typed.SoftLineBreak() || typed.HardLineBreak() {
+				if kind == ListItem && !typed.HardLineBreak() {
+					return false
+				}
 				if inlineDepth > 0 || lineIdx+1 >= lines.Len() {
 					return false
 				}
@@ -65,6 +68,9 @@ func multilineBlock(source []byte, node ast.Node, kind Kind, block Block) Block 
 					return false
 				}
 				between := source[segment.Stop:nextSeg.Start]
+				if kind == ListItem && (!bytes.HasPrefix(between, []byte("  ")) || len(bytes.Trim(between, " \r\n")) != 0) {
+					return false
+				}
 				if !bytes.ContainsRune(between, '\n') {
 					return false
 				}

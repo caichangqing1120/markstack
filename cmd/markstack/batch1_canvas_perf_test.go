@@ -668,7 +668,7 @@ func TestH08_CJKLatinCriticalWidthNoLineJumpAndMetricAlignment(t *testing.T) {
 				// Verify active-block PaintFindMatch aligns with active edit caret bounds!
 				if state.rich.wrapCanvas != nil {
 					var probe gfx.Canvas
-					probe.SetTextEngine(&previewMeasurements{canvas: state.rich.wrapCanvas})
+					probe.SetTextEngine(&previewMeasurements{Canvas: state.rich.wrapCanvas})
 					hlColor := ui.RGB(20, 100, 180)
 					hlColor.Alpha = 0.36
 					x, _ := state.markdownColumn(state.previewRect)

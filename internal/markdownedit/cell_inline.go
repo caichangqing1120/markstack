@@ -1,6 +1,7 @@
 package markdownedit
 
 import (
+	"bytes"
 	"regexp"
 	"strconv"
 	"strings"
@@ -39,17 +40,24 @@ func projectInlineCell(source []byte, node ast.Node, cell *Cell, captured map[as
 			if seg.Start < cell.Start || seg.Stop > cell.End || seg.Padding != 0 || v.SoftLineBreak() && !softBreaks || v.HardLineBreak() {
 				return false
 			}
+			// Decode a single segment once. Copying its remaining suffix for
+			// every rune makes a long paragraph with one break quadratic.
+			rest := string(source[seg.Start:seg.Stop])
 			for at := seg.Start; at < seg.Stop; {
-				size, value := cellUnit(string(source[at:seg.Stop]))
-				if code && !strings.HasPrefix(string(source[at:seg.Stop]), "\\|") {
-					_, size = utf8.DecodeRune(source[at:seg.Stop])
-					value = string(source[at : at+size])
+				var size int
+				var value string
+				if code && !strings.HasPrefix(rest, "\\|") {
+					_, size = utf8.DecodeRuneInString(rest)
+					value = rest[:size]
+				} else {
+					size, value = cellUnit(rest)
 				}
 				add(at, at+size, value, code)
+				rest = rest[size:]
 				at += size
 			}
 			if v.SoftLineBreak() {
-				end := strings.IndexByte(string(source[seg.Stop:cell.End]), '\n')
+				end := bytes.IndexByte(source[seg.Stop:cell.End], '\n')
 				if end < 0 {
 					return false
 				}
@@ -59,6 +67,17 @@ func projectInlineCell(source []byte, node ast.Node, cell *Cell, captured map[as
 					start--
 				}
 				add(start, end, "\n", false)
+			}
+			return true
+		case *ast.AutoLink:
+			span := autoLinkSpan(source, v)
+			if span.Kind == "" || span.Span != span.Content || span.Span.Start < cell.Start || span.Span.End > cell.End {
+				return false
+			}
+			for at := span.Span.Start; at < span.Span.End; {
+				_, size := utf8.DecodeRune(source[at:span.Span.End])
+				add(at, at+size, string(source[at:at+size]), false)
+				at += size
 			}
 			return true
 		case *extast.TaskCheckBox:
@@ -88,13 +107,9 @@ func projectInlineCell(source []byte, node ast.Node, cell *Cell, captured map[as
 			add(span.Span.Start, span.Span.End, label, false)
 			p.units[len(p.units)-1].atomic = true
 			return true
-		case *ast.RawHTML:
-			if v.Segments.Len() != 1 {
-				return false
-			}
-			seg := v.Segments.At(0)
-			raw := string(seg.Value(source))
-			if raw != "<br>" && raw != "<br/>" && raw != "<br />" {
+		case *markdownsyntax.InlineBreak:
+			seg := v.Range
+			if seg.Start < cell.Start || seg.Stop > cell.End {
 				return false
 			}
 			add(seg.Start, seg.Stop, "\n", false)
@@ -187,16 +202,14 @@ func replaceLiteralInline(source []byte, block Block, value string) ([]byte, err
 	if !block.Editable || !utf8.ValidString(value) {
 		return nil, ErrReadOnlyBlock
 	}
-	start, end, newEnd := visibleDiff(block.Visible, value)
-	if start == end && start == newEnd {
+	if value == block.Visible {
 		return source, nil
 	}
-	cell := Cell{Start: block.Start, End: block.End, Visible: block.Visible, inline: block.literalInline}
-	if !CellTextBoundary(cell, start) || !CellTextBoundary(cell, end) || strings.ContainsAny(value[start:newEnd], "\r\n") || strings.ContainsAny(block.Visible[start:end], "\r\n") {
+	patch, ok := planLiteralInlinePatch(source, block, value)
+	if !ok {
 		return nil, ErrReadOnlyBlock
 	}
-	from, to, _ := CellEditRange(string(source), cell, start, end)
-	inserted := value[start:newEnd]
+	from, to, inserted := patch.Start, patch.End, patch.Text
 	next := make([]byte, 0, len(source)-(to-from)+len(inserted))
 	next = append(next, source[:from]...)
 	next = append(next, inserted...)

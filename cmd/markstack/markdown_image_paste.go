@@ -85,6 +85,10 @@ func (state *model) onMarkdownSourceTextEvent(event vivaapp.TextEvent) (vivaapp.
 		result.Redraw = true
 		return result, nil
 	}
+	if historyTraversal && !current.Composing() && current.StepListStyle(event.Command == vivaapp.TextUndo) {
+		state.invalidator.Invalidate()
+		return vivaapp.TextStateOf(editoradapter.Native(current.Editor)), nil
+	}
 	if historyTraversal && !current.Composing() && len(state.media.renames.Renames[current.ID]) > 0 {
 		state.stepMarkdownEdit(current, event.Command == vivaapp.TextUndo)
 		return vivaapp.TextStateOf(editoradapter.Native(current.Editor)), nil

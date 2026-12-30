@@ -12,9 +12,12 @@ import (
 	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/ui"
 
+	"markstack/cmd/markstack/structureview"
 	"markstack/internal/chromestate"
+	"markstack/internal/docmap"
 	"markstack/internal/icons"
 	"markstack/internal/imagecodec"
+	"markstack/internal/markdownedit"
 	"markstack/internal/markdownmedia"
 	"markstack/internal/markdownview"
 	"markstack/internal/session"
@@ -183,6 +186,9 @@ func (rp *referencePaneState) syncImages(s *model, source string) bool {
 	}
 	if result, ready := rp.imageScan.receive(); ready {
 		rp.imageCache = result.data
+		for _, img := range rp.imageCache {
+			rp.preview.asyncImage.player.Bind(img.ID, img.Animation)
+		}
 		return true
 	}
 	return changed
@@ -294,4 +300,120 @@ func (rp *referencePaneState) visibleCaret() *session.ViewTarget {
 		}
 	}
 	return t
+}
+
+var mapControls = controlTree.Sub(page, controlTree.Name("document-map"))
+var outlineMapID = controlTree.ID(page, "outline-document-map")
+
+func (rp *referencePaneState) toggleMap(s *model) {
+	if rp.chart != nil {
+		s.closeReferencePane()
+		return
+	}
+	if !s.labEnabled(labDocumentMap) || !rp.begin(s) {
+		return
+	}
+	rp.stopInput()
+	rp.chart = &mapPanel{Panel: structureview.Panel{BodyID: refPaneBodyID, Controls: mapControls}, prior: rp.layout, resume: rp.open}
+	rp.layout = chromestate.ReferenceLayout{Leading: true, Horizontal: .43}
+	rp.open = true
+	s.invalidator.Invalidate()
+}
+
+func (rp *referencePaneState) restoreReference() bool {
+	if rp.chart == nil {
+		return false
+	}
+	resume := rp.chart.resume
+	rp.layout, rp.chart = rp.chart.prior, nil
+	return resume
+}
+
+func (rp *referencePaneState) paintMap(s *model, c *gfx.Canvas, p colors, bounds ui.Rect) {
+	chart, d, owner := rp.chart, s.session.Current(), syncLongDocument(s)
+	if owner == nil || !s.labEnabled(labDocumentMap) {
+		s.closeReferencePane()
+		return
+	}
+	if owner.mapView == nil {
+		owner.mapView = &docmap.View{}
+	}
+	if chart.owner != d.ID || chart.View != owner.mapView {
+		chart.Cancel()
+		chart.owner, chart.View = d.ID, owner.mapView
+	}
+	chart.Layout(bounds)
+	rp.bodyRect = chart.Body
+	v, src := chart.View, d.CommittedText()
+	var headings []markdownview.Entry
+	var blocks []markdownedit.Block
+	if v.Needs(src, d.Title) {
+		panel := &s.outlinePanel
+		panel.indexParsed(d.ID, src, s.preview.outlineDocument(d.ID, src, s.mode, &s.parsed))
+		headings = panel.Entries
+		if v.Lists {
+			if s.preview.source == src && s.preview.sourceBlocks != nil {
+				blocks = s.preview.sourceBlocks
+			} else {
+				blocks = markdownedit.Parse([]byte(src))
+			}
+		}
+	}
+	v.Sync(src, d.Title, headings, blocks, s.outlinePosition(), chart.Body.Width, chart.Body.Height)
+	chart.Paint(c, structureview.Look{Paper: p.background, Bar: p.bar, Ink: p.ink, Muted: p.muted, Line: p.border, Accent: p.accent, Hover: p.hover, Dark: s.dark}, s.effectiveLocale())
+	// Accessibility presses arrive directly in the click pass, without a
+	// pointer pair. Ignore pointer clicks already handled by Panel.Pointer.
+	if id, ok := c.ClickedIn(mapControls); ok && c.ClickedByKey(mapControls.At(id)) {
+		c.AfterPaint(func() {
+			if rp.chart != chart || chart.View != v || s.session.Current() != d || d.CommittedText() != src || !s.pendingCompositionFocus().IsZero() {
+				return
+			}
+			result := rp.mapAction(s, chart.Activate(id))
+			if !result.Focus.IsZero() {
+				s.focusRequest = result.Focus
+			}
+			s.invalidator.Invalidate()
+		})
+	}
+
+}
+
+func (rp *referencePaneState) mapAction(s *model, a structureview.Action) gfx.EventResult {
+	if a.Kind == structureview.Ignore {
+		return gfx.EventResult{}
+	}
+	if focus := s.pendingCompositionFocus(); !focus.IsZero() {
+		return gfx.EventResult{Handled: true, Focus: focus}
+	}
+	result := gfx.EventResult{Handled: true, Repaint: true, Focus: refPaneBodyID}
+	chart, doc := rp.chart, s.session.Current()
+	if chart == nil || doc == nil || doc.ID != chart.owner || chart.View.Source != doc.CommittedText() {
+		return result
+	}
+	switch a.Kind {
+	case structureview.Close:
+		s.closeReferencePane()
+		result.Focus = s.focusRequest
+	case structureview.Resume:
+		result.Focus = (eventRouter{state: s}).activeEditorFocus()
+	case structureview.Jump, structureview.Back:
+		from := longDocumentCaret(s, doc)
+		if a.Kind == structureview.Jump {
+			a.Offset = chart.View.WritingPosition(a.Offset)
+		}
+		if a.Kind == structureview.Back {
+			at, ok := chart.View.Back()
+			if !ok {
+				return result
+			}
+			a.Offset = at
+		}
+		if revealExperienceOffset(s, a.Offset) {
+			if a.Kind == structureview.Jump {
+				chart.View.Remember(from, a.Offset)
+			}
+			result.Focus = s.focusRequest
+		}
+	}
+	return result
 }

@@ -72,9 +72,10 @@ func FormatTargetAt(parsed *markdown.Document, blocks []markdownedit.Block, sour
 }
 
 type VirtualBlock struct {
-	Kind           markdownedit.Kind
-	Start, End     int
-	Suffix, Insert string
-	Depth          int
-	Literal        bool
+	AfterListDeletion bool
+	Kind              markdownedit.Kind
+	Start, End        int
+	Suffix, Insert    string
+	Depth             int
+	Literal           bool
 }

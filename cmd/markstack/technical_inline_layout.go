@@ -39,8 +39,17 @@ func (run technicalRun) visibleLength() int {
 	return len(run.text)
 }
 
+func inlineHasBreak(spans []markdown.Span) bool {
+	for _, span := range spans {
+		if strings.ContainsRune(span.Text, '\n') {
+			return true
+		}
+	}
+	return false
+}
+
 func (view *previewView) editableTechnical(spans []markdown.Span) bool {
-	styled := false
+	styled := len(spans) > 1 && inlineHasBreak(spans)
 	for index := range spans {
 		for _, run := range view.formulas[&spans[index]] {
 			if run.Style == 0 {
@@ -77,10 +86,11 @@ func (view *previewView) layoutTechnicalInlineInto(dst []technicalRun, canvas *g
 		hasMath = hasMath || len(view.formulas[&spans[index]]) > 0
 	}
 	applyCJKSpacing := view.cjkVisualSpacing && len(plain) == 0 && hasAdjacentCJKLatinSpans(spans)
-	if !hasMath && len(plain) == 0 && !applyCJKSpacing {
+	hasBreak := inlineHasBreak(spans)
+	if !hasBreak && !hasMath && len(plain) == 0 && !applyCJKSpacing {
 		return nil, 0
 	}
-	if !hasMath && len(plain) == 0 && applyCJKSpacing && len(spans) == 1 && spans[0].Style == 0 && spans[0].Link == "" && spans[0].Image == "" {
+	if !hasBreak && !hasMath && len(plain) == 0 && applyCJKSpacing && len(spans) == 1 && spans[0].Style == 0 && spans[0].Link == "" && spans[0].Image == "" {
 		return layoutUnifiedPlainCJKLatin(canvas, spans[0], style, width, inset)
 	}
 	width = max(inset+1, width)
@@ -192,6 +202,9 @@ func (view *previewView) layoutTechnicalInlineInto(dst []technicalRun, canvas *g
 			for value != "" {
 				character, length := utf8.DecodeRuneInString(value)
 				if character == '\n' {
+					if len(runs) == start {
+						push(technicalRun{start: spanOffset + offset, style: font}, baseline, descent)
+					}
 					flush()
 					value = value[length:]
 					offset += length
@@ -275,6 +288,9 @@ func (view *previewView) layoutTechnicalInlineInto(dst []technicalRun, canvas *g
 		}
 		addText(span.Text[position:], position, false, 0, "", "")
 		spanOffset += len(span.Text)
+	}
+	if hasBreak && len(runs) == start {
+		push(technicalRun{start: spanOffset, style: gfx.TextStyle{Size: style.Size, Face: style.Face}}, baseline, descent)
 	}
 	flush()
 	return runs, y

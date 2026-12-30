@@ -31,6 +31,9 @@ The [Lithe community plugin](plugin/lithe/README.md) opens a native Markdown tab
 - Copy a passage from the reference pane and press `Esc` to resume at your original caret. To edit the reference, click a spot and choose **Edit here**.
 - Scroll the panes independently, swap them or stack them vertically. Hide and reopen the reference to resume both positions.
 - Fixed long paragraphs blocking toolbar clicks and text getting selected when dragging the divider in a narrow window.
+- List writing now keeps same-level continuation, nested indentation, Shift+Return soft breaks, IME composition, task items, drag selection, undo and source-preserving history together.
+- Deleting list text, markers or empty rows returns to the correct neighboring paragraph without crossing headings, links or code blocks. Large-document deletion avoids repeated full parses.
+- List style cards avoid the active editor, virtual empty rows hide unrelated gutter insertion controls, task state refreshes across source, canvas and accessibility, and side-by-side reading highlights the matching reference paragraph.
 
 See the bilingual [release notes](CHANGELOG.md#v1225) for details.
 

@@ -19,7 +19,7 @@ func (state *model) renderedSelectionEditSafe(selection renderedSelection, inser
 	}
 	var r command.Result
 	if inserted == "" {
-		r = command.DeleteRange([]byte(selection.source), sel, current.Newline())
+		r = command.DeleteRenderedRange([]byte(selection.source), sel, current.Newline())
 	} else {
 		r = command.InsertMarkdown([]byte(selection.source), sel, inserted, current.Newline())
 	}

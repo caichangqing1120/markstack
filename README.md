@@ -25,17 +25,14 @@ Try the sample documents in [examples/long-form-sample.md](examples/long-form-sa
 
 The [Lithe community plugin](plugin/lithe/README.md) opens a native Markdown tab. Open a local Markdown file, choose **MarkStack** in the right tool window and select **Open in MarkStack**. Lithe loads the native view from `lib/markstack.dylib`, `lib/markstack.so` or `lib/markstack.dll` and starts the packaged local process `bin/backend` (`bin/backend.exe` on Windows). The plugin uses Lithe's document buffer, permission prompts and save operations. It needs no network access or separate MarkStack installation.
 
-## What's New in v1.2.25
+## What's New in v1.2.26
 
-- **Side-by-side Reading** shows two passages of one document or a second file beside your draft. Press `⌘⌥P` on macOS or `Ctrl+Alt+P` on Windows and Linux.
-- Copy a passage from the reference pane and press `Esc` to resume at your original caret. To edit the reference, click a spot and choose **Edit here**.
-- Scroll the panes independently, swap them or stack them vertically. Hide and reopen the reference to resume both positions.
-- Fixed long paragraphs blocking toolbar clicks and text getting selected when dragging the divider in a narrow window.
-- List writing now keeps same-level continuation, nested indentation, Shift+Return soft breaks, IME composition, task items, drag selection, undo and source-preserving history together.
-- Deleting list text, markers or empty rows returns to the correct neighboring paragraph without crossing headings, links or code blocks. Large-document deletion avoids repeated full parses.
-- List style cards avoid the active editor, virtual empty rows hide unrelated gutter insertion controls, task state refreshes across source, canvas and accessibility, and side-by-side reading highlights the matching reference paragraph.
+- Complete list writing flow with same-level Return, nested Tab / Shift+Tab, Shift+Return soft breaks, IME composition, task items, cross-level selection and source-preserving undo/redo.
+- Safer, faster list deletion that returns to the correct neighboring paragraph without crossing headings, links or code blocks.
+- List-style cards avoid the active editor. Virtual empty rows hide unrelated gutter insertion controls, while task checkbox state stays synchronized across source, canvas and accessibility.
+- Side-by-side Reading highlights the corresponding paragraph in the reference pane.
 
-See the bilingual [release notes](CHANGELOG.md#v1225) for details.
+See the bilingual [release notes](CHANGELOG.md#v1226) for details.
 
 ## Screenshots
 

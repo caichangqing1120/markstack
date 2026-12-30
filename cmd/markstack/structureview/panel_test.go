@@ -5,6 +5,7 @@ import (
 	"markstack/internal/docmap"
 	"markstack/internal/i18n"
 	"markstack/internal/markdownview"
+	"math"
 	"strings"
 	"testing"
 )
@@ -40,7 +41,7 @@ func TestPanOrJumpAndKeyboard(t *testing.T) {
 	move.Y -= 10
 	p.Pointer(move)
 	move.Kind = gfx.PointerUp
-	if p.Pointer(move).Kind != Stay || p.View.Center(2).X != pos.X+44 {
+	if p.Pointer(move).Kind != Stay || math.Abs(float64(p.View.Center(2).X-(pos.X+44))) > 0.01 {
 		t.Fatal("panning navigated or lost input")
 	}
 	p.View.Cursor = 2

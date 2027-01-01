@@ -24,6 +24,21 @@ class PackageTest(unittest.TestCase):
         self.view = self.manifest["ui"]["toolWindows"][0]["nativeView"]
         self.view.update(library="lib/test.so", sha256=pack.digest(b"panel"))
 
+        self.manifest["ui"]["customEditors"][0]["nativeView"].update(self.view)
+
+    def test_same_native_editor_for_both_entry_points(self):
+        for official in (False, True):
+            m = pack.template(official)
+            editor, = m["ui"]["customEditors"]
+            self.assertEqual(editor["id"], m["id"] + ".markdown")
+            self.assertEqual(editor["files"], ["*.md", "*.markdown"])
+            self.assertIn("onView:" + editor["id"], m["activationEvents"])
+            self.assertIn("views.refresh", m["permissions"])
+        self.manifest["ui"]["customEditors"][0]["nativeView"]["sha256"] = "0"*64
+        self.write()
+        with self.assertRaises(ValueError):
+            pack.verify(self.archive)
+
     def write(self, extra=None):
         with zipfile.ZipFile(self.archive, "w") as z:
             for name in ["plugin.json","icons/markstack.svg","lib/test.so","bin/backend","LICENSE","NOTICE"]:
@@ -86,6 +101,7 @@ class PackageTest(unittest.TestCase):
         official["backend"]["launch"]["path"] = "bin/backend"
         official["ui"]["toolWindows"][0]["nativeView"].update(
             library="lib/test.so", sha256=pack.digest(b"panel"))
+        official["ui"]["customEditors"][0]["nativeView"].update(official["ui"]["toolWindows"][0]["nativeView"])
         with zipfile.ZipFile(self.archive, "w") as z:
             for name in ["plugin.json", "icons/markstack.svg", "lib/test.so", "bin/backend", "LICENSE", "NOTICE"]:
                 item = zipfile.ZipInfo(official["id"] + "/" + name)

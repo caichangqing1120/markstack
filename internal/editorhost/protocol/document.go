@@ -3,10 +3,12 @@
 package protocol
 
 const (
-	ID       = "io.github.caichangqing1120.markstack"
-	ViewID   = ID + ".editor"
-	Function = "markstack.document"
-	Version  = "0.3.0"
+	ID            = "io.github.caichangqing1120.markstack"
+	ViewID        = ID + ".editor"
+	Function      = "markstack.document"
+	Version       = "0.4.0"
+	EditorID      = ID + ".markdown"
+	DocumentTopic = "markstack.document.changed"
 	// Compatibility window for older callers that do not request Canvas.
 	PageSize = 64
 )
@@ -36,7 +38,16 @@ type Change struct {
 	End      int    `json:"end,omitempty"`
 }
 
+type DocumentEvent struct {
+	ID       string `json:"id"`
+	Version  int    `json:"version"`
+	Dirty    bool   `json:"dirty"`
+	ReadOnly bool   `json:"readOnly"`
+	Closed   bool   `json:"closed"`
+}
+
 type Request struct {
+	Bound  bool   `json:"bound,omitempty"`
 	Canvas bool   `json:"canvas,omitempty"`
 	URL    string `json:"url,omitempty"`
 	Target

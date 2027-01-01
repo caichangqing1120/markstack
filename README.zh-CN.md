@@ -23,7 +23,7 @@
 
 ## MarkStack for Lithe
 
-[Lithe 社区插件](plugin/lithe/README.md) 提供原生 Markdown 排版标签页。打开本地项目中的 Markdown 文件，从右侧 MarkStack 工具窗口点「打开排版页」。Lithe 加载原生视图 `lib/markstack.dylib`、`lib/markstack.so` 或 `lib/markstack.dll`，并启动包内的本地后端 `bin/backend`（Windows 为 `bin/backend.exe`）。文档读写和保存由 Lithe 管理，无需联网或安装 MarkStack 独立版。
+[Lithe 社区插件](plugin/lithe/README.md) 支持在 Lithe 0.9.2 的原文件标签中编辑 Markdown。打开项目中的 Markdown 文件，在「打开方式」选择 MarkStack，可按扩展名设为默认。刚输入完就要保存时请点插件工具栏「保存」。Lithe 加载原生视图 `lib/markstack.dylib`、`lib/markstack.so` 或 `lib/markstack.dll`，并启动包内的本地后端 `bin/backend`（Windows 为 `bin/backend.exe`）。文档读写和保存由 Lithe 管理，无需联网或安装 MarkStack 独立版。
 
 ## v1.2.26 更新
 

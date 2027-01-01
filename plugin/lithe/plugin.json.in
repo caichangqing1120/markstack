@@ -2,7 +2,7 @@
   "schemaVersion": 0,
   "id": "io.github.caichangqing1120.markstack",
   "displayName": "MarkStack",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "pluginAPIVersion": 0,
   "requires": {
     "backend": 0,
@@ -24,9 +24,11 @@
     "editor.open",
     "editor.edit",
     "browser.open",
-    "workspace.files.read"
+    "workspace.files.read",
+    "views.refresh"
   ],
   "activationEvents": [
+    "onView:io.github.caichangqing1120.markstack.markdown",
     "onView:io.github.caichangqing1120.markstack.editor",
     "onCommand:io.github.caichangqing1120.markstack.open"
   ],
@@ -57,6 +59,21 @@
           "toolbar",
           "menu"
         ]
+      }
+    ],
+    "customEditors": [
+      {
+        "id": "io.github.caichangqing1120.markstack.markdown",
+        "title": "MarkStack",
+        "files": [
+          "*.md",
+          "*.markdown"
+        ],
+        "nativeView": {
+          "library": "@LIBRARY@",
+          "sha256": "@SHA256@",
+          "maxPending": 1
+        }
       }
     ]
   },

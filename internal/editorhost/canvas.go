@@ -16,8 +16,10 @@ import (
 // source coordinates for writes, even when the view has an entire document.
 func (b Buffer) Canvas(readOnly bool) ([]protocol.Block, error) {
 	src := []byte(b.Source)
-	blocks := b.Blocks()
-	loc, spans := markdownedit.LocateInlines(b.Source)
+	var blocks []Block
+	loc, spans := markdownedit.LocateInlinesWithBlocks(b.Source, func(parsed []markdownedit.Block) {
+		blocks = b.displayBlocks(parsed)
+	})
 	rows := make([]protocol.Block, len(blocks))
 	for i, v := range blocks {
 		preview, err := b.Preview(v)

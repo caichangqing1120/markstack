@@ -37,6 +37,11 @@ func openMarkStack(t *testing.T, src, theme, locale string) (*harness, *document
 
 func startMarkStack(t *testing.T, src, theme, locale string) (*harness, *document, func(string)) {
 	t.Helper()
+	return launchMarkStack(t, src, theme, locale, false)
+}
+
+func launchMarkStack(t *testing.T, src, theme, locale string, bound bool) (*harness, *document, func(string)) {
+	t.Helper()
 	archive := os.Getenv("MARKSTACK_LITHE_TEST_ARCHIVE")
 	if archive == "" {
 		t.Skip("set MARKSTACK_LITHE_TEST_ARCHIVE to a locally built plugin")
@@ -115,10 +120,31 @@ func startMarkStack(t *testing.T, src, theme, locale string) (*harness, *documen
 		t.Fatal("missing README")
 	}
 	t.Logf("Opened version %d", d.view.Revision())
-	h.chromeAction(core.SetChromeOpen(pluginItemPrefix+window, true))
+	if bound {
+		h.app.settings.DisableAutoSave = true
+		if locale == "zh-Hans" {
+			h.clickNamed("打开方式：文本编辑器")
+			h.popupClick("MarkStack")
+		} else {
+			h.openWith("Text Editor", "MarkStack")
+		}
+	} else {
+		h.chromeAction(core.SetChromeOpen(pluginItemPrefix+window, true))
+	}
 	allow := i18n.Shared(h.app.language(), "desktop.nativeView.session")
 	h.await("native consent", func() bool { return h.shows(allow) })
 	h.clickLabeled(allow)
+	if bound {
+		ready := "In sync"
+		if locale == "zh-Hans" {
+			ready = "与源码同步"
+		}
+		h.awaitWithin(10*time.Second, "original file tab", func() bool { return d.custom.view != nil && d.custom.view.native != nil && h.shows(ready) })
+		if h.app.project.selectedPluginViewTab(h.app.project.docs.group) != nil || h.app.project.selectedDocument(h.app.project.docs.group) != d || len(h.app.settings.CustomEditorChoices) != 0 {
+			t.Fatal("wrong tab or changed default")
+		}
+		return h, d, capture
+	}
 	open := "Open in MarkStack"
 	if locale == "zh-Hans" {
 		open = "打开排版页"
@@ -265,7 +291,7 @@ func TestMarkStackRespectsHostAutoSave(t *testing.T) {
 }
 
 func TestMarkStackRejectsOversizeDocument(t *testing.T) {
-	src := strings.Repeat("a regular line\n", 8800)
+	src := strings.Repeat("a regular line\n", 17500)
 	h, d, _ := startMarkStack(t, src, "light", "en")
 
 	h.await("size limit notice", func() bool { return h.shows("exceeds the host limit") })

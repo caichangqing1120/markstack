@@ -22,11 +22,11 @@ type Buffer struct {
 }
 
 const (
-	MaxSnapshot = 128 << 10 // Lithe documents/getSnapshot
+	MaxSnapshot = 256 << 10 // Lithe Viva's limit for one Markdown control
 	MaxInput    = 64 << 10  // VivaInputState
 )
 
-var ErrTooLarge = errors.New("document exceeds host snapshot limit")
+var ErrTooLarge = errors.New("document exceeds the native view limit")
 
 // Block uses the Markdown parser's stable order within one captured version.
 // Offsets are byte positions into the original source, not the rendered text.
@@ -85,10 +85,13 @@ func displayBlock(b markdownedit.Block) Block {
 }
 
 func (b Buffer) Blocks() []Block {
+	return b.displayBlocks(markdownedit.Parse([]byte(b.Source)))
+}
+
+func (b Buffer) displayBlocks(parsed []markdownedit.Block) []Block {
 	if strings.Trim(strings.TrimPrefix(b.Source, "\ufeff"), " \t\r\n") == "" {
 		return []Block{{Kind: markdownedit.Paragraph, Editable: true}}
 	}
-	parsed := markdownedit.Parse([]byte(b.Source))
 	result := make([]Block, len(parsed))
 	for i, block := range parsed {
 		result[i] = displayBlock(block)

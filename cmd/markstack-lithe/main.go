@@ -4,14 +4,11 @@ package main
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"io/fs"
 	"os"
-	"path"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -27,6 +24,8 @@ import (
 
 func backend() *lithe.Backend {
 	b := lithe.NewBackend("MarkStack").Version(protocol.Version)
+	watches := documentWatches{host: b.Handle().Host(), active: make(map[watchKey]*lithe.Subscription)}
+	b.OnContextsChanged(watches.contextsChanged)
 	err := b.Function(protocol.Function, func(params json.RawMessage, call *lithe.Context) (any, error) {
 		ctx := call.WorkspaceContext()
 		if ctx == nil || call.Caller() != nil {
@@ -38,7 +37,7 @@ func backend() *lithe.Backend {
 		if !utf8.Valid(params) || dec.Decode(&req) != nil || dec.Decode(new(any)) != io.EOF || req.Page < 0 || req.Page > editorhost.MaxSnapshot/protocol.PageSize+1 {
 			return protocol.Reply{Code: "invalid"}, nil
 		}
-		service := client{ctx: *ctx, host: call.Host()}
+		service := client{ctx: *ctx, host: call.Host(), watches: &watches}
 		reply, err := service.handle(req)
 		if err != nil {
 			reply.Code = reason(err)
@@ -69,23 +68,7 @@ func validDocument(d summary) bool {
 		(d.Encoding == "" || strings.EqualFold(d.Encoding, "utf-8"))
 }
 
-// Lithe reuses tabs by their display title. Preserve the path when possible,
-// and disambiguate long paths without splitting multibyte text.
-func caption(d summary) string {
-	const prefix = "MarkStack · "
-	if len(prefix)+len(d.Path) <= 256 {
-		return prefix + d.Path
-	}
-	digest := sha256.Sum256([]byte(d.Path))
-	tail := path.Base(d.Path)
-	if len(tail) > 190 {
-		tail = tail[len(tail)-190:]
-		for len(tail) > 0 && !utf8.RuneStart(tail[0]) {
-			tail = tail[1:]
-		}
-	}
-	return fmt.Sprintf("%s%x…/%s", prefix, digest[:8], tail)
-}
+func caption(d summary) string { return protocol.Caption(d.Path) }
 
 // Run the exact edit through MarkStack's native range contract first. This
 // document has no backing file and is never used as an alternative save path.

@@ -5,7 +5,7 @@ go 1.27.4
 toolchain go1.27.5
 
 require (
-	github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go v0.1.1-0.20261222112032-0d85dd7facb1
+	github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go v0.1.1-0.20261231080342-c345ff1a949e
 	markstack v0.0.0
 )
 

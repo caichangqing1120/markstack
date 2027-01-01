@@ -18,7 +18,13 @@ func (p *panel) status() string {
 	if p.composing {
 		return p.t("正在组字", "Composing")
 	}
-	if p.pending != nil || p.command != nil || p.saveNext {
+	if p.saveNext || p.pending != nil && p.pending.Op == "save" {
+		return p.t("正在保存…", "Saving…")
+	}
+	if p.pending != nil || p.command != nil {
+		if p.custom && p.pending != nil && p.pending.Op == "apply" {
+			return p.t("正在同步，点「保存」可等同步完成后写入磁盘", "Updating… Click Save to include pending edits.")
+		}
 		return p.t("正在同步…", "Updating…")
 	}
 	if p.rejectedInput && !p.blocked {
@@ -65,6 +71,9 @@ func (p *panel) status() string {
 		return p.t("等待同步", "Pending")
 	}
 	if p.doc.Dirty {
+		if p.custom {
+			return p.t("已修改 · 未保存", "Modified · Unsaved")
+		}
 		return p.t("已修改", "Modified")
 	}
 	return p.t("与源码同步", "In sync")
@@ -159,7 +168,15 @@ func (f *frame) draw() {
 func (f *frame) block(i int) {
 	p := f.panel
 	b := p.doc.Blocks[i]
-	f.box(100+i, row, 0, 6, 0, func() {
+	gap := float32(6)
+	marker := ""
+	if p.selected == i && !p.docked {
+		marker = editingMarker(b)
+		if marker != "" {
+			gap = 0
+		}
+	}
+	f.box(100+i, row, 0, gap, 0, func() {
 		if b.Task && b.Editable {
 			task := p.t("勾选", "Check")
 			if b.Checked {
@@ -168,6 +185,9 @@ func (f *frame) block(i int) {
 			if f.button(12, task, false) {
 				p.action(i, "task")
 			}
+		}
+		if marker != "" {
+			f.box(13, column, 0, 0, 5, func() { f.label(marker, 16, true) })
 		}
 		f.box(20, column, 1, 3, 0, func() {
 			label := fmt.Sprintf(p.t("段落 %d", "Paragraph %d"), i+1)
@@ -209,7 +229,7 @@ func (f *frame) toolbar() {
 					p.save()
 				}
 			}
-			if f.button(4, p.t("源码", "Source"), false) {
+			if !p.custom && f.button(4, p.t("源码", "Source"), false) {
 				p.navigate("source", 0)
 			}
 		}

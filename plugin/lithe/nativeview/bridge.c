@@ -59,6 +59,19 @@ VIVA_PLUGIN_EXPORT int32_t lithe_native_editor_title(void *ptr, const char *titl
     return msTitle(p->handle, (char *)title);
 }
 
+VIVA_PLUGIN_EXPORT int32_t lithe_native_editor_document(void *ptr, const char *document) {
+    Panel *p = ptr;
+    if (!p || !p->handle || !p->invoke || !document) return LITHE_NATIVE_INVALID;
+    return msDocument(p->handle, (char *)document);
+}
+
+VIVA_PLUGIN_EXPORT void lithe_native_notify(void *ptr, const char *topic, uint32_t size,
+                                           const uint8_t *data, uint32_t len) {
+    Panel *p = ptr;
+    if (!p || !p->handle || !p->invoke || !topic || !size || size>128 || !data || !len || len>4096) return;
+    msNotify(p->handle, (char *)topic, size, (void *)data, len);
+}
+
 static void complete(void *ptr, uint64_t id, uint32_t status, const uint8_t *data, uint32_t len) {
     Panel *p = ptr;
     if (p->invoke) msComplete(p->handle, id, status, (void *)data, len);
@@ -71,6 +84,20 @@ uint32_t ms_request(Panel *p, uint64_t id, const char *name, const char *params,
 
 void ms_wake(Panel *p) {
     viva_request_redraw(p->call, p->owner, p->generation);
+}
+
+// The hidden reset frame and the final field can have different heights.
+// Reveal the row on the paint that receives the field, including at EOF.
+static const char edit_anchor[] = "markstack-active-row";
+VivaStatus ms_edit_anchor(Panel *p, VivaCtx ctx) {
+    return viva_key(p->call, ctx, edit_anchor, sizeof edit_anchor - 1);
+}
+
+VivaStatus ms_reveal_editor(Panel *p, VivaCtx ctx, uint32_t key) {
+    VivaStr target = {edit_anchor, sizeof edit_anchor - 1, 0};
+    VivaScrollToKeyArgs a = {.size=sizeof a, .key=key, .target_key=&target};
+    uint32_t accepted=0;
+    return viva_scroll_to_key(p->call, ctx, &a, &accepted);
 }
 
 // Viva invokes these children synchronously inside the original draw.
@@ -86,6 +113,12 @@ VivaStatus ms_box(Panel *p, VivaCtx ctx, uint32_t key, int kind, float grow, flo
         VivaLayoutArgs a = {.size=sizeof a, .mask=VIVA_LAYOUT_PAD_LEFT | VIVA_LAYOUT_PAD_RIGHT |
             VIVA_LAYOUT_PAD_TOP | VIVA_LAYOUT_PAD_BOTTOM, .pad_top=pad, .pad_bottom=pad,
             .pad_left=pad, .pad_right=pad};
+        // Align the marker with the text area's first baseline and the
+        // Markdown list gutter. Reserve no extra space below the row.
+        if (key==13) {
+            a.pad_left=10;
+            a.pad_bottom=a.pad_right=0;
+        }
         if (key==3) {
             a.mask |= VIVA_LAYOUT_MAX_WIDTH;
             a.max_width=860;
@@ -175,7 +208,7 @@ VivaStatus ms_input(Panel *p, VivaCtx ctx, uint32_t key, const char *label, cons
     VivaStyleArgs style={.size=sizeof style,.mask=VIVA_STYLE_BACKGROUND|VIVA_STYLE_BORDER_WIDTH|VIVA_STYLE_RADIUS,
         .background={.token=VIVA_COLOR_LITERAL,.a=0}, .border_width=0, .radius=0};
     if (compact) {
-        VivaLayoutArgs layout={.size=sizeof layout,.mask=VIVA_LAYOUT_HEIGHT,.height=34};
+        VivaLayoutArgs layout={.size=sizeof layout,.mask=VIVA_LAYOUT_HEIGHT|VIVA_LAYOUT_MIN_HEIGHT|VIVA_LAYOUT_MAX_HEIGHT,.height=34,.min_height=34,.max_height=34};
         VivaStatus sized=viva_layout(p->call,ctx,&layout);
         if(sized) return sized;
     }

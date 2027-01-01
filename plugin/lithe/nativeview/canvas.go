@@ -165,3 +165,43 @@ func (p *panel) extendRange() {
 // Viva retains at most 256 Markdown controls. Leave space for the old
 // view during a redraw, and keep the active editor outside recycled rows.
 func (p *panel) virtual() bool { return len(p.doc.Blocks) > 128 }
+
+func dockField(rows []protocol.Block, i int) bool {
+	b := rows[i]
+	return len(rows) > 128 || b.Kind == "heading" || len(b.Styles) > 0 || b.Image || len(b.Cells) > 0
+}
+
+func (p *panel) isCode() bool {
+	return !p.adding && p.selected >= 0 && p.selected < len(p.doc.Blocks) && p.doc.Blocks[p.selected].Kind == "fenced-code"
+}
+
+func (p *panel) clearField() {
+	if p.selected < 0 || !p.offerClear || p.blocked || p.doc.ReadOnly || p.composing || p.pending != nil || p.command != nil {
+		return
+	}
+	p.input("", false, 0, 0)
+	p.focus, p.fieldReady, p.offerClear = true, false, false
+}
+
+// The input contains only the editable text. Keep its list marker visible
+// beside the field without ever adding the marker to the editable value.
+func editingMarker(b protocol.Block) string {
+	if b.Kind != "list-item" {
+		return ""
+	}
+	if b.Task {
+		if b.Checked {
+			return "☑"
+		}
+		return "☐"
+	}
+	raw := strings.TrimLeft(strings.TrimPrefix(b.Preview, "\ufeff"), " \t")
+	n := 0
+	for n < len(raw) && raw[n] >= '0' && raw[n] <= '9' {
+		n++
+	}
+	if n > 0 && n <= 9 && n < len(raw) && (raw[n] == '.' || raw[n] == ')') {
+		return raw[:n+1]
+	}
+	return "•"
+}

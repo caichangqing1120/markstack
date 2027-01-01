@@ -13,6 +13,8 @@ typedef struct {
 
 uint32_t ms_request(Panel *, uint64_t, const char *, const char *, uint32_t);
 void ms_wake(Panel *);
+VivaStatus ms_edit_anchor(Panel *, VivaCtx);
+VivaStatus ms_reveal_editor(Panel *, VivaCtx, uint32_t);
 VivaStatus ms_box(Panel *, VivaCtx, uint32_t key, int kind, float grow, float gap,
                   float pad, int reset, uintptr_t children);
 VivaStatus ms_label(Panel *, VivaCtx, const char *, uint32_t, float, int);

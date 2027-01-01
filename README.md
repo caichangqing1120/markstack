@@ -23,7 +23,7 @@ Try the sample documents in [examples/long-form-sample.md](examples/long-form-sa
 
 ## MarkStack for Lithe
 
-The [Lithe community plugin](plugin/lithe/README.md) opens a native Markdown tab. Open a local Markdown file, choose **MarkStack** in the right tool window and select **Open in MarkStack**. Lithe loads the native view from `lib/markstack.dylib`, `lib/markstack.so` or `lib/markstack.dll` and starts the packaged local process `bin/backend` (`bin/backend.exe` on Windows). The plugin uses Lithe's document buffer, permission prompts and save operations. It needs no network access or separate MarkStack installation.
+The [Lithe community plugin](plugin/lithe/README.md) edits Markdown in the original file tab in Lithe 0.9.2. Choose **Open with → MarkStack** and optionally set it as the default for that extension. Use the plugin’s **Save** button immediately after typing. Lithe loads the native view from `lib/markstack.dylib`, `lib/markstack.so` or `lib/markstack.dll` and starts the packaged local process `bin/backend` (`bin/backend.exe` on Windows). The plugin uses Lithe's document buffer, permission prompts and save operations. It needs no network access or separate MarkStack installation.
 
 ## What's New in v1.2.26
 

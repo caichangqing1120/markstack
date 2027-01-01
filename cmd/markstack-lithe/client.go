@@ -14,8 +14,9 @@ import (
 )
 
 type client struct {
-	ctx  lithe.WorkspaceContext
-	host *lithe.Host
+	ctx     lithe.WorkspaceContext
+	host    *lithe.Host
+	watches *documentWatches
 }
 
 type snapshot struct {
@@ -47,26 +48,6 @@ func (c client) request(method string, params map[string]any, result any) error 
 	return nil
 }
 
-func (c client) read(id string) (snapshot, error) {
-	var s snapshot
-	err := c.request("documents/getSnapshot", map[string]any{"documentID": id}, &s)
-	if err != nil {
-		return s, err
-	}
-	if s.Text == nil || !validDocument(s.Document) || s.Document.ID != id || strings.ContainsRune(*s.Text, 0) {
-		return s, problem("closed")
-	}
-	if len(*s.Text) > editorhost.MaxSnapshot {
-		return s, editorhost.ErrTooLarge
-	}
-	// Lithe 0.8 counts standalone CR as a column. 0.9 counts it as a
-	// line break. Never submit a range that could address different text.
-	if strings.Count(*s.Text, "\r") != strings.Count(*s.Text, "\r\n") {
-		return s, problem("lineEnding")
-	}
-	return s, nil
-}
-
 func (c client) open() (protocol.Reply, error) {
 	var reply protocol.Reply
 	var d summary
@@ -94,11 +75,22 @@ func (c client) open() (protocol.Reply, error) {
 	return reply, err
 }
 
-// The desktop delivers only a caption to the native tab. Match it to exactly
+// The tool window receives only a caption for its separate tab. Match it to exactly
 // one live Markdown document in this invocation's workspace, never to a path
 // opened by the plugin. Once bound, only the captured ID may be used.
 func (c client) resolve(q protocol.Request) (snapshot, error) {
 	id := q.ID
+	if q.Bound {
+		if id == "" || q.Title == "" || !q.Canvas {
+			return snapshot{}, problem("invalid")
+		}
+		// Subscribe before reading so an edit racing the initial snapshot cannot be lost.
+		if q.Op == "read" {
+			if err := c.watches.follow(c.ctx, id); err != nil {
+				return snapshot{}, err
+			}
+		}
+	}
 	if id == "" {
 		if q.Op != "read" || q.Title == "" {
 			return snapshot{}, problem("invalid")
@@ -137,6 +129,9 @@ func (c client) target(s snapshot) protocol.Target {
 
 func (c client) handle(q protocol.Request) (protocol.Reply, error) {
 	var reply protocol.Reply
+	if q.Bound && (q.Op == "open" || q.Op == "source") {
+		return reply, problem("invalid")
+	}
 	if q.Change != nil && q.Op != "apply" && q.Op != "save" {
 		return reply, problem("invalid")
 	}
@@ -281,21 +276,12 @@ func (c client) page(s snapshot, q protocol.Request) (protocol.Reply, error) {
 	}
 	if q.Op == "preview" {
 		r.Source, r.Page = buffer.Reading(), q.Page
-		// JSON escaping can expand Markdown beyond the budget available to
-		// thumbnails. Keep the complete reading text even in that case.
-		if len(r.Pictures) > 0 {
-			if encoded, err := json.Marshal(r); err != nil || len(encoded) > 1<<20-4096 {
-				r.Pictures = nil
-			}
-		}
-		return r, nil
+		return fitSnapshotReply(r)
 	}
-	// Send a single bounded snapshot to the continuous view. Even a document
-	// of thousands of short blocks fits the host's 1 MiB reply budget.
 	if q.Canvas {
 		r.Focus = s.focus
 		r.Markdown = []byte(buffer.Source)
-		return r, nil
+		return fitSnapshotReply(r)
 	}
 	blocks := buffer.Blocks()
 	r.Total = len(blocks)

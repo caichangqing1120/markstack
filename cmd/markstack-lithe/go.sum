@@ -1,5 +1,5 @@
-github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go v0.1.1-0.20261222112032-0d85dd7facb1 h1:ZMOOmOj65pokpVWRFR6upyynwklPyGDd7tWrLAEgv+0=
-github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go v0.1.1-0.20261222112032-0d85dd7facb1/go.mod h1:dox9F+LPBk11XiGQd7HTLLZNiF8NhDFqXF1yD00tsTU=
+github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go v0.1.1-0.20261231080342-c345ff1a949e h1:UM5JYWyB95ONNgdThg7WMOjw9Ayo+CVR5J23TlD2xuQ=
+github.com/Lithe-IDEA/Lithe-core-rust/shared/plugins/sdk/go v0.1.1-0.20261231080342-c345ff1a949e/go.mod h1:dox9F+LPBk11XiGQd7HTLLZNiF8NhDFqXF1yD00tsTU=
 github.com/ebitengine/purego v0.11.1 h1:2zpWRSQNVKN4eKsKO9eM1ILDgWfYMY9GwqRmK6XeQ/0=
 github.com/ebitengine/purego v0.11.1/go.mod h1:DCHPP08djqhNSoTfImcnHYQRZmd0qhakvrozqaEYhGQ=
 github.com/fyne-io/oksvg v0.2.0 h1:mxcGU2dx6nwjJsSA9PCYZDuoAcsZ/OuJlvg/Q9Njfo8=

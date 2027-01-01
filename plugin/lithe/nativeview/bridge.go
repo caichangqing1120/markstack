@@ -24,11 +24,15 @@ import (
 
 //export msNew
 func msNew(surface, locale *C.char) C.uintptr_t {
-	if C.GoString(surface) != "toolWindow:"+protocol.ViewID {
+	p := newPanel()
+	switch C.GoString(surface) {
+	case "toolWindow:" + protocol.ViewID:
+		p.autoOpen = true
+	case "customEditor:" + protocol.EditorID:
+		p.custom = true
+	default:
 		return 0
 	}
-	p := newPanel()
-	p.autoOpen = true
 	p.chinese = strings.HasPrefix(strings.ToLower(C.GoString(locale)), "zh")
 	return C.uintptr_t(cgo.NewHandle(p))
 }
@@ -37,12 +41,37 @@ func msNew(surface, locale *C.char) C.uintptr_t {
 func msTitle(h C.uintptr_t, title *C.char) C.int32_t {
 	p := cgo.Handle(h).Value().(*panel)
 	name := C.GoString(title)
-	if !utf8.ValidString(name) || len(name) > 256 || !strings.HasPrefix(name, "MarkStack · ") {
+	if p.custom || !utf8.ValidString(name) || len(name) > 256 || !strings.HasPrefix(name, "MarkStack · ") {
 		return C.LITHE_NATIVE_INVALID
 	}
 	p.title = name
 	p.navigate("read", 0)
 	return C.LITHE_NATIVE_OK
+}
+
+//export msDocument
+func msDocument(h C.uintptr_t, raw *C.char) C.int32_t {
+	p := cgo.Handle(h).Value().(*panel)
+	if !p.custom || !p.bindDocument([]byte(C.GoString(raw))) {
+		return C.LITHE_NATIVE_INVALID
+	}
+	return C.LITHE_NATIVE_OK
+}
+
+//export msNotify
+func msNotify(h C.uintptr_t, topic *C.char, size C.uint32_t, data unsafe.Pointer, n C.uint32_t) {
+	p := cgo.Handle(h).Value().(*panel)
+	if p.boundID == "" {
+		return
+	}
+	name := C.GoStringN(topic, C.int(size))
+	if name != protocol.DocumentTopic && name != protocol.DocumentTopic+"."+p.boundID {
+		return
+	}
+	var e protocol.DocumentEvent
+	if json.Unmarshal(C.GoBytes(data, C.int(n)), &e) == nil {
+		p.changed(e)
+	}
 }
 
 //export msFind
@@ -321,7 +350,7 @@ func (f *frame) field(key int) {
 		f.repaint = true
 	}
 	p.input(value, composing, int(state.selection_start), int(state.selection_end))
-	if state.flags&C.VIVA_INPUT_FOCUSED != 0 && !p.composing && !p.blocked && !p.doc.ReadOnly && C.ms_save_shortcut(f.native, f.ctx) != 0 {
+	if !p.custom && state.flags&C.VIVA_INPUT_FOCUSED != 0 && !p.composing && !p.blocked && !p.doc.ReadOnly && C.ms_save_shortcut(f.native, f.ctx) != 0 {
 		p.save()
 		f.repaint = true
 	}
@@ -400,6 +429,7 @@ func (f *frame) document() {
 	} else if p.match >= 0 && len(p.doc.Blocks) > 1 {
 		key = 10
 	}
+	reveal := !p.preview && p.selected >= 0 && !p.docked && p.focus && p.fieldReady
 	f.box(key, scroll, 1, 12, 0, func() {
 		if p.preview {
 			f.reading()
@@ -413,9 +443,16 @@ func (f *frame) document() {
 			return
 		}
 		for i := range p.doc.Blocks {
+			if f.err == 0 && p.selected == i && !p.docked {
+				f.err = C.ms_edit_anchor(f.native, f.ctx)
+			}
 			f.block(i)
 		}
 	})
+	if reveal && key == 4 && f.err == 0 {
+		f.err = C.ms_reveal_editor(f.native, f.ctx, C.uint32_t(key))
+		f.repaint = true
+	}
 }
 
 func (f *frame) linkBar() {

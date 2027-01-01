@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"markstack/internal/editorhost/protocol"
 )
@@ -83,13 +84,16 @@ func TestLiveBufferWorkflow(t *testing.T) {
 	ctx := object{"contextID": "ws-01", "generation": 1}
 	source := "# 📖\n\n😀中文 **原样**\n"
 	doc := object{"documentID": "d1", "version": 4, "encoding": "utf-8", "path": "docs/README.md", "isDirty": true, "isReadOnly": false, "lineEnding": "lf"}
-	methods := []string{"editor/getActive", "editor/openView", "documents/getSnapshot", "documents/list", "editor/applyEdits", "documents/save", "workspace/getFolders", "editor/reveal", "browser/openExternal", "workspace/readFile"}
+	methods := []string{"editor/getActive", "editor/openView", "documents/getSnapshot", "documents/list", "editor/applyEdits", "documents/save", "workspace/getFolders", "editor/reveal", "browser/openExternal", "workspace/readFile", "documents/watch", "views/notify", "workspace/listContexts", "subscriptions/dispose"}
 	for i := range methods {
 		methods[i] = "lithe/host/" + methods[i]
 	}
+	watches := 0
 	calls, edits, saves := 0, 0, 0
 	var title string
 	opened, files := 0, 0
+	var partFault string
+	var offsets []int
 	invoke := func(q protocol.Request, context any) protocol.Reply {
 		t.Helper()
 		calls++
@@ -139,13 +143,56 @@ func TestLiveBufferWorkflow(t *testing.T) {
 				}
 				files++
 				result = object{"base64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "byteCount": 68}
+			case "documents/watch":
+				if p["documentID"] != "d1" {
+					t.Fatalf("wrong subscription %+v", p)
+				}
+				watches++
+				result = object{"subscriptionID": "sub1"}
 			case "documents/list":
 				result = object{"documents": []object{doc}}
 			case "documents/getSnapshot":
 				if p["documentID"] != "d1" {
 					t.Fatal(p)
 				}
-				result = object{"document": doc, "text": source}
+				n, ok := p["offset"].(float64)
+				if !ok || n < 0 || n > float64(len(source)) {
+					t.Fatalf("invalid snapshot request: %v", p)
+				}
+				offset := int(n)
+				if offset > 0 && p["expectedVersion"] != float64(doc["version"].(int)) {
+					t.Fatal("snapshot continuation did not pin revision", p)
+				}
+				offsets = append(offsets, offset)
+				end := min(offset+128<<10, len(source))
+				for end < len(source) && !utf8.RuneStart(source[end]) {
+					end--
+				}
+				reply := object{"document": doc, "text": source[offset:end], "byteCount": len(source), "nextOffset": nil}
+				if end < len(source) {
+					reply["nextOffset"] = end
+					switch partFault {
+					case "missing":
+						delete(reply, "nextOffset")
+					case "skipped":
+						reply["nextOffset"] = end + 1
+					case "repeated":
+						reply["nextOffset"] = offset
+					}
+				}
+				if offset > 0 {
+					switch partFault {
+					case "changed":
+						doc["version"] = 6
+					case "renamed":
+						doc["path"] = "other.md"
+					case "short":
+						reply["text"] = ""
+					case "size":
+						reply["byteCount"] = len(source) + 1
+					}
+				}
+				result = reply
 			case "editor/applyEdits":
 				edits++
 				if p["expectedVersion"] != float64(4) || p["documentID"] != "d1" {
@@ -182,6 +229,27 @@ func TestLiveBufferWorkflow(t *testing.T) {
 	if x := invoke(protocol.Request{Op: "open"}, ctx); x.Code != "" || title == "" {
 		t.Fatal(x)
 	}
+	bound := protocol.Request{Op: "read", Title: title, Bound: true, Canvas: true}
+	if got := invoke(bound, ctx); got.Code != "invalid" {
+		t.Fatal("bound view accepted missing ID", got.Code)
+	}
+	bound.ID = "d1"
+	for range 2 {
+		if got := invoke(bound, ctx); got.Code != "" || string(got.Markdown) != source || watches != 1 {
+			t.Fatalf("bound read %s, watches=%d", got.Code, watches)
+		}
+	}
+	send(object{"method": "lithe/host/subscriptions/notify", "params": object{"subscriptionID": "sub1", "sequence": 1, "event": object{"document": doc}}})
+	notification := read()
+	if notification["method"] != "lithe/host/views/notify" {
+		t.Fatal(notification)
+	}
+	params := notification["params"].(object)
+	ev := params["payload"].(object)
+	if params["topic"] != protocol.DocumentTopic+".d1" || ev["id"] != "d1" || ev["version"] != float64(4) || ev["dirty"] != true || ev["path"] != nil {
+		t.Fatal(params)
+	}
+	send(object{"id": notification["id"], "result": object{"notified": 1}})
 	q := protocol.Request{Op: "read", Title: title}
 	b := invoke(q, ctx)
 	if !b.Dirty || b.Version != 4 || len(b.Blocks) != 2 || b.Blocks[1].Text != "😀中文 原样" {
@@ -237,7 +305,29 @@ func TestLiveBufferWorkflow(t *testing.T) {
 		t.Fatal(x)
 	}
 	q.Op = "read"
-	source = strings.Repeat("x", 131073)
+
+	const part = 128 << 10
+	source = strings.Repeat("x", part-1) + "😀" + strings.Repeat("中", (part-3)/3)
+	source += strings.Repeat("y", 2*part-len(source))
+	q.Canvas = true
+	offsets = nil
+	if x := invoke(q, ctx); x.Code != "" || string(x.Markdown) != source || len(offsets) != 3 || offsets[1] != part-1 {
+		t.Fatalf("lost snapshot boundary, code=%s length=%d offsets=%v", x.Code, len(x.Markdown), offsets)
+	}
+	source = strings.Repeat("x", part-1) + "\r\n最后"
+	if x := invoke(q, ctx); x.Code != "" || string(x.Markdown) != source {
+		t.Fatalf("split CRLF rejected %s", x.Code)
+	}
+	for _, fault := range []string{"changed", "renamed", "missing", "skipped", "repeated", "short", "size"} {
+		partFault = fault
+		if x := invoke(q, ctx); x.Code == "" || len(x.Markdown) != 0 || x.ID != "" || x.Applied || x.Saved || edits != 1 || saves != 1 {
+			t.Fatalf("accepted inconsistent %s snapshot code=%q len=%d", fault, x.Code, len(x.Markdown))
+		}
+		doc["version"] = 5
+		doc["path"] = "docs/README.md"
+	}
+	partFault = ""
+	source = strings.Repeat("x", 2*part+1)
 	if x := invoke(q, ctx); x.Code != "limit" {
 		t.Fatal(x)
 	}
@@ -250,6 +340,19 @@ func TestLiveBufferWorkflow(t *testing.T) {
 	if x := invoke(q, ctx); x.Code != "closed" {
 		t.Fatal(x)
 	}
+	// A workspace can disappear without a terminal document event. A
+	// new workspace generation must not keep the old subscription alive.
+	send(object{"method": "lithe/host/workspace/didChangeContexts", "params": object{"revision": 2}})
+	listing := read()
+	if listing["method"] != "lithe/host/workspace/listContexts" {
+		t.Fatal(listing)
+	}
+	send(object{"id": listing["id"], "result": object{"revision": 2, "contexts": []object{{"contextID": "ws-01", "generation": 2}}}})
+	disposal := read()
+	if disposal["method"] != "lithe/host/subscriptions/dispose" || disposal["params"].(object)["subscriptionID"] != "sub1" {
+		t.Fatal(disposal)
+	}
+	send(object{"id": disposal["id"], "result": nil})
 	send(object{"id": 999, "method": "shutdown"})
 	read()
 	send(object{"method": "exit"})

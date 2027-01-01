@@ -1,6 +1,8 @@
 package editorhost
 
 import (
+	"regexp"
+	"strconv"
 	"strings"
 
 	"markstack/internal/editing"
@@ -58,7 +60,14 @@ func (b Buffer) rewrite(block markdownedit.Block, c Change) (Edit, error) {
 			return Edit{}, markdownedit.ErrReadOnlyBlock
 		}
 	}
-	container := block.Kind == markdownedit.ListItem || block.Kind == markdownedit.Quote
+	if block.Kind == markdownedit.ListItem && c.Trailing == 0 && strings.Contains(d.Text, "\n") {
+		if block.Visible == "" && block.List != nil && listMarker.MatchString(d.Text) {
+			// Pasting a whole list into a blank item already supplies its marker.
+			d.Text = strings.TrimPrefix(d.Text, b.Source[block.List.Line:block.Start])
+		}
+		return b.listInput(c, from, to, d.Text)
+	}
+	container := block.Kind == markdownedit.Quote
 	if container && strings.HasPrefix(d.Text, "\n") || !plain && d.Text == "\n" && d.Start < len(block.Visible) {
 		r := command.Split([]byte(b.Source), editing.TextSelection(from, to), nl)
 		if r.Err != nil {
@@ -76,6 +85,115 @@ func (b Buffer) rewrite(block markdownedit.Block, c Change) (Edit, error) {
 		return b.focusEdit(c, r.Snapshot, r.Sel.Head)
 	}
 	return b.writeText(c, from, to, editorcore.NormalizeMarkdownNewlines(d.Text, nl))
+}
+
+// While a previous change is in flight, the native field can accumulate
+// characters on both sides of Return. Split only after the first line has
+// been applied so the command sees the actual item, including an empty one.
+func (b Buffer) listInput(c Change, from, to int, text string) (Edit, error) {
+	nl := b.Newline()
+	src := []byte(b.Source)
+	sel := editing.TextSelection(from, to)
+	first, rest, _ := strings.Cut(text, "\n")
+	// Pasted Markdown already includes its own list markers.
+	if listMarker.MatchString(rest) {
+		return b.writeText(c, from, to, editorcore.NormalizeMarkdownNewlines(text, nl))
+	}
+	if first != "" {
+		r := command.InsertText(src, sel, first, nl)
+		if r.Err != nil {
+			return Edit{}, r.Err
+		}
+		src, sel = r.Snapshot.Source, r.Sel
+	}
+	return b.splitList(c, src, sel, rest)
+}
+
+func (b Buffer) splitList(c Change, src []byte, sel editing.Selection, rest string) (Edit, error) {
+	nl := b.Newline()
+	r := command.Split(src, sel, nl)
+	for r.Err == nil && rest != "" {
+		item, ok := splitItem(r.Snapshot, r.Sel.Head)
+		if !ok {
+			// Return on the outermost empty item has exited the list.
+			r = command.InsertTextIn(r.Snapshot, r.Sel, rest, nl)
+			break
+		}
+		if strings.HasPrefix(rest, "\n") && item.Visible == "" {
+			r = command.Split(r.Snapshot.Source, r.Sel, nl)
+			rest = rest[1:]
+			continue
+		}
+		// Paste all the siblings as one edit. Re-parsing a whole document
+		// for each line would make a large paste quadratic.
+		// A blank line in a nested item outdents one level. Batch the
+		// preceding siblings, then let Split handle the empty item.
+		run, tail, exit := strings.Cut(rest, "\n\n")
+		if exit && item.List.Depth > 0 {
+			run += "\n"
+		} else {
+			run, exit = rest, false
+		}
+		body, err := listLines(r.Snapshot.Source, item, run, nl)
+		if err != nil {
+			return Edit{}, err
+		}
+		r = command.InsertTextIn(r.Snapshot, r.Sel, body, nl)
+		if !exit || r.Err != nil {
+			break
+		}
+		rest = "\n" + tail
+	}
+	if r.Err != nil {
+		return Edit{}, r.Err
+	}
+	return b.focusEdit(c, r.Snapshot, r.Sel.Head)
+}
+
+var listMarker = regexp.MustCompile(`^[ \t]*(?:[-*+]|[0-9]{1,9}[.)])(?:[ \t]|$)`)
+
+func splitItem(snapshot *markdownedit.Snapshot, at int) (markdownedit.Block, bool) {
+	for _, item := range snapshot.Blocks {
+		if item.List != nil && item.Start == at {
+			return item, true
+		}
+	}
+	return markdownedit.Block{}, false
+}
+
+func listLines(src []byte, item markdownedit.Block, text, nl string) (string, error) {
+	if !strings.Contains(text, "\n") {
+		return text, nil
+	}
+	m := item.List
+	marker := string(src[m.Line:item.Start])
+	number := m.Ordinal
+	var out strings.Builder
+	for {
+		line, tail, more := strings.Cut(text, "\n")
+		out.WriteString(line)
+		if !more {
+			return out.String(), nil
+		}
+		out.WriteString(nl)
+		if tail != "" && (tail[0] == '\n' || listMarker.MatchString(tail)) {
+			out.WriteString(tail)
+			return out.String(), nil
+		}
+		if number >= 0 {
+			number++
+			if number > 999999999 {
+				number = 1
+			}
+			delimiter := strings.TrimRight(string(src[m.Start:m.Content]), " \t")
+			marker = string(src[m.Line:m.Start]) + strconv.Itoa(number) + delimiter[len(delimiter)-1:] + " " + string(src[m.Content:item.Start])
+		}
+		if out.Len()+len(marker) > MaxSnapshot {
+			return "", ErrTooLarge
+		}
+		out.WriteString(marker)
+		text = tail
+	}
 }
 
 // Delete one separator with the paragraph. At EOF keep the preceding
@@ -132,6 +250,23 @@ func (b Buffer) writeText(c Change, from, to int, value string) (Edit, error) {
 			affected.Start = min(affected.Start, owner.List.Line)
 		}
 	}
+	// The first Return can arrive together with the list marker, before
+	// the host ever observed a list. Confirm the first line parses as an
+	// editable item before applying the remaining text as a continuation.
+	canStartList := len(snap.Blocks) == 0 || c.Index < len(snap.Blocks) && snap.Blocks[c.Index].Kind == markdownedit.Paragraph
+	if canStartList && strings.Contains(value, "\n") && listMarker.MatchString(c.Text) {
+		first, rest, ok := strings.Cut(editorcore.NormalizeMarkdownNewlines(value, "\n"), "\n")
+		if ok && !listMarker.MatchString(rest) {
+			base, err := snap.ReparseAffected(from, to, first, false, affected)
+			at := from + len(first)
+			if err == nil && c.Index < len(base.Blocks) {
+				item := base.Blocks[c.Index]
+				if item.List != nil && item.Editable && item.End == at && item.Visible != "" {
+					return b.splitList(c, base.Source, editing.TextSelection(at, at), rest)
+				}
+			}
+		}
+	}
 	next, err := snap.ReparseAffected(from, to, value, false, affected)
 	if err != nil {
 		return Edit{}, err
@@ -148,7 +283,8 @@ func (b Buffer) focusEdit(c Change, next *markdownedit.Snapshot, at int) (Edit, 
 	e.Focus = f
 	if len(next.Blocks) == 0 {
 		if strings.Trim(c.Text, "\n") == "" {
-			f.Trailing = len(c.Text)
+			// Exiting the only list item can consume Return without adding a newline.
+			f.Trailing = strings.Count(e.Next[:at], "\n")
 			f.Caret = f.Trailing
 		}
 		return e, nil

@@ -37,11 +37,24 @@ func ParseInlines(source []byte) []InlineSpan {
 // LocateInlines derives caret positions and exact delimiters from the same
 // parse. The locator owns its input so a shifted fragment stays independent.
 func LocateInlines(source string) (*Locator, []InlineSpan) {
+	return LocateInlinesWithBlocks(source, nil)
+}
+
+// LocateInlinesWithBlocks visits the editable blocks before converting them
+// to caret projections. The visitor may copy display values but must not
+// mutate or retain the borrowed blocks. Both views share one Markdown parse.
+func LocateInlinesWithBlocks(source string, visit func([]Block)) (*Locator, []InlineSpan) {
 	if source == "" || !utf8.ValidString(source) {
+		if visit != nil {
+			visit(Parse([]byte(source)))
+		}
 		return NewLocator([]byte(source)), nil
 	}
 	raw := []byte(source)
 	root, projection := parseInlineBlocks(raw)
+	if visit != nil {
+		visit(projection.Blocks)
+	}
 	return buildLocator(raw, root, projection.Blocks), projection.Inlines
 }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build the community plugin with Lithe Desktop 0.8.39's exact C headers."""
+"""Build the community plugin with Lithe Desktop 0.9.2's exact C headers."""
 
 import argparse
 import hashlib
@@ -18,12 +18,12 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "build/lithe"
 HEADERS = {
     "viva.h": (
-        "Lithe-IDEA/viva/44f3d49d5dcdbe554901099c19b717ec682cabae/capi/viva.h",
+        "Lithe-IDEA/viva/1738604c467cb891df93258a2bac585b72702685/capi/viva.h",
         "2d2aecb2bae0d71a8657feda4a51298832290fc41cacc7e893e793ed0fddfd13",
     ),
     "lithe_native.h": (
-        "1lck/Lithe-IDEA/e3cab11a13f6a9e3e27492f369f27ad3888467a5/desktop/internal/nativeplugin/lithe_native.h",
-        "5ebc5261ab7f36a6ba669f8cf5538f486bf211a1afdfbb5b2388d84ff26b36c2",
+        "1lck/Lithe-IDEA/desktop-v0.9.2/desktop/internal/nativeplugin/lithe_native.h",
+        "ebdffbd0c90d2f06043aedb067f1f702c148830ad0022e62e87c329c517d890b",
     ),
 }
 
@@ -126,6 +126,8 @@ def verify(archive, official=False):
         expected["backend"]["launch"]["path"] = program
         expected["ui"]["toolWindows"][0]["nativeView"].update(
             library=view["library"], sha256=view["sha256"])
+        expected["ui"]["customEditors"][0]["nativeView"].update(
+            library=view["library"], sha256=view["sha256"])
         if manifest != expected or any(
                 not stat.S_ISREG(entry.external_attr >> 16) or entry.file_size > 64 << 20
                 for entry in z.infolist()):
@@ -161,6 +163,7 @@ def package(target, arch, official=False):
                          env, "-tags=litheplugin", "-buildmode=c-shared")
         view = manifest["ui"]["toolWindows"][0]["nativeView"]
         view.update(library="lib/markstack." + suffix, sha256=digest(library))
+        manifest["ui"]["customEditors"][0]["nativeView"].update(view)
         manifest["backend"]["launch"]["path"] = "bin/" + exe
         files = {
             "plugin.json": json.dumps(manifest, indent=2).encode(),

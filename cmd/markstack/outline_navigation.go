@@ -321,14 +321,25 @@ func paintFoldBadges(s *model, c *gfx.Canvas, p colors, bounds ui.Rect, x, width
 		if index >= len(s.preview.blocks) || s.preview.blocks[index].folded {
 			continue
 		}
-		block := s.preview.blocks[index]
+		block := &s.preview.blocks[index]
 		y := originY + block.top + (block.height-22)/2
+		// A fold toggle belongs to the first line, even for a wrapped title.
+		if block.previewBlockContent != nil && !block.lazyPending {
+			if len(block.technical) > 0 {
+				y = originY + block.top + block.technical[0].rowTop + (block.technical[0].rowHeight-22)/2
+			} else if rows := block.view.Headings(); len(rows) == 1 {
+				y = originY + block.top + rows[0].Bounds.Y + (rows[0].LineHeight-22)/2
+			}
+		}
 		if y < bounds.Y || y+22 > bounds.Bottom() {
 			continue
 		}
 		i := sort.Search(len(panel.Entries), func(i int) bool { return panel.Entries[i].Start >= span.Heading })
+		if i >= len(panel.Entries) || panel.Entries[i].Start != span.Heading {
+			continue
+		}
 		badge := ui.Rect{X: min(bounds.Right()-28, x+width+2), Y: y, Width: 23, Height: 22}
 		id := previewFoldBadges.At(i)
-		iconButton(c, id, icons.Plus, "", s.local("展开章节正文", "Expand section body"), badge, true, false, p, func() { c.AfterPaint(func() { toggleSectionFold(s, i) }) })
+		iconButton(c, id, icons.Plus, "", s.local("展开章节正文", "Expand section body")+" · "+panel.Entries[i].Title, badge, true, false, p, func() { c.AfterPaint(func() { toggleSectionFold(s, i) }) })
 	}
 }

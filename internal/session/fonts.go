@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"slices"
 	"strings"
+
+	"markstack/internal/i18n"
 )
 
 const (
@@ -89,9 +91,49 @@ const (
 	FontCode
 )
 
+type FontInfo struct {
+	IsMonospace, IsSymbol, SupportsCJK bool
+}
+
+type FontTraits map[string]FontInfo
+
 type FontChoice struct {
+	FontInfo
 	Family    string
 	Available bool
+}
+
+func (c FontChoice) rank(slot FontSlot) int {
+	if c.IsSymbol {
+		return 4
+	}
+	if rank := fontChoiceRank(slot, c.Family); rank < 2 {
+		return rank
+	}
+	if slot == FontCode && c.IsMonospace || slot != FontCode && c.SupportsCJK {
+		return 2
+	}
+	return 3
+}
+
+func (c FontChoice) Description(slot FontSlot, locale i18n.Locale) string {
+	if !c.Available {
+		return i18n.Text(locale, "ui.not.installed.system.fallback")
+	}
+	if c.IsSymbol {
+		return i18n.Text(locale, "font.symbols")
+	}
+	var labels []string
+	if RecommendedFont(slot, c.Family) {
+		labels = append(labels, i18n.Text(locale, "ui.recommended"))
+	}
+	if c.SupportsCJK {
+		labels = append(labels, i18n.Text(locale, "font.cjk"))
+	}
+	if c.IsMonospace {
+		labels = append(labels, i18n.Text(locale, "publication.mono"))
+	}
+	return strings.Join(labels, " · ")
 }
 
 func InstalledFontChoices(installed []string, query string) []FontChoice {
@@ -183,10 +225,17 @@ func (p *Preferences) FontFamily(slot FontSlot) string {
 }
 
 func (p *Preferences) FontChoices(slot FontSlot, installed []string, query string) []FontChoice {
+	return p.FontChoicesWithTraits(slot, installed, query, nil)
+}
+
+func (p *Preferences) FontChoicesWithTraits(slot FontSlot, installed []string, query string, traits FontTraits) []FontChoice {
 	choices := InstalledFontChoices(installed, query)
+	for i := range choices {
+		choices[i].FontInfo = traits[choices[i].Family]
+	}
 	if query == "" {
 		slices.SortStableFunc(choices, func(first, second FontChoice) int {
-			return cmp.Compare(fontChoiceRank(slot, first.Family), fontChoiceRank(slot, second.Family))
+			return cmp.Compare(first.rank(slot), second.rank(slot))
 		})
 		choices = append([]FontChoice{{Available: true}}, choices...)
 	}

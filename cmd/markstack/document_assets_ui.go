@@ -155,7 +155,7 @@ func paintDocumentAssets(state *model, canvas *gfx.Canvas, palette colors, box u
 		return nil
 	})
 	button(9, state.local("重选图片", "Choose image"), 22, 222, 128, empty || markdownmedia.IsRemoteImage(a.refs[a.index].Destination) || locked, func() error {
-		files, err := vivaapp.OpenFiles(vivaapp.OpenFileOptions{Title: state.local("重选图片", "Choose image")})
+		files, err := vivaapp.OpenFiles(vivaapp.OpenFileOptions{InitialDirectory: state.session.PickerDirectory(), Title: state.local("重选图片", "Choose image")})
 		if err != nil || len(files) != 1 {
 			return err
 		}

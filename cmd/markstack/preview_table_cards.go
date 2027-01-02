@@ -27,6 +27,7 @@ type previewCell struct {
 	technical      []technicalRun
 	technicalWidth float32
 	literalLines   []string
+	tabular        bool
 	lineHeight     float32
 }
 
@@ -89,71 +90,41 @@ func (table *previewTable) layout(view *previewView, canvas *gfx.Canvas, style c
 		for _, span := range spans {
 			plain.WriteString(span.Text)
 		}
-		weight := gfx.WeightRegular
-		if index < block.Columns {
-			weight = gfx.WeightSemibold
-		}
 		column := index % block.Columns
-		measure := canvas.TextWidthStyle(plain.String(), gfx.TextStyle{Size: style.Size, Weight: weight, Face: style.Face})
+		cell.tabular = len(spans) == 1 && spans[0].Style == 0 && spans[0].Link == "" && spans[0].Image == "" &&
+			(!cell.sourceCell.Editable || cell.sourceCell.Visible == spans[0].Text) && markdownedit.TabularCell(spans[0].Text)
+		textStyle := table.cellStyle(index)
+		measure := canvas.TextWidthStyle(plain.String(), textStyle)
 		if cell.literalLines != nil {
 			measure = 0
 			for _, line := range cell.literalLines {
-				measure = max(measure, canvas.TextWidthStyle(line, gfx.TextStyle{Size: style.Size, Weight: weight, Face: style.Face}))
+				measure = max(measure, canvas.TextWidthStyle(line, textStyle))
 			}
 		}
 		table.columns[column] = max(table.columns[column], max(64, measure+30))
 	}
-	var total float32
-	for _, column := range table.columns {
-		total += column
-	}
-	if len(pinned) == len(table.columns) && len(pinned) > 0 {
-		copy(table.columns, pinned)
-	} else if view.equalTableColumns {
-		for index := range table.columns {
-			table.columns[index] = max(66, width/float32(block.Columns))
-		}
-	} else if total > width {
-		remaining, free := width, block.Columns
-		fixed := make([]bool, block.Columns)
-		for free > 0 {
-			share, changed := remaining/float32(free), false
-			for index, column := range table.columns {
-				if !fixed[index] && column <= share {
-					fixed[index], changed = true, true
-					remaining -= column
-					free--
-				}
-			}
-			if !changed {
-				break
-			}
-		}
-		for index := range table.columns {
-			if !fixed[index] {
-				table.columns[index] = max(66, remaining/float32(free))
-			}
-		}
-	} else if total < width {
-		scale := width / total
-		for index := range table.columns {
-			table.columns[index] *= scale
-		}
-	}
-	table.width = 0
-	for _, column := range table.columns {
-		table.width += column
-	}
+	table.width = markdownview.FitTableColumns(table.columns, width, view.equalTableColumns, pinned)
 	for index := range table.cells {
 		cell := &table.cells[index]
 		cellWidth := max(40, table.columns[index%block.Columns]-26)
-		height := cell.view.Layout(canvas, components.MarkdownStyle{Size: style.Size, LineHeight: style.LineHeight, Face: style.Face, CodeSize: style.CodeSize, MonoFace: style.MonoFace, TabWidth: style.TabWidth}, &cell.document, cellWidth)
 		spans := document.CellSpans(cells[index])
+		// Keep the Markdown wrapper for long numbers and rich cells. The literal
+		// path uses the same OpenType metrics for painting and hit testing.
+		if cell.tabular {
+			if canvas.TextWidthStyle(spans[0].Text, table.cellStyle(index)) <= table.columns[index%block.Columns]-26 {
+				cell.literalLines = []string{spans[0].Text}
+			} else {
+				cell.tabular = false
+			}
+		}
+		var height float32
 		var technicalHeight float32
 		if cell.literalLines != nil {
 			cell.technical = nil
+			cell.view = components.MarkdownView{}
 			height = float32(len(cell.literalLines)) * style.LineHeight
 		} else {
+			height = cell.view.Layout(canvas, components.MarkdownStyle{Size: style.Size, LineHeight: style.LineHeight, Face: style.Face, CodeSize: style.CodeSize, MonoFace: style.MonoFace, TabWidth: style.TabWidth}, &cell.document, cellWidth)
 			cell.technical, technicalHeight = view.layoutTechnicalInline(canvas, spans, style, cellWidth, 0)
 		}
 		cell.technicalWidth = 0
@@ -197,6 +168,8 @@ func (table *previewTable) readingText() string {
 		cell := &table.cells[index]
 		if cell.sourceCell.Editable {
 			value.WriteString(cell.sourceCell.Visible)
+		} else if cell.literalLines != nil {
+			value.WriteString(strings.Join(cell.literalLines, "\n"))
 		} else {
 			value.WriteString(cell.view.SelectedText(base.TextRange{Focus: cell.view.TextLen()}))
 		}
@@ -223,29 +196,49 @@ func (table *previewTable) paintFindMatch(canvas *gfx.Canvas, paint components.M
 	for _, width := range table.columns[:column] {
 		paint.X += width
 	}
-	width := table.columns[column]
 	paint.X += 13
 	paint.Y += 6
 	paint.Base += cell.base
 	paint.Selection = base.TextRange{Anchor: match.cellStart, Focus: end}
+	table.paintCell(canvas, paint, match.cell, appearance, 0, true)
+}
+
+func (table *previewTable) cellStyle(index int) gfx.TextStyle {
+	style := gfx.TextStyle{Size: table.size, Face: table.face, TabularNums: table.cells[index].tabular}
+	if index < len(table.columns) {
+		style.Weight = gfx.WeightSemibold
+	}
+	return style
+}
+
+func (cell *previewCell) alignment() gfx.Alignment {
+	switch cell.align {
+	case markdown.AlignCenter:
+		return gfx.AlignCenter
+	case markdown.AlignRight:
+		return gfx.AlignRight
+	}
+	return gfx.AlignLeft
+}
+
+func (table *previewTable) paintCell(canvas *gfx.Canvas, paint components.MarkdownPaint, index int, appearance markdownAppearance, linkOffset int, selected bool) {
+	cell := &table.cells[index]
+	width := table.columns[index%len(table.columns)]
+	style := table.cellStyle(index)
 	if cell.literalLines != nil {
-		cell.paintLiteral(canvas, paint, table.size, table.face, row == 0, width-26)
+		cell.paintLiteral(canvas, paint, style, width-26)
 		return
 	}
 	if len(cell.technical) > 0 {
 		paint.X += tableTextInset(cell.align, width, cell.technicalWidth)
-		paintTechnicalInline(canvas, cell.technical, paint, appearance, 0, true)
+		paintTechnicalInline(canvas, cell.technical, paint, appearance, linkOffset, selected)
 		return
 	}
 	if cell.align != markdown.AlignLeft {
 		var textWidth float32
-		weight := gfx.WeightRegular
-		if row == 0 {
-			weight = gfx.WeightSemibold
-		}
 		for _, block := range cell.document.Blocks {
 			for _, span := range cell.document.Spans(&block) {
-				textWidth += canvas.TextWidthStyle(span.Text, table.spanStyle(span, weight))
+				textWidth += canvas.TextWidthStyle(span.Text, table.spanStyle(span, style.Weight))
 			}
 		}
 		paint.X += tableTextInset(cell.align, width, textWidth)
@@ -330,31 +323,7 @@ func (table *previewTable) paint(canvas *gfx.Canvas, paint components.MarkdownPa
 			if selected && !fullSelection && paint.Selection.Focus > cellStart && paint.Selection.Anchor < visibleOffset {
 				part.Selection = base.TextRange{Anchor: max(0, paint.Selection.Anchor-cellStart), Focus: min(cellLength, paint.Selection.Focus-cellStart)}
 			}
-			if cell.literalLines != nil {
-				cell.paintLiteral(canvas, part, table.size, table.face, row == 0, width-26)
-				offsetX += width
-				continue
-			}
-			if len(cell.technical) > 0 {
-				part.X += tableTextInset(cell.align, width, cell.technicalWidth)
-				paintTechnicalInline(canvas, cell.technical, part, appearance, linkOffset, selected)
-				offsetX += width
-				continue
-			}
-			if cell.align != markdown.AlignLeft {
-				cellWidth := float32(0)
-				weight := gfx.WeightRegular
-				if row == 0 {
-					weight = gfx.WeightSemibold
-				}
-				for _, block := range cell.document.Blocks {
-					for _, span := range cell.document.Spans(&block) {
-						cellWidth += canvas.TextWidthStyle(span.Text, table.spanStyle(span, weight))
-					}
-				}
-				part.X += tableTextInset(cell.align, width, cellWidth)
-			}
-			cell.view.Paint(canvas, part)
+			table.paintCell(canvas, part, cellIndex, appearance, linkOffset, selected)
 			offsetX += width
 		}
 		offsetY += height
@@ -381,24 +350,13 @@ func (cell *previewCell) textLen() int {
 	return cell.view.TextLen()
 }
 
-func (cell *previewCell) paintLiteral(canvas *gfx.Canvas, paint components.MarkdownPaint, size float32, face gfx.FontFace, header bool, width float32) {
-	style := gfx.TextStyle{Size: size, Color: paint.Look.Text, Face: face}
-	if header {
-		style.Weight = gfx.WeightSemibold
-	}
+func (cell *previewCell) paintLiteral(canvas *gfx.Canvas, paint components.MarkdownPaint, style gfx.TextStyle, width float32) {
+	style.Color = paint.Look.Text
+	alignment := cell.alignment()
 	start := 0
 	for index, line := range cell.literalLines {
 		band := ui.Rect{X: paint.X, Y: paint.Y + float32(index)*cell.lineHeight, Width: width, Height: cell.lineHeight}
-		var x float32
-		// markdown alignment enum has a different zero value; map explicitly.
-		alignment := gfx.AlignLeft
-		if cell.align == markdown.AlignCenter {
-			alignment = gfx.AlignCenter
-		}
-		if cell.align == markdown.AlignRight {
-			alignment = gfx.AlignRight
-		}
-		x = canvas.LabelOrigin(line, band, style, alignment)
+		x := canvas.LabelOrigin(line, band, style, alignment)
 		for _, span := range canvas.TextSelectionStyle(nil, line, style, max(0, min(len(line), paint.Selection.Anchor-start)), max(0, min(len(line), paint.Selection.Focus-start))) {
 			canvas.Fill(ui.Rect{X: x + span.X, Y: band.Y, Width: span.Width, Height: band.Height}, paint.Look.Selection)
 		}
@@ -432,20 +390,12 @@ func tableTextInset(align markdown.Align, width, textWidth float32) float32 {
 }
 
 func setInlineDocument(document *markdown.Document, spans []markdown.Span, header bool) {
-	var seed strings.Builder
-	for index := range spans {
-		if index%2 == 0 {
-			seed.WriteString("x")
-		} else {
-			seed.WriteString("**x**")
-		}
-	}
-	markdownview.ParseFresh(document, seed.String())
-	if len(document.Blocks) == 0 {
+	document.Reset()
+	if len(spans) == 0 {
 		return
 	}
+	document.AppendParagraph(0, 0, spans)
 	output := document.Spans(&document.Blocks[0])
-	copy(output, spans)
 	if header {
 		for index := range output {
 			output[index].Style |= markdown.Bold

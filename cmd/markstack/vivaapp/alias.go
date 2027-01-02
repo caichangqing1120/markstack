@@ -11,6 +11,8 @@ import (
 	"github.com/vivaui/viva/app"
 	"github.com/vivaui/viva/app/iconpng"
 	"github.com/vivaui/viva/text"
+
+	"markstack/internal/session"
 )
 
 type (
@@ -99,6 +101,20 @@ func ClipboardImagePNG() ([]byte, error) { return app.ClipboardImagePNG() }
 func ClipboardText() (string, error) { return app.ClipboardText() }
 
 func DecodeFit(data []byte, limit int) (WindowIcon, error) { return iconpng.DecodeFit(data, limit) }
+
+func FontTraits() session.FontTraits {
+	infos := app.FontFamilyInfos()
+	traits := make(session.FontTraits, len(infos))
+	for _, info := range infos {
+		traits[info.Name] = session.FontInfo{IsMonospace: info.IsMonospace, IsSymbol: info.IsSymbol, SupportsCJK: info.SupportsCJK}
+	}
+	return traits
+}
+
+func SetInterfaceFontFallbacks(families ...string) bool {
+	return app.SetInterfaceFontFallbacks(families...)
+}
+func SetTextLanguage(language string) bool { return app.SetTextLanguage(language) }
 
 func FontFamilies() []string { return app.FontFamilies() }
 

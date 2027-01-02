@@ -36,7 +36,8 @@ func (state *model) onRenderedDocumentHistoryShortcut(event gfx.KeyEvent) gfx.Ev
 		return gfx.EventResult{}
 	}
 	switch event.Target {
-	case sourceID, richInputID, tableInputID, codeInputID, htmlInputID, searchID, workspaceQueryID, treeNameID, fileRenameInputID, findInputID, replaceInputID, linkInputID, linkLabelID, codeLanguageInputID, aiInputID, aiChatInputID:
+	case sourceID, richInputID, tableInputID, codeInputID, htmlInputID, searchID, workspaceQueryID, treeNameID, fileRenameInputID, findInputID, replaceInputID, linkInputID, linkLabelID, codeLanguageInputID, aiInputID, aiChatInputID,
+		tagsFilterID, outlineFilterID, recentSearchID, paletteInputID, settingsSearchID, shortcutSearchID:
 		return gfx.EventResult{}
 	}
 	if focus := state.pendingCompositionFocus(); focus != (gfx.ID{}) {

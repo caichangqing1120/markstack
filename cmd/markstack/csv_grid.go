@@ -140,11 +140,11 @@ func paintCSVGrid(state *model, canvas *gfx.Canvas, theme ui.Theme, palette colo
 	size := float32(state.preferences.ReadingSize)
 	lineHeight := state.preferences.BodyLineHeight(size)
 	x, width := state.markdownColumn(bounds)
-	key := previewLayoutKey{source: grid.Source, width: width, size: size, lineSpacing: state.preferences.LineSpacing}
+	key := previewLayoutKey{source: grid.Source, width: width, size: size, lineSpacing: state.preferences.LineSpacing, fontFace: state.bodyFace(), fontGeneration: canvas.FontGeneration()}
 	if state.preview.layoutKey != key || len(state.preview.blocks) != 1 {
 		layout := previewBlock{previewBlockContent: &previewBlockContent{}, kind: markdown.Table, inlineSize: size, lineHeight: lineHeight, width: width}
 		table := &layout.table
-		table.size = size
+		table.size, table.face = size, key.fontFace
 		table.width = width
 		table.columns = make([]float32, grid.Columns)
 		for i := range table.columns {
@@ -155,7 +155,7 @@ func paintCSVGrid(state *model, canvas *gfx.Canvas, theme ui.Theme, palette colo
 			for col := 0; col < grid.Columns; col++ {
 				cell := grid.Cell(row, col)
 				lines := strings.Split(cell.Visible, "\n")
-				table.cells = append(table.cells, previewCell{literalLines: lines, lineHeight: lineHeight})
+				table.cells = append(table.cells, previewCell{literalLines: lines, lineHeight: lineHeight, tabular: markdownedit.TabularCell(cell.Visible)})
 				h = max(h, lineHeight*float32(len(lines))+12)
 			}
 			table.rows = append(table.rows, h)

@@ -52,7 +52,8 @@ func layoutAIChatProse(canvas *gfx.Canvas, message *aiChatMessage, index int, va
 func (ctrl aiController) paintAIChatProse(canvas *gfx.Canvas, palette colors, viewport ui.Rect, messageIndex, blockIndex int, message *aiChatMessage, bounds ui.Rect, size, lineHeight float32) float32 {
 	prose := layoutAIChatProse(canvas, message, blockIndex, message.blocks[blockIndex].Text, bounds.Width, size, lineHeight)
 	bounds.Height = prose.view.Height()
-	look := components.MarkdownLook{Text: palette.ink, Muted: palette.muted, Link: palette.accent, CodeFill: palette.bar, InlineCodeFill: palette.well, Line: palette.border, Selection: palette.accent.WithAlpha(.25), Radius: radiusSM}
+	look := assistantMarkdownLook(palette)
+	look.Selection = palette.accent.WithAlpha(.25)
 	selection := ctrl.state.aiChat.textSelection
 	span := base.TextRange{}
 	if selection.message == messageIndex && selection.block == blockIndex && selection.source == message.text {
@@ -141,4 +142,14 @@ func (ctrl aiController) onAIChatTextKey(event gfx.KeyEvent) gfx.EventResult {
 		return gfx.EventResult{Handled: true, Repaint: true, Focus: aiChatInputID}
 	}
 	return gfx.EventResult{}
+}
+
+// Use the same emphasis and code colors for chat and change previews.
+func assistantMarkdownLook(palette colors) components.MarkdownLook {
+	return components.MarkdownLook{
+		Text: palette.ink, Muted: palette.muted, Link: palette.accent,
+		Heading: palette.ink.Mix(palette.accent, .2), Strong: palette.ink,
+		InlineCodeText: ensureWCAGContrast(palette.ink.Mix(palette.accent, .35), palette.well, palette.ink, 4.5),
+		CodeFill:       palette.bar, InlineCodeFill: palette.well, Line: palette.border, Radius: radiusSM,
+	}
 }

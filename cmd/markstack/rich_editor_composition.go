@@ -89,7 +89,9 @@ func (state *model) projectCrossStyleComposition(from, to int, marked string) {
 		return
 	}
 	projected := &state.rich.imeState.preview
-	markdownview.ParseFresh(projected, string(next))
+	// Match the committed projection, including literal HTML and technical
+	// spans. Viva alone hides comments and would invalidate adjacent rows.
+	formulas, display := markdownview.Parse(projected, string(next), true)
 	if len(projected.Blocks) != len(state.parsed.Blocks) || markdownview.Plain(projected, rich.index) != rich.input.String() {
 		return
 	}
@@ -109,6 +111,7 @@ func (state *model) projectCrossStyleComposition(from, to int, marked string) {
 		after.Start, after.End = before.Start, before.End
 	}
 	state.parsed, state.rich.imeState.preview = state.rich.imeState.preview, state.parsed
+	state.preview.formulas, state.preview.displayMath = formulas, display
 }
 
 func (state *model) onRenderedTextEvent(event vivaapp.TextEvent) (vivaapp.TextState, error) {

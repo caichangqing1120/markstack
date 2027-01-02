@@ -3,13 +3,13 @@ package main
 import (
 	"os"
 	"runtime"
-	"strings"
 	"unsafe"
 
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
 
 	"markstack/cmd/markstack/vivaapp"
+	"markstack/internal/i18n"
 	"markstack/internal/session"
 )
 
@@ -28,15 +28,21 @@ func (state *model) syncNativeBodyFont() {
 	if state.aux.fontFamilies == nil && (session.NormalizeBodyFont(state.preferences.BodyFont) != "" || state.preferences.UIFontFamily != "" || state.preferences.BodyFontFamily != "" || state.preferences.CodeFontFamily != "") {
 		state.aux.fontFamilies = append([]string{}, enumerateFontFamilies()...)
 	}
-	family := state.fontFamily(session.FontUI)
-	if family == state.aux.appliedBodyFont {
-		return
-	}
-	state.aux.appliedBodyFont = family
 	if os.Getenv("VIVA_HEADLESS") == "1" {
 		return
 	}
-	vivaapp.SetInterfaceFontFamily(family)
+	family := state.fontFamily(session.FontUI)
+	language := state.chrome.locale.Resolve(i18n.Locale(state.preferences.Language))
+	vivaapp.SetTextLanguage(string(language))
+	if family != state.aux.appliedBodyFont {
+		state.aux.appliedBodyFont = family
+		vivaapp.SetInterfaceFontFamily(family)
+	}
+	if family != "" && language == i18n.ZhCN {
+		vivaapp.SetInterfaceFontFallbacks(cjkFallbacks...)
+	} else {
+		vivaapp.SetInterfaceFontFallbacks()
+	}
 }
 
 func (state *model) fontFamily(slot session.FontSlot) string {
@@ -63,17 +69,16 @@ func defaultBodyFontFamily() string {
 
 func (state *model) bodyFace() gfx.FontFace {
 	family := state.fontFamily(session.FontBody)
-	if family != "" && !session.FontAvailable(state.aux.fontFamilies, family) {
-		family = ""
+	if family != "" && session.FontAvailable(state.aux.fontFamilies, family) {
+		face := gfx.FontFamily(family)
+		if state.chrome.locale.Resolve(i18n.Locale(state.preferences.Language)) == i18n.ZhCN {
+			return gfx.FontStack(face, cjkFallbacks...)
+		}
+		return face
 	}
-	if family == "" {
-		family = session.ResolveBodyFontFamily(state.preferences.BodyFont, state.aux.fontFamilies)
-	}
+	family = session.ResolveBodyFontFamily(state.preferences.BodyFont, state.aux.fontFamilies)
 	if family == "" {
 		family = defaultBodyFontFamily()
-	}
-	if strings.EqualFold(family, session.OpenSansFamily) {
-		return gfx.FontStack(gfx.FontFamily(session.OpenSansFamily), cjkFallbacks...)
 	}
 	return gfx.FontFamily(family)
 }

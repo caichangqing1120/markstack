@@ -15,6 +15,8 @@ import (
 	"github.com/vivaui/viva/keymap"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/window"
+
+	"markstack/internal/session"
 )
 
 // Viva's macOS window backend is implemented in Objective-C and requires cgo.
@@ -120,10 +122,11 @@ type FileFilter struct {
 }
 
 type OpenFileOptions struct {
-	Title           string
-	Filters         []FileFilter
-	AllowMultiple   bool
-	ShowHiddenFiles bool
+	InitialDirectory string
+	Title            string
+	Filters          []FileFilter
+	AllowMultiple    bool
+	ShowHiddenFiles  bool
 }
 
 type OpenDirectoryOptions struct {
@@ -222,7 +225,7 @@ func (*Application) SetJumpList(JumpList) error { return ErrUnsupported }
 
 func (*Application) SetMenuBar([]Menu) error { return ErrUnsupported }
 
-func (*Application) OnOpenFile(func(string)) {}
+func (*Application) OnOpenFiles(func([]string)) {}
 
 func (*Application) OnQuitRequest(func(func())) {}
 
@@ -247,6 +250,10 @@ func AddRecentDocument(string) error { return ErrUnsupported }
 func ClipboardImagePNG() ([]byte, error) { return nil, ErrUnsupported }
 
 func ClipboardText() (string, error) { return "", ErrUnsupported }
+
+func FontTraits() session.FontTraits           { return nil }
+func SetInterfaceFontFallbacks(...string) bool { return false }
+func SetTextLanguage(string) bool              { return false }
 
 func FontFamilies() []string { return nil }
 

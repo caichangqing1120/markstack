@@ -12,7 +12,7 @@ func TestAIChatMarkdownUsesNativeLayoutWithoutEditingDocument(t *testing.T) {
 	state, driver, canvas, engine := fontSlotDriver(t, "\ufeff# Original\r\n\r\nUnchanged.\r\n")
 	state.panes.Outline, state.aiChat.selected = true, true
 	state.ai.config.Provider = "openai"
-	state.aiChat.messages = []aiChatMessage{{role: "assistant", text: "# Heading\n\n- **Bold** and [link](https://example.com)\n- 中文\n\n| A | B |\n|---|---|\n| one | two |\n\n![alt](https://example.com/private.png)\n\n<script>never execute</script>"}}
+	state.aiChat.messages = []aiChatMessage{{role: "assistant", text: "# Heading\n\n- **Bold** and [link](https://example.com)\n- 中文\n\n| A | B |\n|---|---|\n| one | two |\n\n![alt](https://example.com/private.png)\n\n中英文混排需要根据所选字体重新换行。 Mixed text long enough to wrap across lines.\n\n<script>never execute</script>"}}
 	document := state.session.Current()
 	before, dirty, selection := document.Text(), document.Dirty(), document.Editor.Selection()
 	state.invalidator.Invalidate()
@@ -22,6 +22,9 @@ func TestAIChatMarkdownUsesNativeLayoutWithoutEditingDocument(t *testing.T) {
 	message := &state.aiChat.messages[0]
 	if len(message.prose) == 0 || !strings.Contains(message.prose[0].view.PlainText(), "Bold and link") || strings.Contains(message.prose[0].view.PlainText(), "**Bold**") {
 		t.Fatal("assistant prose did not use native Markdown layout")
+	}
+	if strings.Contains(message.prose[0].view.PlainText(), "never execute") {
+		t.Fatal("assistant reply exposed hidden script content")
 	}
 	firstHeight := message.prose[0].view.Height()
 	engine.uiFactor, engine.generation = 2, engine.generation+1

@@ -34,10 +34,10 @@ func TestOutlineOwnsHeadingOffsetsWithoutRetainingBorrowedBlocks(t *testing.T) {
 		t.Fatalf("stale focus %q", next[a:b])
 	}
 	o.Folded = map[string]bool{o.Entries[0].Anchor: true}
-	if rows := o.VisibleRows(""); len(rows) != 2 || rows[1] != 2 {
+	if rows := o.VisibleRows("", nil); len(rows) != 2 || rows[1] != 2 {
 		t.Fatal(rows)
 	}
-	if rows := o.VisibleRows("TWO"); len(rows) != 1 || rows[0] != 1 {
+	if rows := o.VisibleRows("TWO", nil); len(rows) != 1 || rows[0] != 1 {
 		t.Fatal(rows)
 	}
 }

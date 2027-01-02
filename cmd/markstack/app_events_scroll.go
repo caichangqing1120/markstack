@@ -180,11 +180,12 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 	case contains(state.workspaceSearch.resultsRect, point):
 		state.workspaceSearch.scroll = max(0, min(state.workspaceSearch.scroll+event.DeltaY, max(0, state.workspaceSearch.resultsHeight-state.workspaceSearch.resultsRect.Height)))
 	case contains(state.sourceRect, point):
+		delta := event.StepYIn(1, state.sourceRect.Height)
 		if state.sourceShift != 0 {
 			halfHeight := state.sourceRect.Height / 2
-			state.setSourceWritingScroll(max(-halfHeight, min(state.sourceWritingScroll()+event.DeltaY, state.source.MaxScrollY()+halfHeight)))
+			state.setSourceWritingScroll(max(-halfHeight, min(state.sourceWritingScroll()+delta, state.source.MaxScrollY()+halfHeight)))
 		} else {
-			state.source.ScrollBy(0, event.DeltaY)
+			state.source.ScrollBy(0, delta)
 		}
 		state.viewport.PendingSourceAnchor = -1
 		state.writing.tracking = false
@@ -204,7 +205,7 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 			state.viewport.GlideBy(event.DeltaY, minimum, maximum, state.previewScroll, docID, state.mode)
 		} else {
 			state.viewport.Stop()
-			state.previewScroll = max(minimum, min(state.previewScroll+event.DeltaY, maximum))
+			state.previewScroll = max(minimum, min(state.previewScroll+event.StepYIn(1, state.previewRect.Height), maximum))
 		}
 		state.writing.tracking = false
 		state.anchor.Active = false
@@ -214,7 +215,7 @@ func (state *model) onScroll(event gfx.ScrollEvent) gfx.EventResult {
 	case contains(state.tree.rect, point):
 		_, palette := state.look()
 		rowH := palette.scaled(sidebarRowHeight)
-		state.tree.scroll = max(0, min(state.tree.scroll+event.DeltaY, max(0, float32(len(state.visible))*rowH-state.tree.rect.Height)))
+		state.tree.scroll = max(0, min(state.tree.scroll+event.StepYIn(rowH, state.tree.rect.Height), max(0, float32(len(state.visible))*rowH-state.tree.rect.Height)))
 	default:
 		return gfx.EventResult{}
 	}

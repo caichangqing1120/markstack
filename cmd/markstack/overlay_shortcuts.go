@@ -73,14 +73,19 @@ func (d overlayDispatcher) dispatchInlineControlKey(event gfx.KeyEvent) (gfx.Eve
 			return gfx.EventResult{Handled: true, Repaint: true}, true
 		}
 	}
-	if event.Target == searchID && event.Key == gfx.KeyEscape && !event.Release && s.searchInput.Editor != nil {
-		if _, composing := s.searchInput.Editor.Composition(); composing {
-			return gfx.EventResult{}, true
+	if event.Key == gfx.KeyEscape && (event.Target == searchID || event.Target == tagsFilterID) {
+		input := &s.searchInput
+		if event.Target == tagsFilterID {
+			input = &s.tags.filterInput
 		}
-		if s.searchInput.Editor.String() != "" {
-			s.searchInput.Editor = text.NewEditor("")
-
-			return gfx.EventResult{Handled: true, Repaint: true, Focus: searchID}, true
+		if input.Editor != nil {
+			if _, composing := input.Editor.Composition(); composing {
+				return gfx.EventResult{}, true
+			}
+			if input.Editor.String() != "" {
+				input.Editor = text.NewEditor("")
+				return gfx.EventResult{Handled: true, Repaint: true, Focus: event.Target}, true
+			}
 		}
 	}
 	if !event.Release && event.Key == gfx.KeyF2 && event.Modifiers == 0 && !modalBlockingFileContext(s) && !s.tree.itemMenu.open && s.session.Root != "" && s.tree.fileAction == fileActionNone && !s.tree.tabRename.open {

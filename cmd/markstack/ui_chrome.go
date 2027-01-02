@@ -367,11 +367,11 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 		return
 	}
 	fontSize := state.preferences.UISize(11)
-	style := gfx.TextStyle{Size: fontSize, Color: palette.muted}
+	style := gfx.TextStyle{Size: fontSize, Color: palette.muted, TabularNums: true}
 	local := state.local
 	left, right := float32(12), size.Width-12
 	row := func(x, width float32) ui.Rect { return ui.Rect{X: x, Y: bar.Y + 1, Width: width, Height: height - 2} }
-	textWidth := func(label string) float32 { return canvas.TextWidth(label, fontSize) + 2 }
+	textWidth := func(label string) float32 { return canvas.TextWidthStyle(label, style) + 2 }
 	labelRight := func(label string) {
 		width := textWidth(label)
 		right -= width
@@ -404,26 +404,23 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 		// Clickable tabular word stats pill
 		statsText := state.statusDocumentStats(message == "")
 		perfTracePhase("stats", tStats, "")
-		statsW := min(size.Width*0.28, canvas.TextWidthWeight(statsText, fontSize, gfx.WeightMedium)+12)
+		statsStyle := gfx.TextStyle{Size: fontSize, Weight: gfx.WeightMedium, TabularNums: true}
+		statsW := min(size.Width*0.28, canvas.TextWidthStyle(statsText, statsStyle)+12)
 		right -= statsW
 		statsRect := ui.Rect{X: right, Y: bar.Y + 3, Width: statsW, Height: height - 6}
 		state.chrome.statsAnchor = statsRect
-		statsColor := palette.muted
+		statsStyle.Color = palette.muted
 		if state.chrome.statsOpen {
 			canvas.RoundedBorder(statsRect, radiusSM, 1, palette.accent.WithAlpha(.25), palette.selected)
-			statsColor = palette.accent
+			statsStyle.Color = palette.accent
 		} else if canvas.Hovered() == statusStatsID {
 			canvas.Rounded(statsRect, radiusSM, palette.hover)
-			statsColor = palette.ink
+			statsStyle.Color = palette.ink
 		}
 		if canvas.FocusVisible() == statusStatsID {
 			canvas.RoundedBorder(statsRect, radiusSM, 1.5, palette.accent, ui.Color{})
 		}
-		canvas.LabelCenter(ellipsizeWeight(canvas, statsText, statsRect.Width-8, fontSize, gfx.WeightMedium), statsRect, gfx.TextStyle{
-			Size:   fontSize,
-			Weight: gfx.WeightMedium,
-			Color:  statsColor,
-		})
+		canvas.LabelCenter(ellipsizeStyle(canvas, statsText, statsRect.Width-8, statsStyle), statsRect, statsStyle)
 		canvas.HitWithOptions(statusStatsID, statsRect, local("查看文档统计详情", "View document statistics"), gfx.HitOptions{
 			Role:     gfx.RoleButton,
 			Hint:     local("点击查看字数、段落、编码与阅读时长", "Click for words, paragraphs, encoding, and reading time"),
@@ -632,7 +629,7 @@ func (state *model) paintStatus(canvas *gfx.Canvas, palette colors, size ui.Size
 		canvas.Fill(ui.Rect{X: left - 4, Y: bar.Y + (height-10)/2, Width: 1, Height: 10}, palette.border)
 		width := max(0, right-left-8)
 		msgRect := row(left+4, width)
-		shown := ellipsize(canvas, message, width, fontSize)
+		shown := ellipsizeStyle(canvas, message, width, style)
 		canvas.Label(shown, msgRect, style)
 		if shown != message {
 			canvas.HitWithOptions(statusMessageID, msgRect, message, gfx.HitOptions{

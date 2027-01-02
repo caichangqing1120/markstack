@@ -110,7 +110,7 @@ func (state *model) importCSVFromPicker() {
 	if !state.labEnabled(labCSVGrid) {
 		return
 	}
-	paths, err := vivaapp.OpenFiles(vivaapp.OpenFileOptions{Title: state.local("选择 CSV / TSV 表格文件", "Choose CSV / TSV file")})
+	paths, err := vivaapp.OpenFiles(vivaapp.OpenFileOptions{InitialDirectory: state.session.PickerDirectory(), Title: state.local("选择 CSV / TSV 表格文件", "Choose CSV / TSV file")})
 	if errors.Is(err, vivaapp.ErrCanceled) || len(paths) == 0 {
 		return
 	}

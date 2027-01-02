@@ -116,6 +116,7 @@ func ellipsizeStyle(canvas *gfx.Canvas, value string, width float32, style gfx.T
 			sizeBits:       math.Float32bits(style.Size),
 			weightBits:     math.Float32bits(style.Weight),
 			italic:         style.Italic,
+			tabular:        style.TabularNums,
 			face:           style.Face,
 			mono:           style.Mono,
 			monoFace:       style.MonoFace,

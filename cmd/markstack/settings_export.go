@@ -127,7 +127,7 @@ func (m *templateManager) pickFile(s *model, id gfx.ID, ext string) {
 	if ext == "html" {
 		pattern += ";*.htm"
 	}
-	files, err := vivaapp.OpenFiles(vivaapp.OpenFileOptions{Title: s.effectiveLocale().ExportTemplate("choose"), Filters: []vivaapp.FileFilter{{Name: strings.ToUpper(ext), Pattern: pattern}}})
+	files, err := vivaapp.OpenFiles(vivaapp.OpenFileOptions{InitialDirectory: s.session.PickerDirectory(), Title: s.effectiveLocale().ExportTemplate("choose"), Filters: []vivaapp.FileFilter{{Name: strings.ToUpper(ext), Pattern: pattern}}})
 	if !s.settingsOpen || s.settings.section != settingsExport || m.fields[id] != field || errors.Is(err, vivaapp.ErrCanceled) {
 		return
 	}

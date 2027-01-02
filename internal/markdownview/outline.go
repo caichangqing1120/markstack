@@ -161,7 +161,9 @@ func outlineFrom(source string, parsed *markdown.Document) []Entry {
 	return entries
 }
 
-func (panel *Outline) VisibleRows(query string) []int {
+// VisibleRows reuses the filtered rows until the query or heading index
+// changes. The caller supplies the same spelling matcher throughout its lifetime.
+func (panel *Outline) VisibleRows(query string, phonetic func(title, query string) bool) []int {
 	query = strings.ToLower(strings.TrimSpace(query))
 	if panel.Query == query && !panel.IndexDirty {
 		return panel.Rows
@@ -171,7 +173,7 @@ func (panel *Outline) VisibleRows(query string) []int {
 	hiddenBelow := 7
 	for index, entry := range panel.Entries {
 		if query != "" {
-			if strings.Contains(strings.ToLower(entry.Title), query) {
+			if strings.Contains(strings.ToLower(entry.Title), query) || phonetic != nil && phonetic(entry.Title, query) {
 				panel.Rows = append(panel.Rows, index)
 			}
 			continue

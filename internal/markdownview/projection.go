@@ -35,6 +35,7 @@ func Project(document *markdown.Document, source string, spans []markdownedit.Te
 type technicalProjection struct {
 	start, end         int
 	projectedEnd       int
+	literal            bool
 	display            *mathrender.Display
 	cardInfo, cardText string
 	replacement        string
@@ -232,6 +233,8 @@ func technicalRanges(spans []markdownedit.TechnicalSpan) []technicalProjection {
 			item.replacement = span.Text
 		}
 		switch span.Card {
+		case markdownedit.Raw:
+			item.literal = true
 		case markdownedit.FrontMatter:
 			item.cardInfo, item.cardText = MetadataCardInfo, span.Text
 		case markdownedit.Callout:
@@ -348,6 +351,11 @@ func applyTechnicalProjection(document *markdown.Document, source string, trackF
 					continue
 				}
 				raw := source[item.start:item.end]
+				if item.literal {
+					writeText(raw)
+					remaining = tail
+					continue
+				}
 				if trackFormulas {
 					if item.replacement != "" {
 						formulas = append(formulas, InlineFormula{Tail: value.Len(), Length: len(raw), Replacement: item.replacement})

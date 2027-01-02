@@ -294,6 +294,10 @@ func newConfig(state *model) vivaapp.Config {
 				state.panels.manuscriptBinder.titleInput.Editor = state.panels.manuscriptBinder.ensureTitle(state.session.Root, state.effectiveLocale())
 				return &state.panels.manuscriptBinder.titleInput
 			}
+		case tagsFilterID:
+			if state.panes.Outline && state.tags.selected && state.tags.activeTag == "" && state.tags.filterInput.Editor != nil {
+				return &state.tags.filterInput
+			}
 		case tagsRenameInputID:
 			if state.panes.Outline && state.tags.selected && state.tags.renaming && state.tags.renameRect.Width > 0 {
 				state.tags.renameInput.Editor = state.tags.ensureRenameEditor()
@@ -449,10 +453,11 @@ func runApp(state *model) error {
 		state.runtime.appHandle = application
 		state.runtime.uiHandleMu.Unlock()
 		application.OnQuitRequest(func(allow func()) { requestApplicationQuit(state, allow) })
-		application.OnOpenFile(func(path string) {
+		application.OnOpenFiles(func(paths []string) {
+			forwarded := append([]string{"--"}, paths...)
 			target := activeWindowModel(state)
 			_ = target.dispatchUIAsync(context.Background(), func() {
-				openForwardedCLIArgs(target, []string{path})
+				openForwardedCLIArgs(target, forwarded)
 				target.invalidator.Invalidate()
 			})
 		})
@@ -530,8 +535,8 @@ func runMain() error {
 	state.runtime.desktop.deferCredentials = desktopMode
 	if os.Getenv("VIVA_HEADLESS") != "1" && os.Getenv("MARKSTACK_MULTI_INSTANCE") != "1" {
 		absCLIArgs := desktopintegration.ResolveAbsoluteCLIArgs(cliArgs)
-		claim, primary, siErr := singleinstance.SingleInstanceWithOptions("cn.markstack.desktop", absCLIArgs, func(args []string) {
-			forwarded := append([]string(nil), args...)
+		claim, primary, siErr := singleinstance.SingleInstanceWithOptions("cn.markstack.desktop", absCLIArgs, func(launch singleinstance.Launch) {
+			forwarded := append([]string(nil), launch.Args...)
 			target := activeWindowModel(state)
 			_ = target.dispatchUIAsync(context.Background(), func() {
 				openForwardedCLIArgs(target, forwarded)

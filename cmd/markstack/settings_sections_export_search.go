@@ -330,13 +330,16 @@ func (view settingsView) paintSettingsSearch(bounds ui.Rect, query string) {
 	if state.labEnabled(labMCPServer) {
 		catalog = append(catalog, settingsSearchItem{settingsMCP, "本地 MCP 服务与外部源", "Local MCP Server & Sources", "mcp server token stdio claude cursor 工具"})
 	}
-	var matches []settingsSearchItem
+	var matches, phonetic []settingsSearchItem
 	for _, item := range catalog {
 		hay := strings.ToLower(item.zh + " " + item.en + " " + item.keys)
 		if strings.Contains(hay, q) {
 			matches = append(matches, item)
+		} else if matchPinyin(hay, q) {
+			phonetic = append(phonetic, item)
 		}
 	}
+	matches = append(matches, phonetic...)
 	if len(matches) == 0 {
 		card := view.group(bounds, local("未找到匹配设置", "No matching settings"), 1)
 		view.label(local("请尝试其他关键词，如“主题”“格式栏”“后缀”“字体”“AI”“PDF”。", "Try another keyword such as theme, toolbar, extension, font, AI, or PDF."), view.cardRow(card, 0), 12, gfx.WeightRegular, view.palette.muted)

@@ -7,7 +7,6 @@ import (
 
 	"github.com/vivaui/viva/components"
 	"github.com/vivaui/viva/gfx"
-	"github.com/vivaui/viva/markdown"
 	"github.com/vivaui/viva/text"
 	"github.com/vivaui/viva/ui"
 
@@ -501,18 +500,9 @@ func paintTableCellHits(state *model, canvas *gfx.Canvas, palette colors, blockI
 				active.textCanvas = canvas
 				active.textBounds = ui.Rect{X: bounds.X + 13, Y: bounds.Y + 6, Width: max(10, bounds.Width-26), Height: max(20, bounds.Height-12)}
 				active.textLineHeight = layout.lineHeight
-				active.textAlignment = gfx.AlignLeft
-				switch table.cells[cellIndex].align {
-				case markdown.AlignCenter:
-					active.textAlignment = gfx.AlignCenter
-				case markdown.AlignRight:
-					active.textAlignment = gfx.AlignRight
-				}
-				weight := gfx.WeightRegular
-				if row == 0 {
-					weight = gfx.WeightSemibold
-				}
-				active.textStyle = gfx.TextStyle{Size: layout.inlineSize, Weight: weight, Color: palette.ink, Face: state.bodyFace()}
+				active.textAlignment = table.cells[cellIndex].alignment()
+				active.textStyle = table.cellStyle(cellIndex)
+				active.textStyle.Color = palette.ink
 				if canvas.Focused() == tableInputID {
 					canvas.Fill(bounds.Inset(gfx.All(2)), color)
 					active.paintText(canvas, palette.accent)
@@ -523,7 +513,7 @@ func paintTableCellHits(state *model, canvas *gfx.Canvas, palette colors, blockI
 				}
 				canvas.HitWithOptions(tableInputID, bounds, state.local("表格单元格编辑器", "Table cell editor"), gfx.HitOptions{
 					Role: gfx.RoleTextField, Cursor: gfx.PointerCursorText, Value: active.input.String(),
-					TextBounds: active.textBounds, TextSize: active.textStyle.Size, TextWeight: weight, TextFace: active.textStyle.Face,
+					TextBounds: active.textBounds, TextSize: active.textStyle.Size, TextWeight: active.textStyle.Weight, TextFace: active.textStyle.Face,
 					Multiline: true, HideNativeOverlays: true, Placement: active,
 				})
 				if composingConfirmation {

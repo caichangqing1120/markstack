@@ -14,6 +14,7 @@ import (
 	"markstack/internal/icons"
 	"markstack/internal/markdownmedia"
 	"markstack/internal/session"
+	"markstack/internal/viewportmotion"
 	"markstack/internal/workspace"
 )
 
@@ -247,10 +248,20 @@ func (inspector *imageInspectorState) onPointer(event gfx.PointerEvent) gfx.Even
 }
 
 func (inspector *imageInspectorState) onScroll(event gfx.ScrollEvent) gfx.EventResult {
+	bounds, image := inspector.bounds, inspector.geometry.Image
+	if event.DeltaY == 0 || !contains(bounds, ui.Point{X: event.X, Y: event.Y}) {
+		return gfx.EventResult{Handled: true}
+	}
+	scale := inspector.geometry.Scale * inspector.deviceScale
 	if event.DeltaY < 0 {
 		inspector.changeZoom(1)
-	} else if event.DeltaY > 0 {
+	} else {
 		inspector.changeZoom(-1)
+	}
+	if scale > 0 && inspector.zoom > 0 {
+		ratio := inspector.zoom / scale
+		inspector.offset.X = viewportmotion.ZoomOffset(event.X-bounds.X, bounds.Width, image.X-bounds.X, image.Width, ratio)
+		inspector.offset.Y = viewportmotion.ZoomOffset(event.Y-bounds.Y, bounds.Height, image.Y-bounds.Y, image.Height, ratio)
 	}
 	return gfx.EventResult{Handled: true, Repaint: true}
 }

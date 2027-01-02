@@ -135,7 +135,7 @@ func (state *model) captureSettingsShortcut(event gfx.KeyEvent) gfx.EventResult 
 // parses as modifiers and a key matches the action's chords exactly;
 // anything else matches the Chinese and English action names.
 func shortcutMatchesQuery(state *model, action keybindings.Action, query string) bool {
-	if chord, ok := parseShortcutQuery(query); ok {
+	if chord, ok := keybindings.ParseShortcutQuery(query); ok {
 		for _, candidate := range state.preferences.Shortcuts.Chords(action) {
 			if keybindings.Normalize(candidate) == chord {
 				return true
@@ -146,99 +146,5 @@ func shortcutMatchesQuery(state *model, action keybindings.Action, query string)
 	zh, en, _ := action.Labels()
 	lower := strings.ToLower(query)
 	return strings.Contains(strings.ToLower(zh), lower) || strings.Contains(strings.ToLower(en), lower) ||
-		strings.Contains(strings.ToLower(state.local(zh, en)), lower)
-}
-
-// bareFunctionKey reports a query naming F1 to F12 alone.
-func bareFunctionKey(name string) bool {
-	chord, ok := keymap.Parse(0, name)
-	return ok && chord.Key >= gfx.KeyF1 && chord.Key <= gfx.KeyF12
-}
-
-var shortcutQueryModifiers = map[string]gfx.Modifiers{
-	"ctrl": gfx.ModifierControl, "control": gfx.ModifierControl, "⌃": gfx.ModifierControl,
-	"cmd": gfx.ModifierMeta, "command": gfx.ModifierMeta, "⌘": gfx.ModifierMeta, "meta": gfx.ModifierMeta,
-	"alt": gfx.ModifierAlt, "option": gfx.ModifierAlt, "opt": gfx.ModifierAlt, "⌥": gfx.ModifierAlt,
-	"shift": gfx.ModifierShift, "⇧": gfx.ModifierShift,
-}
-
-// parseShortcutQuery reads "ctrl+b", "Ctrl B", "⌥⇧⌘T" or "ctrl++" as a
-// chord. It needs at least one modifier, so a plain word stays a name search.
-func parseShortcutQuery(query string) (keymap.Chord, bool) {
-	query = strings.ToLower(strings.TrimSpace(query))
-	var modifiers gfx.Modifiers
-	var key string
-	// Symbol form ("⌥⇧⌘T", "⌘+") is split by character; a trailing "+"
-	// there is the plus key.
-	if strings.ContainsAny(query, "⌃⌘⌥⇧") && !strings.ContainsAny(strings.TrimSuffix(query, "+"), "+ ") {
-		for _, char := range query {
-			if modifier, ok := shortcutQueryModifiers[string(char)]; ok {
-				modifiers |= modifier
-				continue
-			}
-			key += string(char)
-		}
-	} else {
-		trimmed := query
-		if strings.HasSuffix(trimmed, "++") {
-			key = "+"
-			trimmed = strings.TrimSuffix(trimmed, "++")
-		}
-		parts := strings.FieldsFunc(trimmed, func(char rune) bool { return char == '+' || char == ' ' })
-		if key == "" {
-			if len(parts) == 1 && bareFunctionKey(parts[0]) {
-				// A function key alone, as "F8", is a chord too.
-				chord, _ := keymap.Parse(0, parts[0])
-				return chord, true
-			}
-			if len(parts) < 2 {
-				return keymap.Chord{}, false
-			}
-			key = parts[len(parts)-1]
-			parts = parts[:len(parts)-1]
-		}
-		for _, part := range parts {
-			if part == "primary" {
-				modifiers |= keymap.Primary
-				continue
-			}
-			modifier, ok := shortcutQueryModifiers[part]
-			if !ok {
-				return keymap.Chord{}, false
-			}
-			modifiers |= modifier
-		}
-	}
-	if modifiers == 0 || key == "" {
-		return keymap.Chord{}, false
-	}
-	switch key {
-	case "pgup", "pageup":
-		key = "page_up"
-	case "pgdn", "pagedown":
-		key = "page_down"
-	case "esc":
-		key = "escape"
-	case "del":
-		key = "delete"
-	case "↵", "return":
-		key = "enter"
-	case "⌫":
-		key = "backspace"
-	case "←":
-		key = "left"
-	case "→":
-		key = "right"
-	case "↑":
-		key = "up"
-	case "↓":
-		key = "down"
-	case "space":
-		key = " "
-	}
-	chord, ok := keymap.Parse(modifiers, key)
-	if !ok {
-		return keymap.Chord{}, false
-	}
-	return keybindings.Normalize(chord), true
+		strings.Contains(strings.ToLower(state.local(zh, en)), lower) || matchPinyin(zh, lower)
 }

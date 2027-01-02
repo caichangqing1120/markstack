@@ -1559,6 +1559,8 @@
   "ui.recent.workspaces": "最近のワークスペース",
   "ui.recent.workspaces.abc674141f": "最近のワークスペース",
   "ui.recheck": "再確認",
+  "font.cjk": "中日韓",
+  "font.symbols": "記号",
   "ui.recommended": "おすすめフォント",
   "ui.recording.s.press.a.shortcut.esc.to.cancel": "%s の録音: ショートカットを押し、キャンセルするには Esc を押します。",
   "ui.recovered.d.document.s.after.unexpected.exit.report.is.redacted": "予期せぬ終了後に %d ドキュメントを回復しました (レポートは編集されています)",

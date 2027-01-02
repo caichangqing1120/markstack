@@ -6,6 +6,7 @@ import (
 
 	"github.com/vivaui/viva/gfx"
 	"github.com/vivaui/viva/text"
+	"github.com/vivaui/viva/text/pinyin"
 	"github.com/vivaui/viva/ui"
 
 	"markstack/cmd/markstack/vivaapp"
@@ -394,27 +395,26 @@ func (panel *commandPalette) filterQuery(rawQuery string) {
 	}
 	panel.lastQuery, panel.selected, panel.first = query, 0, 0
 	panel.scroll = 0
-	panel.results = make([]int, 0, len(panel.entries))
-	type match struct{ index, score int }
-	matches := make([]match, 0, len(panel.entries))
-	characters := []rune(query)
-	for index, entry := range panel.entries {
-		if query == "" {
-			panel.results = append(panel.results, index)
-		} else {
-			enScore := 0
-			if entry.en != entry.zh {
-				enScore = chromestate.PaletteScore(characters, entry.en)
-			}
-			if score := max(chromestate.PaletteScore(characters, entry.zh), enScore, chromestate.PaletteScore(characters, entry.badge), chromestate.PaletteScore(characters, entry.detail)/2, chromestate.PaletteScore(characters, entry.aliases)); score > 0 {
-				matches = append(matches, match{index, score})
-			}
+	panel.results = chromestate.PaletteResults(query, len(panel.entries), func(index int) chromestate.PaletteFields {
+		e := &panel.entries[index]
+		return chromestate.PaletteFields{Chinese: e.zh, English: e.en, Badge: e.badge, Detail: e.detail, Aliases: e.aliases}
+	}, matchPinyin)
+}
+
+// Confine phonetic matching to short navigation labels and queries. A heading
+// can be as long as the source file, so pasted paragraphs stay literal.
+func matchPinyin(label, query string) bool {
+	if len(query) < 2 || len(query) > 64 || len(label) > 4096 {
+		return false
+	}
+	// All Han code points require at least three UTF-8 bytes. Skip the
+	// transliteration tables entirely for Latin names and paths.
+	for i := 0; i < len(label); i++ {
+		if label[i] >= 0xe0 {
+			return pinyin.Match(label, query)
 		}
 	}
-	slices.SortStableFunc(matches, func(left, right match) int { return right.score - left.score })
-	for _, item := range matches {
-		panel.results = append(panel.results, item.index)
-	}
+	return false
 }
 
 func (p paletteController) filter() {

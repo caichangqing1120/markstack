@@ -22,8 +22,10 @@ type DocumentCount struct {
 
 // Query specifies inputs for visible-row filtering and caching.
 type Query struct {
-	Root       string
-	Filter     string
+	Root   string
+	Filter string
+	// Phonetic is fixed for the lifetime of this index.
+	Phonetic   func(name, query string) bool
 	PruneEmpty bool
 	Nodes      []workspace.Node
 	Expanded   map[string]bool
@@ -78,7 +80,10 @@ func FilterVisible(q Query, counts map[string]DocumentCount) []workspace.Node {
 		ancestors := make(map[string]bool)
 		matched := make([]bool, len(nodes))
 		for i, node := range nodes {
-			if node.Dir || !strings.Contains(strings.ToLower(node.Name), query) {
+			if node.Dir {
+				continue
+			}
+			if !strings.Contains(strings.ToLower(node.Name), query) && (q.Phonetic == nil || !q.Phonetic(node.Name, query)) {
 				continue
 			}
 			matched[i] = true
@@ -136,13 +141,7 @@ func (idx *Index) Visible(q Query) []workspace.Node {
 		return idx.visible
 	}
 	idx.counts = CountDocuments(nodes)
-	shown := FilterVisible(Query{
-		Root:       q.Root,
-		Filter:     query,
-		PruneEmpty: q.PruneEmpty,
-		Nodes:      nodes,
-		Expanded:   q.Expanded,
-	}, idx.counts)
+	shown := FilterVisible(q, idx.counts)
 	idx.visible = shown
 	idx.valid = true
 	idx.pruneEmpty = q.PruneEmpty

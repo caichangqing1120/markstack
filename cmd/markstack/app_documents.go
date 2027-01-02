@@ -22,7 +22,7 @@ func (state *model) openFolder() {
 	if !state.prepareDocumentNavigation() {
 		return
 	}
-	root, err := vivaapp.OpenDirectory(vivaapp.OpenDirectoryOptions{Title: state.local("选择工作区", "Choose workspace")})
+	root, err := vivaapp.OpenDirectory(vivaapp.OpenDirectoryOptions{InitialDirectory: state.session.PickerDirectory(), Title: state.local("选择工作区", "Choose workspace")})
 	if errors.Is(err, vivaapp.ErrCanceled) {
 		return
 	}
@@ -43,7 +43,7 @@ func (state *model) openFiles() {
 	if !state.prepareDocumentNavigation() {
 		return
 	}
-	paths, err := vivaapp.OpenFiles(vivaapp.OpenFileOptions{Title: state.local("打开文档", "Open document")})
+	paths, err := vivaapp.OpenFiles(vivaapp.OpenFileOptions{InitialDirectory: state.session.PickerDirectory(), AllowMultiple: true, Title: state.local("打开文档", "Open document")})
 	if errors.Is(err, vivaapp.ErrCanceled) {
 		return
 	}

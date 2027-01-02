@@ -1559,6 +1559,8 @@
   "ui.recent.workspaces": "最近工作區",
   "ui.recent.workspaces.abc674141f": "最近工作區",
   "ui.recheck": "重新檢查",
+  "font.cjk": "中日韓",
+  "font.symbols": "符號",
   "ui.recommended": "推薦字型",
   "ui.recording.s.press.a.shortcut.esc.to.cancel": "正在錄製「%s」快速鍵：請按下組合鍵，按 Esc 取消",
   "ui.recovered.d.document.s.after.unexpected.exit.report.is.redacted": "上次異常退出，已恢復 %d 個文件（報告已脫敏，不含文件內容）",

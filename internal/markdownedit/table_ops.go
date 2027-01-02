@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // applyTableRowOp executes extended body-row and column operations (duplicate, move,
@@ -190,6 +191,23 @@ func cleanTableCellMetricText(raw string) string {
 		}
 		s = next
 	}
+}
+
+// TabularCell selects single-line numbers, amounts, percentages and dates for
+// equal-width digits without rewriting the displayed text.
+func TabularCell(value string) bool {
+	if value == "" || strings.ContainsAny(value, "\r\n") {
+		return false
+	}
+	first, _ := utf8.DecodeRuneInString(strings.TrimSpace(value))
+	if !strings.ContainsRune("0123456789+-.$¥￥€£", first) {
+		return false
+	}
+	if _, _, _, ok := parseTableNumber(value); ok {
+		return true
+	}
+	_, ok := parseTableDate(strings.TrimSpace(value))
+	return ok
 }
 
 func parseTableNumber(raw string) (val float64, isPercent, hasDecimal, ok bool) {

@@ -676,20 +676,20 @@ const (
 )
 
 type ellipsizeCacheKey struct {
-	canvas         weak.Pointer[gfx.Canvas]
-	value          string
-	widthBits      uint32
-	sizeBits       uint32
-	weightBits     uint32
-	italic         bool
-	face           gfx.FontFace
-	mono           bool
-	monoFace       gfx.MonoFace
-	direction      gfx.TextDirection
-	fontGeneration uint32
-	pixelScaleBits uint32
-	snapScaleBits  uint32
-	ellipsisWBits  uint32
+	canvas          weak.Pointer[gfx.Canvas]
+	value           string
+	widthBits       uint32
+	sizeBits        uint32
+	weightBits      uint32
+	italic, tabular bool
+	face            gfx.FontFace
+	mono            bool
+	monoFace        gfx.MonoFace
+	direction       gfx.TextDirection
+	fontGeneration  uint32
+	pixelScaleBits  uint32
+	snapScaleBits   uint32
+	ellipsisWBits   uint32
 }
 
 type ellipsizeTwoGenCache struct {

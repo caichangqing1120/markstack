@@ -34,7 +34,7 @@ type fontPickerState struct {
 	input         vivaapp.TextInput
 	queryValue    string
 	feedback      string
-	installed     []string
+	traits        session.FontTraits
 	choices       []session.FontChoice
 	selected, top int
 	listBounds    ui.Rect
@@ -45,12 +45,12 @@ func (state *model) openFontPicker(slot session.FontSlot) {
 	installed := enumerateFontFamilies()
 	state.aux.fontFamilies = installed
 	picker := &state.settings.fontPicker
-	*picker = fontPickerState{open: true, slot: slot, family: state.fontFamily(slot), query: text.NewEditor(""), installed: installed, queryValue: "\x00"}
+	*picker = fontPickerState{open: true, slot: slot, family: state.fontFamily(slot), query: text.NewEditor(""), traits: vivaapp.FontTraits(), queryValue: "\x00"}
 	picker.input = vivaapp.TextInput{Editor: picker.query, NavigationKeys: true}
 	state.filterFontPicker()
 	for index, choice := range picker.choices {
 		if strings.EqualFold(choice.Family, picker.family) {
-			picker.selected = index
+			picker.selected, picker.top = index, max(0, index-5)
 			break
 		}
 	}
@@ -65,7 +65,7 @@ func (state *model) filterFontPicker() {
 		return
 	}
 	picker.queryValue = query
-	picker.choices = state.preferences.FontChoices(picker.slot, picker.installed, query)
+	picker.choices = state.preferences.FontChoicesWithTraits(picker.slot, state.aux.fontFamilies, query, picker.traits)
 	picker.selected, picker.top = 0, 0
 	if query != "" && len(picker.choices) != 0 {
 		state.previewFontChoice(0)
@@ -220,13 +220,12 @@ func (view settingsView) paintFontPicker(viewport ui.Rect) {
 		} else if name == "" {
 			name = defaultFontLabel(state.effectiveLocale(), picker.slot)
 		}
-		description := ""
-		if !choice.Available {
-			description = state.local("未安装 · 使用系统回退", "Not installed · system fallback")
-		} else if session.RecommendedFont(picker.slot, choice.Family) {
-			description = state.local("精选", "Recommended")
+		description := choice.Description(picker.slot, state.effectiveLocale())
+		face := gfx.FontFamily(choice.Family)
+		if choice.IsSymbol {
+			face = 0
 		}
-		canvas.Label(name, ui.Rect{X: row.X + 10, Y: row.Y, Width: row.Width - 178, Height: row.Height}, gfx.TextStyle{Size: 13, Color: palette.ink, Face: gfx.FontFamily(choice.Family)})
+		canvas.Label(name, ui.Rect{X: row.X + 10, Y: row.Y, Width: row.Width - 178, Height: row.Height}, gfx.TextStyle{Size: 13, Color: palette.ink, Face: face})
 		view.label(description, ui.Rect{X: row.X + row.Width - 170, Y: row.Y, Width: 160, Height: row.Height}, 10.5, gfx.WeightRegular, palette.muted)
 		view.control(id, name+" "+description, row, radiusMD, index == picker.selected, true, func() {
 			state.previewFontChoice(index)

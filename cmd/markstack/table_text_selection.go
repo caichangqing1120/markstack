@@ -481,11 +481,13 @@ func paintTableSelectionDraft(state *model, canvas *gfx.Canvas, palette colors) 
 	for _, height := range layout.table.rows[:point.Row] {
 		top += height
 	}
-	style := gfx.TextStyle{Size: layout.inlineSize, Color: palette.ink, Face: state.bodyFace()}
-	if point.Row == 0 {
-		style.Weight = gfx.WeightSemibold
+	if cellIndex >= len(layout.table.cells) {
+		return
 	}
-	x := left + 13 + canvas.TextWidthStyle(cell.Visible[:point.Offset], style)
+	style := layout.table.cellStyle(cellIndex)
+	style.Color = palette.ink
+	cellBand := ui.Rect{X: left + 13, Width: layout.table.columns[point.Column] - 26}
+	x := canvas.LabelOrigin(cell.Visible, cellBand, style, layout.table.cells[cellIndex].alignment()) + canvas.TextCaretStyle(cell.Visible, style, point.Offset)
 	band := ui.Rect{X: min(x, left+layout.table.columns[point.Column]-15), Y: top + 6, Width: max(10, left+layout.table.columns[point.Column]-13-x), Height: layout.lineHeight}
 	part.native.Bounds = band
 	part.native.FontSize, part.native.Weight = style.Size, style.Weight

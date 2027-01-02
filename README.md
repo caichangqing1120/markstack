@@ -25,14 +25,14 @@ Try the sample documents in [examples/long-form-sample.md](examples/long-form-sa
 
 The [Lithe community plugin](plugin/lithe/README.md) opens a native Markdown tab. Open a local Markdown file, choose **MarkStack** in the right tool window and select **Open in MarkStack**. Lithe loads the native view from `lib/markstack.dylib`, `lib/markstack.so` or `lib/markstack.dll` and starts the packaged local process `bin/backend` (`bin/backend.exe` on Windows). The plugin uses Lithe's document buffer, permission prompts and save operations. It needs no network access or separate MarkStack installation.
 
-## What's New in v1.2.26
+## What's New in v1.2.27
 
-- Complete list writing flow with same-level Return, nested Tab / Shift+Tab, Shift+Return soft breaks, IME composition, task items, cross-level selection and source-preserving undo/redo.
-- Safer, faster list deletion that returns to the correct neighboring paragraph without crossing headings, links or code blocks.
-- List-style cards avoid the active editor. Virtual empty rows hide unrelated gutter insertion controls, while task checkbox state stays synchronized across source, canvas and accessibility.
-- Side-by-side Reading highlights the corresponding paragraph in the reference pane.
+- Find files, commands, headings and tags using pinyin initials or full spellings.
+- Identify CJK and monospace fonts in the picker and align digits in tables, CSV grids and the status bar.
+- Zoom images around the pointer, open multiple documents and keep fold controls aligned with wrapped headings.
+- Keep HTML comments accessible and preserve text styles during Chinese input with Viva v0.7.4.
 
-See the bilingual [release notes](CHANGELOG.md#v1226) for details.
+See the bilingual [release notes](CHANGELOG.md#v1227) for details.
 
 ## Screenshots
 

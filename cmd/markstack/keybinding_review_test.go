@@ -354,7 +354,7 @@ func TestSettingsShortcutSearchFunctionKeysPlusAndComposingEscape(t *testing.T) 
 	if keybindings.CurrentPlatform() == keybindings.PlatformDarwin && !shortcutMatchesQuery(state, keybindings.FontIncrease, "⌘+") {
 		t.Error("⌘+ did not find Increase Font Size")
 	}
-	if chord, ok := parseShortcutQuery("⌘+"); !ok || chord.Char != '+' || chord.Modifiers != gfx.ModifierMeta {
+	if chord, ok := keybindings.ParseShortcutQuery("⌘+"); !ok || chord.Char != '+' || chord.Modifiers != gfx.ModifierMeta {
 		t.Errorf("⌘+ parsed as %+v, %v", chord, ok)
 	}
 	composing, driver := testDriver(t)

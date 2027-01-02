@@ -116,21 +116,17 @@ func (state *model) paintRecentPanel(canvas *gfx.Canvas, palette colors, viewpor
 	}
 	list := ui.Rect{X: box.X + 14, Y: box.Y + 128, Width: width - 28, Height: max(0, height-174)}
 	state.persistence.recentList = list
-	matches := 0
-	for _, path := range paths {
-		if strings.Contains(strings.ToLower(path), query) {
-			matches++
+	var matches []int
+	for i, path := range paths {
+		if query == "" || strings.Contains(strings.ToLower(path), query) || matchPinyin(path, query) {
+			matches = append(matches, i)
 		}
 	}
-	state.persistence.recentScroll = max(0, min(state.persistence.recentScroll, max(0, float32(matches)*rowHeight-list.Height)))
+	state.persistence.recentScroll = max(0, min(state.persistence.recentScroll, max(0, float32(len(matches))*rowHeight-list.Height)))
 	canvas.Clip(list)
-	visibleIndex := 0
-	for index, path := range paths {
-		if !strings.Contains(strings.ToLower(path), query) {
-			continue
-		}
+	for visibleIndex, index := range matches {
+		path := paths[index]
 		row := ui.Rect{X: list.X + 4, Y: list.Y + float32(visibleIndex)*rowHeight - state.persistence.recentScroll, Width: list.Width - 8, Height: rowHeight - 4}
-		visibleIndex++
 		if row.Bottom() <= list.Y || row.Y >= list.Bottom() {
 			continue
 		}
@@ -196,7 +192,7 @@ func (state *model) paintRecentPanel(canvas *gfx.Canvas, palette colors, viewpor
 		}
 	}
 	canvas.Unclip()
-	if matches == 0 {
+	if len(matches) == 0 {
 		caption := local("暂无最近记录", "No recent items")
 		if query != "" {
 			caption = local("没有匹配的最近记录", "No matching recent items")

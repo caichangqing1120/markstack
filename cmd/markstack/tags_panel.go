@@ -20,6 +20,7 @@ import (
 
 var (
 	tagsTabID          = controlTree.ID(page, "tags-tab")
+	tagsFilterID       = controlTree.ID(page, "tags-filter")
 	tagsRefreshID      = controlTree.ID(page, "tags-refresh")
 	tagsBackAllID      = controlTree.ID(page, "tags-back-all")
 	tagsRenameOpenID   = controlTree.ID(page, "tags-rename-open")
@@ -33,6 +34,8 @@ var (
 type tagsData struct {
 	tags       []workspace.TagSummary
 	incomplete bool
+	query      string
+	matched    []int
 }
 
 type tagsPanel struct {
@@ -42,6 +45,7 @@ type tagsPanel struct {
 	renaming     bool
 	renameEditor *text.Editor
 	renameInput  vivaapp.TextInput
+	filterInput  vivaapp.TextInput
 	renameRect   ui.Rect
 	scan         panelScan[tagsData]
 	data         tagsData
@@ -92,6 +96,7 @@ func (state *model) syncTags() {
 	panel.root, panel.vaultSnapSeq = root, snapSeq
 	panel.activePath, panel.activeDocID, panel.activeRev = activePath, activeDocID, activeRev
 	if !sameRoot {
+		panel.filterInput.Editor = nil
 		panel.activeTag = ""
 		panel.renaming = false
 		panel.data, panel.err, panel.scroll = tagsData{}, nil, 0
@@ -194,6 +199,31 @@ func (state *model) paintTagsPane(canvas *gfx.Canvas, palette colors, bounds ui.
 	}
 
 	rowsTop := bounds.Y + 67
+	if activeSummary == nil && state.session.Root != "" && len(panel.data.tags) > 0 {
+		if panel.filterInput.Editor == nil {
+			panel.filterInput.Editor = text.NewEditor("")
+		}
+		ed := panel.filterInput.Editor
+		theme, _ := state.look()
+		theme.Metrics.FontSizeM = 12
+		search := ui.Rect{X: bounds.X + 10, Y: rowsTop, Width: max(0, bounds.Width-20), Height: 26}
+		focused := canvas.Focused() == tagsFilterID
+		label := local("搜索", "Search")
+		components.PaintInput(canvas, theme, search, components.InputSnapshot{ID: tagsFilterID, Label: local("标签", "Tags") + " · " + label, Placeholder: label, Value: ed.String(), Focused: focused, PlatformEditing: focused, ShowCaret: focused})
+		rowsTop = search.Bottom() + 4
+		query := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(ed.CommittedString()), "#"))
+		if panel.data.query != query {
+			panel.data.query, panel.scroll = query, 0
+			panel.data.matched = panel.data.matched[:0]
+			if query != "" {
+				for i, tag := range panel.data.tags {
+					if strings.Contains(strings.ToLower(tag.Name), query) || matchPinyin(tag.Name, query) {
+						panel.data.matched = append(panel.data.matched, i)
+					}
+				}
+			}
+		}
+	}
 	if activeSummary != nil && panel.renaming {
 		barY := bounds.Y + 65
 		cancelRect := ui.Rect{X: bounds.Right() - 10 - 24, Y: barY, Width: 24, Height: 25}
@@ -263,10 +293,22 @@ func (state *model) paintTagsPane(canvas *gfx.Canvas, palette colors, bounds ui.
 		return
 	}
 
-	totalH := float32(len(panel.data.tags) * tagRowHeight)
+	count := len(panel.data.tags)
+	if panel.data.query != "" {
+		count = len(panel.data.matched)
+		if count == 0 {
+			canvas.LabelCenter(local("无匹配结果", "No matches"), ui.Rect{X: panel.rows.X, Y: panel.rows.Y, Width: panel.rows.Width, Height: tagRowHeight}, gfx.TextStyle{Size: palette.textSize(12), Color: palette.muted})
+		}
+	}
+	totalH := float32(count * tagRowHeight)
 	panel.scroll = max(0, min(panel.scroll, max(0, totalH-panel.rows.Height)))
-	for index, tag := range panel.data.tags {
-		row := ui.Rect{X: panel.rows.X, Y: panel.rows.Y + float32(index*tagRowHeight) - panel.scroll, Width: panel.rows.Width, Height: tagRowHeight}
+	for visible := int(panel.scroll / tagRowHeight); visible < count; visible++ {
+		index := visible
+		if panel.data.query != "" {
+			index = panel.data.matched[visible]
+		}
+		tag := panel.data.tags[index]
+		row := ui.Rect{X: panel.rows.X, Y: panel.rows.Y + float32(visible*tagRowHeight) - panel.scroll, Width: panel.rows.Width, Height: tagRowHeight}
 		if row.Y >= panel.rows.Y+panel.rows.Height {
 			break
 		}

@@ -101,3 +101,12 @@ func (c *Controller) Step(now time.Duration, hasClock, reduce bool, documentID i
 	}
 	return StepResult{Scroll: float32(c.Position), Apply: true, RequestFrame: true}
 }
+
+// ZoomOffset keeps the same bitmap point beneath the pointer on one axis.
+// Both origins are in viewport coordinates. Never pan beyond an image edge.
+func ZoomOffset(pointer, viewport, origin, extent, ratio float32) float32 {
+	size := extent * ratio
+	limit := max(0, (size-viewport)/2)
+	anchor := min(max(pointer, origin), origin+extent)
+	return min(limit, max(-limit, anchor-(anchor-origin)*ratio-(viewport-size)/2))
+}

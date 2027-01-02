@@ -215,7 +215,7 @@ func (state *model) paintOutline(canvas *gfx.Canvas, theme ui.Theme, palette col
 		if strings.ToLower(strings.TrimSpace(query)) != panel.Query {
 			panel.scroll = 0
 		}
-		rows = panel.VisibleRows(query)
+		rows = panel.VisibleRows(query, matchPinyin)
 		top = bounds.Y + 71
 	case workspace.RichHTMLKind:
 		state.outlines = state.html.richHTMLHeadingEntries()

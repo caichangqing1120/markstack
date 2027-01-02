@@ -1559,6 +1559,8 @@
   "ui.recent.workspaces": "Recent Workspaces",
   "ui.recent.workspaces.abc674141f": "Recent workspaces",
   "ui.recheck": "Recheck",
+  "font.cjk": "CJK",
+  "font.symbols": "Symbols",
   "ui.recommended": "Recommended",
   "ui.recording.s.press.a.shortcut.esc.to.cancel": "Recording %s: press a shortcut, Esc to cancel",
   "ui.recovered.d.document.s.after.unexpected.exit.report.is.redacted": "Recovered %d document(s) after unexpected exit (report is redacted)",

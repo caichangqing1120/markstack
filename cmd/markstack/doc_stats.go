@@ -258,20 +258,17 @@ func paintDocInfoCard(state *model, canvas *gfx.Canvas, palette colors, viewport
 	canvas.Fill(ui.Rect{X: box.X + pad, Y: box.Y + 34, Width: width - 2*pad, Height: 1}, palette.border)
 
 	rowFont := palette.textSize(11.5)
+	valueStyle := gfx.TextStyle{Size: rowFont, Color: palette.ink, Weight: gfx.WeightMedium, TabularNums: true}
 	for i, item := range rows {
 		ry := box.Y + 39 + float32(i)*rowH
-		vw := canvas.TextWidthWeight(item.value, rowFont, gfx.WeightMedium)
+		vw := canvas.TextWidthStyle(item.value, valueStyle)
 		valX := box.X + width - pad - vw - 1
 		lblW := max(40, valX-(box.X+pad)-8)
 		canvas.Label(ellipsize(canvas, item.label, lblW, rowFont), ui.Rect{X: box.X + pad, Y: ry, Width: lblW, Height: rowH}, gfx.TextStyle{
 			Size:  rowFont,
 			Color: palette.muted,
 		})
-		canvas.Label(item.value, ui.Rect{X: valX, Y: ry, Width: vw + 2, Height: rowH}, gfx.TextStyle{
-			Size:   rowFont,
-			Weight: gfx.WeightMedium,
-			Color:  palette.ink,
-		})
+		canvas.Label(item.value, ui.Rect{X: valX, Y: ry, Width: vw + 2, Height: rowH}, valueStyle)
 	}
 	goalWords := stats.WordCount
 	if state.preferences.WritingGoalMode == "daily" {

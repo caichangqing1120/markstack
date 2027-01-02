@@ -128,6 +128,22 @@ func (c *technicalCollector) metadata(metadata markdownsyntax.FrontMatter) {
 	c.ranges = append(c.ranges, TechnicalSpan{Span: Span{0, metadata.End}, Card: FrontMatter, Text: MetadataBody(string(c.source), metadata)})
 }
 
+// Keep unsupported HTML visible and inert. Preserve each line boundary so
+// selecting part of a multi-paragraph raw block cannot select the whole block.
+func (c *technicalCollector) literalHTML(start, end int) {
+	for start < end {
+		stop := end
+		if n := bytes.IndexByte(c.source[start:end], '\n'); n >= 0 {
+			stop = start + n
+		}
+		line := bytes.TrimSuffix(c.source[start:stop], []byte("\r"))
+		if len(bytes.TrimSpace(line)) != 0 {
+			c.ranges = append(c.ranges, TechnicalSpan{Span: Span{start, start + len(line)}, Card: Raw})
+		}
+		start = stop + 1
+	}
+}
+
 func (c *technicalCollector) observe(node ast.Node) bool {
 	switch typed := node.(type) {
 	case *markdownsyntax.Callout:
@@ -197,6 +213,11 @@ func (c *technicalCollector) observe(node ast.Node) bool {
 				return false
 			}
 		}
+	case *ast.RawHTML:
+		for i := 0; i < typed.Segments.Len(); i++ {
+			segment := typed.Segments.At(i)
+			c.literalHTML(segment.Start, segment.Stop)
+		}
 	case *ast.HTMLBlock:
 		if node.Parent() != nil && node.Parent().Kind() == ast.KindDocument {
 			b := readOnly(c.source, typed, Raw, [32]byte{})
@@ -222,6 +243,7 @@ func (c *technicalCollector) observe(node ast.Node) bool {
 					c.ranges = append(c.ranges, TechnicalSpan{Span: Span{b.Start, end}, Card: AlignedHTMLCard, Name: align, Text: body})
 					return false
 				}
+				c.literalHTML(b.Start, end)
 			}
 		}
 	case *ast.Paragraph:

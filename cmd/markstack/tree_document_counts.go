@@ -29,6 +29,7 @@ func (t *fileTreeController) computeVisibleNodes(root, query string, pruneEmpty 
 	return t.index.Visible(treeindex.Query{
 		Root:       root,
 		Filter:     query,
+		Phonetic:   matchPinyin,
 		PruneEmpty: pruneEmpty,
 		Nodes:      nodes,
 		Expanded:   t.expanded,

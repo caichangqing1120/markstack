@@ -1559,6 +1559,8 @@
   "ui.recent.workspaces": "최근 작업공간",
   "ui.recent.workspaces.abc674141f": "최근 작업공간",
   "ui.recheck": "재확인",
+  "font.cjk": "한중일",
+  "font.symbols": "기호",
   "ui.recommended": "추천 글꼴",
   "ui.recording.s.press.a.shortcut.esc.to.cancel": "%s 녹음: 단축키를 누르고, 취소하려면 Esc를 누르세요.",
   "ui.recovered.d.document.s.after.unexpected.exit.report.is.redacted": "예기치 않은 종료 후 %d 문서를 복구했습니다(보고서가 수정됨).",

@@ -41,7 +41,7 @@ func (ctrl aiController) paintProposalPreview(canvas *gfx.Canvas, palette colors
 	}
 	ctrl.state.proposals.maxScroll = max(0, preview.view.Height()+16-bounds.Height)
 	review.scroll = min(review.scroll, ctrl.state.proposals.maxScroll)
-	look := components.MarkdownLook{Text: palette.ink, Muted: palette.muted, Link: palette.accent, CodeFill: palette.bar, InlineCodeFill: palette.well, Line: palette.border, Radius: radiusSM}
+	look := assistantMarkdownLook(palette)
 	canvas.Rounded(bounds, radiusSM, palette.well)
 	preview.view.Paint(canvas, components.MarkdownPaint{X: bounds.X + 8, Y: bounds.Y + 8 - review.scroll, Clip: bounds, Look: look})
 }

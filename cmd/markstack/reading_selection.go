@@ -192,19 +192,10 @@ func (table *previewTable) readingOffsetAt(canvas *gfx.Canvas, point gfx.Point, 
 	}
 	cell := &table.cells[cellIndex]
 	if cell.literalLines != nil && canvas != nil {
-		style := gfx.TextStyle{Size: table.size, Face: table.face}
-		if row == 0 {
-			style.Weight = gfx.WeightSemibold
-		}
+		style := table.cellStyle(cellIndex)
 		line := min(max(int((point.Y-top-6)/cell.lineHeight), 0), len(cell.literalLines)-1)
 		value := cell.literalLines[line]
-		alignment := gfx.AlignLeft
-		if cell.align == markdown.AlignCenter {
-			alignment = gfx.AlignCenter
-		} else if cell.align == markdown.AlignRight {
-			alignment = gfx.AlignRight
-		}
-		origin := canvas.LabelOrigin(value, ui.Rect{X: left + 13, Width: table.columns[column] - 26}, style, alignment)
+		origin := canvas.LabelOrigin(value, ui.Rect{X: left + 13, Width: table.columns[column] - 26}, style, cell.alignment())
 		for _, before := range cell.literalLines[:line] {
 			offset += len(before) + 1
 		}

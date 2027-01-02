@@ -7,11 +7,20 @@ import (
 // The view has one outstanding request. Continued typing replaces the next
 // draft, never the immutable change currently awaiting the host's answer.
 type panel struct {
+	formatOpen                             bool
+	dark                                   bool
+	editorSaveRequested                    bool
+	trackingMatch, awaitJump               bool
+	drag                                   *pointerRange
+	frameID                                uint64
+	span                                   *paragraphSelection
+	reveal                                 bool
 	switchTo                               *blockChoice
 	custom, refreshing                     bool
 	boundID                                string
 	notice                                 *protocol.DocumentEvent
-	docked                                 bool
+	rows                                   map[int]*writingRow
+	tableRows                              map[cellKey]*writingRow
 	pictureHandles                         []uint64
 	retire                                 []uint64
 	more                                   bool
@@ -47,6 +56,10 @@ type panel struct {
 func newPanel() *panel { return &panel{selected: -1, match: -1} }
 
 func (p *panel) load(r protocol.Reply) {
+	p.formatOpen = false
+	p.reveal, p.trackingMatch, p.awaitJump = false, false, false
+	p.drag = nil
+	p.span = nil
 	p.finding, p.focusFind, p.noMatch, p.selectHit = false, false, false, false
 	p.retire = append(p.retire, p.pictureHandles...)
 	p.pictureHandles = make([]uint64, len(r.Pictures))
@@ -66,6 +79,9 @@ func (p *panel) load(r protocol.Reply) {
 }
 
 func (p *panel) local() bool {
+	if p.span != nil {
+		return p.draft != p.span.original
+	}
 	if p.adding {
 		return p.draft != ""
 	}
@@ -79,7 +95,7 @@ func (p *panel) idle() bool {
 func (p *panel) selectBlock(i int) {
 	p.switchTo = nil
 	if i >= 0 && i < len(p.doc.Blocks) && !p.idle() && !p.adding && !p.blocked && !p.composing && p.selected >= 0 && p.doc.Blocks[i].Editable && p.command == nil && (p.pending == nil || p.pending.Op == "apply" || p.pending.Op == "save") {
-		p.switchTo = &blockChoice{i, len(p.doc.Blocks), p.doc.Blocks[i].Preview}
+		p.switchTo = &blockChoice{index: i, count: len(p.doc.Blocks), preview: p.doc.Blocks[i].Preview}
 		p.finishPending, p.finishRefused = false, false
 		return
 	}
@@ -97,11 +113,11 @@ func (p *panel) selectBlock(i int) {
 		}
 		p.cell = 0
 		p.more = false
-		p.docked = dockField(p.doc.Blocks, i)
 		p.draft = blockText(p.doc.Blocks[i], 0)
 	} else {
 		p.draft = ""
 	}
+	p.span = nil
 	p.start, p.end = 0, 0
 	p.finding, p.focusFind, p.noMatch, p.selectHit = false, false, false, false
 	p.fieldReady, p.offerClear = false, false
@@ -178,6 +194,7 @@ func (p *panel) beginAppend() {
 	}
 	p.finding, p.focusFind, p.noMatch, p.selectHit = false, false, false, false
 	p.fieldReady, p.offerClear = false, false
+	p.span = nil
 	p.insert = protocol.Change{Action: "append"}
 	p.selected, p.adding, p.focus, p.draft = -1, true, true, ""
 	p.rejectedInput = false
@@ -194,8 +211,7 @@ func (p *panel) save() {
 			// Save after this write even when it is an append.
 		case "save":
 			// Coalesce duplicate clicks, but honor a new save after typing.
-			if p.pending.Change == nil && !p.local() ||
-				p.pending.Change != nil && p.pending.Change.Text == p.draft {
+			if p.matchesDraft(p.pending.Change) {
 				return
 			}
 		default:
@@ -240,7 +256,13 @@ func (p *panel) next() (protocol.Request, bool) {
 			p.saveNext = false
 		}
 		if p.local() {
-			if p.adding {
+			if p.span != nil {
+				q.Change = p.span.change(p.draft)
+				if q.Change == nil {
+					p.code, p.blocked, p.saveNext = "unsafe", true, false
+					return protocol.Request{}, false
+				}
+			} else if p.adding {
 				q.Change = p.insertChange()
 			} else {
 				q.Change = &protocol.Change{Index: p.selected, Text: p.draft, Start: p.start, End: p.end}
@@ -309,7 +331,7 @@ func (p *panel) complete(r protocol.Reply) {
 		return
 	}
 	if r.Code != "" {
-		if !r.Applied && q.Change != nil && q.Change.Action != "" && q.Change.Action != "cell" && !p.adding && r.Code == "unsafe" {
+		if !r.Applied && q.Change != nil && q.Change.Action != "" && q.Change.Action != "cell" && q.Change.Action != "selection" && !p.adding && r.Code == "unsafe" {
 			p.code = r.Code
 			p.saveNext = false
 			return
@@ -360,6 +382,10 @@ func (p *panel) complete(r protocol.Reply) {
 	case "apply", "save":
 		if r.ID == "" || r.ID != q.ID || r.Title != q.Title {
 			p.code, p.blocked, p.saveNext = "stale", true, false
+			return
+		}
+		if q.Change != nil && q.Change.Action == "selection" {
+			p.acceptSelection(q.Change, r)
 			return
 		}
 		if q.Change != nil && p.adding && isInsertion(q.Change.Action) && (r.Applied || r.Code == "") {
@@ -418,11 +444,8 @@ func (p *panel) complete(r protocol.Reply) {
 			return
 		}
 		p.doc = r
-		if p.selected >= 0 && !p.docked && !p.composing && !p.local() && q.Change != nil && q.Change.Action != "" {
-			row := r.Blocks[p.selected]
-			if row.Kind == "heading" || len(row.Styles) > 0 {
-				p.docked, p.focus, p.fieldReady, p.selectHit = true, true, false, true
-			}
+		if c := q.Change; c != nil && c.Index == p.selected && c.Action != "" && c.Action != "cell" && c.Action != "task" && !p.local() && !p.blocked && p.switchTo == nil && !p.finishPending {
+			p.selectHit = true
 		}
 		if r.Code == "" {
 			p.code, p.blocked = "", false

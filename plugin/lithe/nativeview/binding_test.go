@@ -98,12 +98,12 @@ func TestDocumentRefreshSkipsEchoButCatchesSubsequentEdit(t *testing.T) {
 	}
 }
 
-func TestInlineEditingThroughNonVirtualDocument(t *testing.T) {
+func TestInlineEditingThroughVirtualDocument(t *testing.T) {
 	for _, count := range []int{13, 65, 128, 129} {
 		p := canvasPanel(t, strings.Repeat("正文\n\n", count-1)+"- 列表")
 		p.selectBlock(count - 1)
-		if p.selected != count-1 || p.docked != p.virtual() {
-			t.Fatalf("%d blocks: selected %d docked %t", count, p.selected, p.docked)
+		if p.selected != count-1 || p.virtual() != (count > 128) || p.draft != "列表" {
+			t.Fatalf("%d blocks: selected %d virtual %t", count, p.selected, p.virtual())
 		}
 	}
 }

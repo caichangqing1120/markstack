@@ -15,7 +15,6 @@ import (
 	"unicode/utf8"
 	"unsafe"
 
-	"markstack/internal/editorhost"
 	"markstack/internal/editorhost/protocol"
 )
 
@@ -74,6 +73,16 @@ func msNotify(h C.uintptr_t, topic *C.char, size C.uint32_t, data unsafe.Pointer
 	}
 }
 
+//export msEditorSave
+func msEditorSave(h C.uintptr_t) C.int {
+	p := cgo.Handle(h).Value().(*panel)
+	if !p.custom || p.boundID == "" || p.doc.ID != p.boundID || p.doc.ReadOnly || p.preview {
+		return 0
+	}
+	p.editorSaveRequested = true
+	return 1
+}
+
 //export msFind
 func msFind(h C.uintptr_t) C.int {
 	p := cgo.Handle(h).Value().(*panel)
@@ -102,13 +111,7 @@ func msComplete(h C.uintptr_t, id C.uint64_t, status C.uint32_t, data unsafe.Poi
 		r = protocol.Reply{Code: "failed"}
 	}
 	if p.pending.Canvas && r.ID != "" && p.pending.Op != "preview" && (r.Code == "" || r.Applied) {
-		var err error
-		r.Blocks, err = (editorhost.Buffer{Source: string(r.Markdown)}).Canvas(r.ReadOnly)
-		if err != nil {
-			r = protocol.Reply{Code: "unsafe"}
-		} else {
-			r.Total = len(r.Blocks)
-		}
+		p.projectReply(&r)
 	}
 	// Lithe delivers the response before draw. The editor can already
 	// contain newer keystrokes or marked text from this same frame.
@@ -142,6 +145,7 @@ func msDraw(native *C.Panel, ctx C.VivaCtx) (status C.VivaStatus) {
 		}
 	}()
 	p := cgo.Handle(native.handle).Value().(*panel)
+	p.dark = C.ms_dark(native, ctx) != 0
 	f := frame{panel: p, native: native, ctx: ctx}
 	for _, handle := range p.retire {
 		C.ms_release(native, ctx, C.uint64_t(handle))
@@ -150,6 +154,13 @@ func msDraw(native *C.Panel, ctx C.VivaCtx) (status C.VivaStatus) {
 	f.draw()
 	if f.err != 0 {
 		return f.err
+	}
+	if p.editorSaveRequested {
+		p.editorSaveRequested = false
+		if !p.rejectedInput {
+			p.save()
+		}
+		f.repaint = true
 	}
 	if p.received != nil && !p.composing {
 		p.complete(*p.received)
@@ -306,7 +317,7 @@ func (f *frame) field(key int) {
 		p.selectHit = false
 	}
 	var compact C.int
-	if key == 21 && !p.docked && len(p.draft) < 80 && !strings.ContainsAny(p.draft, "\r\n") {
+	if key == 21 && len(p.draft) < 80 && !strings.ContainsAny(p.draft, "\r\n") {
 		compact = 1
 	}
 	rc := C.ms_input(f.native, f.ctx, C.uint32_t(key), label, seed, C.uint32_t(len(p.draft)), focus, C.int(start), C.int(end), compact, &state)
@@ -321,6 +332,11 @@ func (f *frame) field(key int) {
 		f.err = rc
 		return
 	}
+	f.sample(state)
+}
+
+func (f *frame) sample(state C.VivaInputState) {
+	p := f.panel
 	p.focus, p.fieldReady = false, false
 	value := C.GoStringN(state.value.data, C.int(state.value.len))
 	composing := state.flags&C.VIVA_INPUT_COMPOSING != 0
@@ -340,8 +356,8 @@ func (f *frame) field(key int) {
 	// Its undo and a deliberate full deletion can both return an empty field.
 	// Keep the last committed text and require an explicit clear for code.
 	selectedAll := p.start == 0 && p.end == len(p.draft)
-	if !composing && value == "" && p.draft != "" && (p.draft == p.fieldSeed && !selectedAll || p.isCode()) {
-		p.composing, p.focus, p.offerClear = false, true, p.isCode() || p.selected >= 0 && p.doc.Blocks[p.selected].Kind == "paragraph"
+	if !composing && value == "" && p.draft != "" && (p.draft == p.fieldSeed && (!selectedAll || p.span != nil) || p.isCode()) {
+		p.composing, p.focus, p.offerClear = false, true, p.span != nil || p.isCode() || p.selected >= 0 && p.doc.Blocks[p.selected].Kind == "paragraph"
 		p.saveNext, p.command = false, nil
 		f.repaint = true
 		return
@@ -350,7 +366,11 @@ func (f *frame) field(key int) {
 		f.repaint = true
 	}
 	p.input(value, composing, int(state.selection_start), int(state.selection_end))
-	if !p.custom && state.flags&C.VIVA_INPUT_FOCUSED != 0 && !p.composing && !p.blocked && !p.doc.ReadOnly && C.ms_save_shortcut(f.native, f.ctx) != 0 {
+	var custom C.int
+	if p.custom {
+		custom = 1
+	}
+	if state.flags&C.VIVA_INPUT_FOCUSED != 0 && !p.composing && !p.blocked && !p.doc.ReadOnly && !p.rejectedInput && C.ms_save_shortcut(f.native, f.ctx, custom) != 0 {
 		p.save()
 		f.repaint = true
 	}
@@ -393,66 +413,13 @@ func (f *frame) findBar() {
 		}
 		if f.button(504, p.t("关闭查找", "Close find"), false) {
 			p.finding = false
+			if p.selected >= 0 && p.match == p.selected && !p.composing {
+				p.selectHit = true
+				f.repaint = true
+			}
 			p.match = -1
 		}
 	})
-}
-
-//export msRow
-func msRow(h C.uintptr_t, ctx C.VivaCtx, index C.uint32_t) (status C.VivaStatus) {
-	defer func() {
-		if recover() != nil {
-			status = C.VIVA_ERR_INTERNAL
-		}
-	}()
-	f := cgo.Handle(h).Value().(*frame)
-	prev := f.ctx
-	f.ctx = ctx
-	defer func() { f.ctx = prev }()
-	f.block(int(index))
-	return f.err
-}
-
-func (f *frame) document() {
-	p := f.panel
-	if !p.preview && p.virtual() && p.match < 0 {
-		h := cgo.NewHandle(f)
-		defer h.Delete()
-		f.err = C.ms_list(f.native, f.ctx, C.uint32_t(len(p.doc.Blocks)), C.uintptr_t(h))
-		return
-	}
-	// Reading, editing and isolated search results have different heights.
-	// Let Viva remember an independent scroll position for each surface.
-	key := 4
-	if p.preview {
-		key = 9
-	} else if p.match >= 0 && len(p.doc.Blocks) > 1 {
-		key = 10
-	}
-	reveal := !p.preview && p.selected >= 0 && !p.docked && p.focus && p.fieldReady
-	f.box(key, scroll, 1, 12, 0, func() {
-		if p.preview {
-			f.reading()
-			if p.doc.Source == "" {
-				f.label(p.t("空文档", "Empty document"), 15, true)
-			}
-			return
-		}
-		if p.match >= 0 && len(p.doc.Blocks) > 1 {
-			f.block(p.match)
-			return
-		}
-		for i := range p.doc.Blocks {
-			if f.err == 0 && p.selected == i && !p.docked {
-				f.err = C.ms_edit_anchor(f.native, f.ctx)
-			}
-			f.block(i)
-		}
-	})
-	if reveal && key == 4 && f.err == 0 {
-		f.err = C.ms_reveal_editor(f.native, f.ctx, C.uint32_t(key))
-		f.repaint = true
-	}
 }
 
 func (f *frame) linkBar() {

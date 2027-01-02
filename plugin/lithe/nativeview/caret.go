@@ -26,8 +26,7 @@ func (p *panel) follow(r *protocol.Reply, submitted string) bool {
 	if f.Caret < 0 || f.Caret > len(row.Text) || !utf8.ValidString(row.Text[:f.Caret]) {
 		return false
 	}
-	dock := dockField(r.Blocks, i)
-	if p.doc.Page == r.Page && p.selected == i && row.Text == submitted && p.docked == dock {
+	if p.doc.Page == r.Page && p.selected == i && row.Text == submitted {
 		return true
 	}
 	text, start, end := row.Text, f.Caret, f.Caret
@@ -45,7 +44,7 @@ func (p *panel) follow(r *protocol.Reply, submitted string) bool {
 		start, end = len(text), len(text)
 	}
 	p.resetScroll = p.doc.Page != r.Page
-	p.docked, p.cell, p.confirmDelete, p.linking, p.more = dock, 0, false, false, false
+	p.cell, p.confirmDelete, p.linking, p.more = 0, false, false, false
 	p.match, p.finding, p.focusFind = -1, false, false
 	p.selected, p.draft, p.start, p.end = i, text, start, end
 	p.focus, p.fieldReady, p.selectHit, p.offerClear = true, false, true, false
@@ -70,7 +69,8 @@ func (p *panel) commitCandidate(value string) string {
 }
 
 func incompleteMarker(text string) bool {
-	s := strings.TrimSpace(text)
+	// A lone dash after a paragraph can temporarily parse as a Setext underline.
+	s := strings.TrimSpace(text[strings.LastIndexByte(text, '\n')+1:])
 	if s == "" {
 		return false
 	}
@@ -92,6 +92,7 @@ func incompleteMarker(text string) bool {
 type blockChoice struct {
 	index, count int
 	preview      string
+	cell         *cellChoice
 }
 
 func (p *panel) finishSwitch() {
@@ -99,9 +100,17 @@ func (p *panel) finishSwitch() {
 	if to == nil {
 		return
 	}
-	if p.blocked || to.count != len(p.doc.Blocks) || p.doc.Blocks[to.index].Preview != to.preview {
+	if p.blocked || to.count != len(p.doc.Blocks) {
+		p.switchTo = nil
+	} else if to.cell != nil {
+		p.finishCellSwitch(to)
+	} else if p.doc.Blocks[to.index].Preview != to.preview {
 		p.switchTo = nil
 	} else if p.idle() {
 		p.selectBlock(to.index)
+		if row := p.rows[to.index]; row != nil && row.ready {
+			p.focus = false
+			p.fieldSeed = p.draft
+		}
 	}
 }

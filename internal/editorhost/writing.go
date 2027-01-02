@@ -250,19 +250,19 @@ func (b Buffer) writeText(c Change, from, to int, value string) (Edit, error) {
 			affected.Start = min(affected.Start, owner.List.Line)
 		}
 	}
-	// The first Return can arrive together with the list marker, before
-	// the host ever observed a list. Confirm the first line parses as an
-	// editable item before applying the remaining text as a continuation.
+	// One field update can contain the end of the paragraph, the first
+	// item and Return. Resolve the item by its source line, as the original
+	// paragraph and the new list have different block indices.
 	canStartList := len(snap.Blocks) == 0 || c.Index < len(snap.Blocks) && snap.Blocks[c.Index].Kind == markdownedit.Paragraph
-	if canStartList && strings.Contains(value, "\n") && listMarker.MatchString(c.Text) {
-		first, rest, ok := strings.Cut(editorcore.NormalizeMarkdownNewlines(value, "\n"), "\n")
-		if ok && !listMarker.MatchString(rest) {
-			base, err := snap.ReparseAffected(from, to, first, false, affected)
-			at := from + len(first)
-			if err == nil && c.Index < len(base.Blocks) {
-				item := base.Blocks[c.Index]
-				if item.List != nil && item.Editable && item.End == at && item.Visible != "" {
-					return b.splitList(c, base.Source, editing.TextSelection(at, at), rest)
+	if canStartList && strings.Contains(value, "\n") {
+		if cut, rest, ok := firstListBreak(b.Source[:from], value); ok {
+			base, err := snap.ReparseAffected(from, to, value[:cut], false, affected)
+			at := from + cut
+			if err == nil {
+				for _, item := range base.Blocks {
+					if item.End == at && item.List != nil && item.Editable && item.Visible != "" {
+						return b.splitList(c, base.Source, editing.TextSelection(at, at), rest)
+					}
 				}
 			}
 		}
@@ -272,6 +272,31 @@ func (b Buffer) writeText(c Change, from, to int, value string) (Edit, error) {
 		return Edit{}, err
 	}
 	return b.focusEdit(c, next, from+len(value))
+}
+
+// firstListBreak looks only at new line breaks. The first changed line
+// may start in the unchanged prefix. Keep the source offset in bytes even
+// for CRLF, and let the existing list writer handle the remaining lines.
+func firstListBreak(prefix, value string) (int, string, bool) {
+	for start := 0; start < len(value); {
+		line, rest, found := strings.Cut(value[start:], "\n")
+		if !found {
+			break
+		}
+		end := start + len(line)
+		line = strings.TrimSuffix(line, "\r")
+		if start == 0 {
+			line = strings.TrimPrefix(prefix[strings.LastIndexByte(prefix, '\n')+1:], "\ufeff") + line
+		}
+		if listMarker.MatchString(line) {
+			if listMarker.MatchString(rest) {
+				break
+			}
+			return len(strings.TrimSuffix(value[:end], "\r")), editorcore.NormalizeMarkdownNewlines(rest, "\n"), true
+		}
+		start = end + 1
+	}
+	return 0, "", false
 }
 
 func (b Buffer) focusEdit(c Change, next *markdownedit.Snapshot, at int) (Edit, error) {

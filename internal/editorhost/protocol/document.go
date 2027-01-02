@@ -6,7 +6,7 @@ const (
 	ID            = "io.github.caichangqing1120.markstack"
 	ViewID        = ID + ".editor"
 	Function      = "markstack.document"
-	Version       = "0.4.0"
+	Version       = "0.4.1"
 	EditorID      = ID + ".markdown"
 	DocumentTopic = "markstack.document.changed"
 	// Compatibility window for older callers that do not request Canvas.
@@ -28,6 +28,7 @@ type Focus struct {
 }
 
 type Change struct {
+	Last     int    `json:"last,omitempty"`
 	Trailing int    `json:"trailing,omitempty"`
 	Row      int    `json:"row,omitempty"`
 	Column   int    `json:"column,omitempty"`
@@ -66,9 +67,11 @@ type Style struct {
 	Kind       string
 }
 type Block struct {
-	Cells  []Cell  `json:"-"`
-	Styles []Style `json:"-"`
-	Image  bool    `json:"-"`
+	TableSlots   int      `json:"-"`
+	ImageTargets []string `json:"-"`
+	Cells        []Cell   `json:"-"`
+	Styles       []Style  `json:"-"`
+	Image        bool     `json:"-"`
 
 	Kind     string `json:"kind"`
 	Text     string `json:"text,omitempty"`
@@ -79,6 +82,7 @@ type Block struct {
 }
 
 type Picture struct {
+	TargetOffset  int `json:"TargetOffset,omitempty"`
 	Markup        string
 	Data          []byte
 	Width, Height int

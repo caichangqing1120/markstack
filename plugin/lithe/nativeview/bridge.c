@@ -19,6 +19,7 @@ static VivaStatus VIVA_CALL stop(void *instance) {
 static VivaStatus VIVA_CALL destroy(void *instance) {
     Panel *p = instance;
     if (p->handle) msDestroy(p->handle);
+    ms_free_rows(p);
     free(p);
     return VIVA_OK;
 }
@@ -86,20 +87,6 @@ void ms_wake(Panel *p) {
     viva_request_redraw(p->call, p->owner, p->generation);
 }
 
-// The hidden reset frame and the final field can have different heights.
-// Reveal the row on the paint that receives the field, including at EOF.
-static const char edit_anchor[] = "markstack-active-row";
-VivaStatus ms_edit_anchor(Panel *p, VivaCtx ctx) {
-    return viva_key(p->call, ctx, edit_anchor, sizeof edit_anchor - 1);
-}
-
-VivaStatus ms_reveal_editor(Panel *p, VivaCtx ctx, uint32_t key) {
-    VivaStr target = {edit_anchor, sizeof edit_anchor - 1, 0};
-    VivaScrollToKeyArgs a = {.size=sizeof a, .key=key, .target_key=&target};
-    uint32_t accepted=0;
-    return viva_scroll_to_key(p->call, ctx, &a, &accepted);
-}
-
 // Viva invokes these children synchronously inside the original draw.
 static VivaStatus VIVA_CALL children(VivaCtx ctx, void *ptr) {
     return msChildren((uintptr_t)ptr, ctx);
@@ -107,6 +94,12 @@ static VivaStatus VIVA_CALL children(VivaCtx ctx, void *ptr) {
 
 VivaStatus ms_box(Panel *p, VivaCtx ctx, uint32_t key, int kind, float grow, float gap,
                   float pad, int reset, uintptr_t body) {
+    if (kind == 5) {
+        VivaLayoutArgs gapLayout={.size=sizeof gapLayout,.mask=VIVA_LAYOUT_HEIGHT|VIVA_LAYOUT_SHRINK,.height=gap,.shrink=0};
+        VivaStatus st=viva_layout(p->call,ctx,&gapLayout);
+        if (st) return st;
+        return viva_column(p->call,ctx,key,0,0,children,(void *)body);
+    }
     if (kind == 4) return viva_flow(p->call,ctx,key,grow,gap,children,(void *)body);
     if (kind == 3) return viva_stack(p->call,ctx,key,grow,0,children,(void *)body);
     if (pad > 0) {
@@ -121,9 +114,17 @@ VivaStatus ms_box(Panel *p, VivaCtx ctx, uint32_t key, int kind, float grow, flo
         }
         if (key==3) {
             a.mask |= VIVA_LAYOUT_MAX_WIDTH;
-            a.max_width=860;
+            a.max_width=852;
+            a.pad_left=a.pad_right=30;
+            a.pad_bottom=5;
         }
         VivaStatus st = viva_layout(p->call, ctx, &a);
+        if (st) return st;
+    }
+    if (key==6 && kind==1) {
+        VivaLayoutArgs l={.size=sizeof l,.mask=VIVA_LAYOUT_ITEMS|VIVA_LAYOUT_HEIGHT|VIVA_LAYOUT_SHRINK,
+            .items=VIVA_ALIGN_CENTER,.height=30,.shrink=0};
+        VivaStatus st=viva_layout(p->call,ctx,&l);
         if (st) return st;
     }
     if (kind == 1) return viva_row(p->call,ctx,key,grow,gap,children,(void *)body);
@@ -131,7 +132,14 @@ VivaStatus ms_box(Panel *p, VivaCtx ctx, uint32_t key, int kind, float grow, flo
         VivaScrollArgs a = {.size=sizeof a, .key=key, .grow=grow, .gap=gap,
             .direction=VIVA_SCROLL_DIRECTION_VERTICAL, .children=children, .user=(void *)body,
             .flags=VIVA_SCROLL_FLAG_SCROLLBARS | (reset ? VIVA_SCROLL_FLAG_SET_OFFSET : 0)};
-        return viva_scroll(p->call,ctx,&a,NULL);
+        if (key!=4) return viva_scroll(p->call,ctx,&a,NULL);
+        if (p->jump) {
+            a.flags |= VIVA_SCROLL_FLAG_SET_OFFSET;
+            a.offset=p->target;
+            p->jump=0;
+        }
+        p->scroll.size=sizeof p->scroll;
+        return viva_scroll(p->call,ctx,&a,&p->scroll);
     }
     return viva_column(p->call,ctx,key,grow,gap,children,(void *)body);
 }
@@ -208,7 +216,10 @@ VivaStatus ms_input(Panel *p, VivaCtx ctx, uint32_t key, const char *label, cons
     VivaStyleArgs style={.size=sizeof style,.mask=VIVA_STYLE_BACKGROUND|VIVA_STYLE_BORDER_WIDTH|VIVA_STYLE_RADIUS,
         .background={.token=VIVA_COLOR_LITERAL,.a=0}, .border_width=0, .radius=0};
     if (compact) {
-        VivaLayoutArgs layout={.size=sizeof layout,.mask=VIVA_LAYOUT_HEIGHT|VIVA_LAYOUT_MIN_HEIGHT|VIVA_LAYOUT_MAX_HEIGHT,.height=34,.min_height=34,.max_height=34};
+        float h=compact==1?34:compact;
+        VivaLayoutArgs layout={.size=sizeof layout,.mask=VIVA_LAYOUT_HEIGHT|VIVA_LAYOUT_MIN_HEIGHT|VIVA_LAYOUT_MAX_HEIGHT|
+            VIVA_LAYOUT_PAD_LEFT|VIVA_LAYOUT_PAD_RIGHT|VIVA_LAYOUT_PAD_TOP|VIVA_LAYOUT_PAD_BOTTOM,
+            .pad_left=5,.pad_right=5,.pad_top=5,.pad_bottom=3,.height=h,.min_height=h,.max_height=h};
         VivaStatus sized=viva_layout(p->call,ctx,&layout);
         if(sized) return sized;
     }
@@ -220,13 +231,23 @@ VivaStatus ms_input(Panel *p, VivaCtx ctx, uint32_t key, const char *label, cons
 
 // Register only on frames in which the text area has keyboard focus.
 // A competing page shortcut must never take down the native view.
-int ms_save_shortcut(Panel *p, VivaCtx ctx) {
+int ms_save_shortcut(Panel *p, VivaCtx ctx, int custom) {
     VivaStr chord={"s",1,0};
     VivaShortcutArgs a={.size=sizeof a, .key=501, .flags=VIVA_SHORTCUT_PRIMARY,
+        .modifiers=custom ? VIVA_MODIFIER_ALT : 0,
         .owner=p->owner, .generation=p->generation, .chord=&chord};
     uint32_t result=0;
     return viva_shortcut(p->call,ctx,&a,&result)==VIVA_OK &&
         (result & VIVA_SHORTCUT_TRIGGERED) != 0;
+}
+
+// Optional host extension. Acknowledge only a bound, editable document.
+// The actual save runs after sampling this frame's text and IME state.
+VIVA_PLUGIN_EXPORT int32_t lithe_native_editor_save(void *ptr) {
+    Panel *p = ptr;
+    if (!p || !p->handle || !p->invoke || !msEditorSave(p->handle)) return LITHE_NATIVE_UNAVAILABLE;
+    ms_wake(p);
+    return LITHE_NATIVE_OK;
 }
 
 VIVA_PLUGIN_EXPORT int32_t lithe_native_find(void *ptr) {
@@ -251,15 +272,6 @@ VivaStatus ms_find_field(Panel *p, VivaCtx ctx, uint32_t key, const char *label,
     }
     state->size=sizeof *state;
     return viva_text_field(p->call,ctx,&a,state);
-}
-
-static VivaStatus VIVA_CALL listrow(VivaCtx ctx, void *user, uint32_t index, uint32_t key) {
-    return msRow((uintptr_t)user,ctx,index);
-}
-
-VivaStatus ms_list(Panel *p,VivaCtx ctx,uint32_t count,uintptr_t handle) {
-    VivaListArgs a={.size=sizeof a,.key=8,.row_count=count,.grow=1,.row_height=38,.row_callback=listrow,.user=(void *)handle};
-    return viva_list(p->call,ctx,&a);
 }
 
 uint64_t ms_register(Panel *p,VivaCtx ctx,const char *bytes,uint32_t len){

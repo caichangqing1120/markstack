@@ -18,12 +18,15 @@ func (p *panel) status() string {
 	if p.composing {
 		return p.t("正在组字", "Composing")
 	}
+	if !p.saveNext && p.pending != nil && p.pending.Op == "save" && !p.matchesDraft(p.pending.Change) {
+		return p.t("正在保存 · 新输入尚未保存", "Saving · New edits unsaved")
+	}
 	if p.saveNext || p.pending != nil && p.pending.Op == "save" {
 		return p.t("正在保存…", "Saving…")
 	}
 	if p.pending != nil || p.command != nil {
 		if p.custom && p.pending != nil && p.pending.Op == "apply" {
-			return p.t("正在同步，点「保存」可等同步完成后写入磁盘", "Updating… Click Save to include pending edits.")
+			return p.t("正在同步 · 未保存", "Updating · Unsaved")
 		}
 		return p.t("正在同步…", "Updating…")
 	}
@@ -40,13 +43,13 @@ func (p *panel) status() string {
 	case "markdown":
 		return p.t("请先选择项目中的 Markdown 文档。", "Select a Markdown file in the project first.")
 	case "closed":
-		return p.t("原文已关闭或改名。请重新从源码页打开。", "The source was closed or renamed. Open it again.")
+		return p.t("原文已关闭或改名。请从项目树重新打开文件。", "The source was closed or renamed. Open it again.")
 	case "stale":
 		return p.t("原文已改变。请保留草稿后重新载入。", "Source changed. Copy your draft before reloading.")
 	case "disk":
-		return p.t("磁盘文件有变化，请在源码页处理冲突。", "File changed on disk. Resolve in the source tab.")
+		return p.t("磁盘文件有变化。草稿已保留，请先核对文件。", "File changed on disk. Review changes before reloading.")
 	case "busy":
-		return p.t("源码正在输入，请稍后重试。", "Finish typing in the source tab and retry.")
+		return p.t("文档正在编辑，请稍后重试。", "Document busy. Try again.")
 	case "readonly":
 		return p.t("只读文档", "Read-only document")
 	case "unsupported":
@@ -56,13 +59,13 @@ func (p *panel) status() string {
 	case "selection":
 		return p.t("请先选中段落中的文字。", "Select text in the paragraph first.")
 	case "lineEnding":
-		return p.t("文档含独立 CR 换行，请在源码页编辑。", "File contains a standalone CR. Edit it in the source tab.")
+		return p.t("文档含独立 CR 换行，已暂停编辑。", "File contains a standalone CR. Editing paused.")
 	case "limit":
-		return p.t("内容超过宿主限制，请在源码页编辑。", "Content exceeds the host limit. Use the source tab.")
+		return p.t("内容超过宿主限制，请缩短本次输入。", "Content exceeds the host limit. Try a shorter edit.")
 	case "unsafe":
-		return p.t("这次编辑可能改动其他 Markdown 标记。请调整段落或复制到源码页。", "Unable to preserve markup. Adjust or copy to source.")
+		return p.t("这次编辑可能改动其他 Markdown 标记。请缩小选区后重试。", "Unable to preserve markup. Try a smaller selection.")
 	case "failed", "invalid":
-		return p.t("请求未确认。请先检查源码。", "Request unconfirmed. Check the source tab.")
+		return p.t("请求未确认。请保留草稿后重试。", "Request unconfirmed. Keep your draft and retry.")
 	}
 	if p.doc.ReadOnly {
 		return p.t("只读", "Read only")
@@ -76,7 +79,7 @@ func (p *panel) status() string {
 		}
 		return p.t("已修改", "Modified")
 	}
-	return p.t("与源码同步", "In sync")
+	return p.t("已同步", "In sync")
 }
 
 func (f *frame) draw() {
@@ -88,7 +91,7 @@ func (f *frame) draw() {
 		}
 		f.box(1, column, 1, 12, 16, func() {
 			f.label("MarkStack", 21, false)
-			f.label(p.t("在源码页选择 Markdown 文件，再打开排版页。", "Select a Markdown file in Lithe, then open it here."), 14, true)
+			f.label(p.t("选择 Markdown 文件，即可开始写作。", "Select a Markdown file in Lithe, then open it here."), 14, true)
 			if f.button(2, p.t("打开排版页", "Open in MarkStack"), true) {
 				p.navigate("open", 0)
 			}
@@ -98,7 +101,7 @@ func (f *frame) draw() {
 		})
 		return
 	}
-	f.box(3, column, 1, 9, 14, func() {
+	f.box(3, column, 1, 7, 8, func() {
 		f.toolbar()
 		if p.finding {
 			f.findBar()
@@ -108,7 +111,7 @@ func (f *frame) draw() {
 		if p.adding {
 			f.box(60, column, 0, 7, 0, func() {
 				if p.copyOnly {
-					f.label(p.t("冲突草稿，请复制后核对源码", "Conflicting draft — copy and compare with source"), 14, false)
+					f.label(p.t("草稿已保留，请复制后核对文件", "Conflicting draft — copy and compare with source"), 14, false)
 				} else {
 					title := p.t("文末新段落", "New paragraph at end")
 					switch p.insert.Action {
@@ -142,24 +145,29 @@ func (f *frame) draw() {
 		if p.doc.ID == "" {
 			return
 		}
+		p.frameID++
 		f.pick = -2
 		f.document()
-		if p.selected >= 0 && p.docked {
-			f.box(85, column, 0, 3, 0, func() {
-				f.label(fmt.Sprintf(p.t("正在编辑第 %d 块", "Editing block %d"), p.selected+1), 13, true)
-				f.field(21)
-				f.clearPrompt()
-			})
-		}
 		if f.afterInput != nil {
 			f.afterInput()
 			f.repaint = true
+		}
+		if d := p.drag; d != nil && d.release {
+			p.drag = nil
+			if p.beginSelection(d.from, d.anchor, d.to, d.head) {
+				f.pick = -2
+				f.repaint = true
+			}
 		}
 		if f.done {
 			f.pick = -1
 		}
 		if f.pick != -2 {
 			p.selectBlock(f.pick)
+			if f.pick >= 0 && p.selected == f.pick && p.rows[f.pick] != nil {
+				p.focus = false
+				p.fieldSeed = p.draft
+			}
 			f.repaint = true
 		}
 	})
@@ -167,14 +175,28 @@ func (f *frame) draw() {
 
 func (f *frame) block(i int) {
 	p := f.panel
+	if p.hiddenByDraft(i) {
+		return
+	}
 	b := p.doc.Blocks[i]
+	// Plain paragraphs and headings have no gutter or child column.
+	// Keep one stable document key across focus changes and undo.
+	if (b.Kind == "paragraph" || b.Kind == "heading") && b.Editable && !p.adding && !b.Image && len(b.Cells) == 0 && !b.Task {
+		f.box(100+i, column, 0, 3, 0, func() {
+			f.writingRow(i)
+			if p.selected == i {
+				f.clearPrompt()
+			}
+		})
+		return
+	}
 	gap := float32(6)
-	marker := ""
-	if p.selected == i && !p.docked {
-		marker = editingMarker(b)
-		if marker != "" {
-			gap = 0
-		}
+	marker := editingMarker(b)
+	if b.Kind == "quote" {
+		marker = "▏"
+	}
+	if marker != "" {
+		gap = 0
 	}
 	f.box(100+i, row, 0, gap, 0, func() {
 		if b.Task && b.Editable {
@@ -191,10 +213,23 @@ func (f *frame) block(i int) {
 		}
 		f.box(20, column, 1, 3, 0, func() {
 			label := fmt.Sprintf(p.t("段落 %d", "Paragraph %d"), i+1)
-			if len(p.doc.Pictures) > 0 {
-				f.pictures(b.Preview)
+			if p.pictureSpace(i, b) > 0 {
+				f.pictures(b.Preview, b.ImageTargets...)
 			}
-			if p.selected == i && !p.docked {
+			if len(b.Cells) > 0 && f.table(i) {
+				return
+			}
+			if b.Editable && !p.adding && len(b.Cells) == 0 {
+				f.writingRow(i)
+				if p.selected == i {
+					f.clearPrompt()
+				}
+				return
+			}
+			if p.selected == i {
+				if len(b.Cells) > 0 {
+					f.markdown(22, b.Preview, label)
+				}
 				f.field(21)
 				f.clearPrompt()
 				return
@@ -213,75 +248,16 @@ func (f *frame) block(i int) {
 	})
 }
 
-func (f *frame) toolbar() {
-	p := f.panel
-	f.box(6, flow, 0, 5, 0, func() {
-		if p.doc.ID != "" {
-			if p.preview {
-				if f.button(1, p.t("排版编辑", "Edit"), true) {
-					p.navigate("read", p.doc.Page)
-				}
-			} else {
-				if f.button(2, p.t("阅读", "Read"), false) {
-					p.navigate("preview", p.doc.Page)
-				}
-				if !p.doc.ReadOnly && f.button(3, p.t("保存", "Save"), true) {
-					p.save()
-				}
-			}
-			if !p.custom && f.button(4, p.t("源码", "Source"), false) {
-				p.navigate("source", 0)
-			}
-		}
-		if p.blocked && p.local() {
-			if f.button(6, p.t("放弃草稿并重载", "Discard draft and reload"), false) && !p.composing {
-				if p.pending == nil {
-					p.dropping, p.discardDraft = true, p.draft
-					p.command = &protocol.Request{Op: "read", Page: p.doc.Page}
-				}
-			}
-		} else if f.button(5, p.t("刷新", "Refresh"), false) {
-			if p.preview {
-				p.navigate("preview", p.doc.Page)
-			} else {
-				p.navigate("read", p.doc.Page)
-			}
-		}
-		if !p.preview && p.doc.ID != "" {
-			if f.button(7, p.t("查找", "Find"), false) && !p.composing {
-				p.finding, p.focusFind = true, true
-			}
-			if p.selected >= 0 && f.button(8, p.t("完成", "Done"), false) {
-				f.done = true
-			}
-		}
-	})
-	if p.resumable && p.blocked && p.code == "recovered" && f.button(82, p.t("继续编辑草稿", "Resume draft"), false) {
-		p.blocked, p.resumable, p.code = false, false, ""
-	}
-	if p.doc.ID != "" && !p.preview && !p.adding && !p.doc.ReadOnly {
-		f.box(80, flow, 0, 4, 0, func() {
-			if p.selected < 0 {
-				if f.button(81, p.t("＋ 新段落", "+ New paragraph"), false) {
-					p.beginAppend()
-				}
-				return
-			}
-			f.formatting(p.selected, p.doc.Blocks[p.selected])
-		})
-	}
-}
-
 func (f *frame) statusLine() {
 	p := f.panel
 	line := p.status()
 	if p.finishRefused && p.blocked {
 		line = p.t("未完成，草稿已保留。", "Cannot finish. Draft retained. ") + line
 	}
-	if p.doc.Path != "" {
+	if p.blocked && p.doc.Path != "" {
 		line += "   ·   " + p.doc.Path
 	}
-	f.label(line, 13, !p.blocked && !p.rejectedInput)
+	f.label(line, 12, !p.blocked && !p.rejectedInput)
 }
 
 func (f *frame) formatting(i int, b protocol.Block) {
@@ -372,7 +348,9 @@ func (f *frame) clearPrompt() {
 	if p.offerClear && !p.blocked && p.pending == nil && !p.composing {
 		f.box(71, row, 0, 6, 0, func() {
 			message, action := p.t("已保留原内容。要删除该段吗？", "Text preserved. Delete this paragraph?"), p.t("删除段落", "Delete paragraph")
-			if p.isCode() {
+			if p.span != nil {
+				message, action = p.t("已保留原内容。要删除选中的段落吗？", "Text preserved. Delete the selected paragraphs?"), p.t("删除选中段落", "Delete selected paragraphs")
+			} else if p.isCode() {
 				message, action = p.t("已保留原内容。要清空代码吗？", "Code preserved. Clear the entire block?"), p.t("清空代码", "Clear code")
 			}
 			f.label(message, 13, false)

@@ -56,12 +56,7 @@ func (p *panel) beginInsert(action string, end int) {
 }
 
 func (p *panel) chooseCell(cell int) {
-	if !p.idle() || p.blocked || p.selected < 0 || cell < 0 || cell >= len(p.doc.Blocks[p.selected].Cells) {
-		return
-	}
-	p.cell = cell
-	p.start, p.end, p.fieldReady, p.focus = 0, 0, false, true
-	p.draft = blockText(p.doc.Blocks[p.selected], cell)
+	p.pickCell(p.selected, cell, false)
 }
 
 // Match in visual document order, including read-only content. Offsets stay
@@ -124,6 +119,7 @@ func (p *panel) find(query string) {
 			p.cell = j
 			p.start, p.end, p.selectHit = start+at, start+at+len(query), b.Editable
 			p.finding, p.noMatch, p.match = true, false, i
+			p.reveal = true
 			return
 		}
 	}
@@ -162,14 +158,8 @@ func (p *panel) extendRange() {
 	p.focus, p.fieldReady, p.code = true, false, ""
 }
 
-// Viva retains at most 256 Markdown controls. Leave space for the old
-// view during a redraw, and keep the active editor outside recycled rows.
+// Keep the host's measured row virtualization for long documents.
 func (p *panel) virtual() bool { return len(p.doc.Blocks) > 128 }
-
-func dockField(rows []protocol.Block, i int) bool {
-	b := rows[i]
-	return len(rows) > 128 || b.Kind == "heading" || len(b.Styles) > 0 || b.Image || len(b.Cells) > 0
-}
 
 func (p *panel) isCode() bool {
 	return !p.adding && p.selected >= 0 && p.selected < len(p.doc.Blocks) && p.doc.Blocks[p.selected].Kind == "fenced-code"

@@ -80,7 +80,11 @@ func (c client) pictures(s snapshot) []protocol.Picture {
 			w = max(1, w*260/h)
 			h = 260
 		}
-		out = append(out, protocol.Picture{Markup: (*s.Text)[ref.Start:ref.End], Data: f.Base64, Width: w, Height: h})
+		offset := 0
+		if !ref.HTML && ref.LabelEnd > ref.Start && ref.LabelEnd < ref.End {
+			offset = ref.LabelEnd - ref.Start
+		}
+		out = append(out, protocol.Picture{TargetOffset: offset, Markup: (*s.Text)[ref.Start:ref.End], Data: f.Base64, Width: w, Height: h})
 	}
 	return out
 }

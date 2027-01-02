@@ -88,7 +88,7 @@ func (p *panel) syncDocument() {
 // undo/redo of the active paragraph, reset only that field's history.
 func (p *panel) refresh(r protocol.Reply) {
 	i, cell, start, end := p.selected, p.cell, p.start, p.end
-	old, docked, seed := p.draft, p.docked, p.fieldSeed
+	old, seed := p.draft, p.fieldSeed
 	find, match := p.finding, p.match
 	p.load(r)
 	p.finding = find
@@ -96,13 +96,13 @@ func (p *panel) refresh(r protocol.Reply) {
 		return
 	}
 	row := r.Blocks[i]
-	p.selected, p.cell, p.docked = i, cell, dockField(r.Blocks, i)
+	p.selected, p.cell = i, cell
 	p.draft = blockText(row, cell)
 	if match == i {
 		p.match = i
 	}
 	p.fieldSeed = seed
-	if old == p.draft && docked == p.docked {
+	if old == p.draft {
 		p.start, p.end = start, end
 		return
 	}

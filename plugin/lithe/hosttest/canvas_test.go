@@ -38,6 +38,7 @@ func TestMarkStackCellsAndRange(t *testing.T) {
 	h, d, capture := openMarkStack(t, src, "light", "en")
 	h.app.settings.DisableAutoSave = true
 	markStackEditField(t, h, "Edit 1")
+	h.clickLabeled("Format")
 	h.clickLabeled("Multi-block")
 	h.await("joined field", func() bool { return h.controlNamed("Apply") })
 	h.settle()
@@ -61,6 +62,7 @@ func TestMarkStackCellsAndRange(t *testing.T) {
 	want := strings.Replace(src, "one\n\ntwo", "ok\n\nhello", 1)
 	h.await("range committed", func() bool { return d.view.TextSnapshot().String() == want && h.controlNamed("Edit 3") })
 	markStackEditField(t, h, "Edit 3")
+	h.clickLabeled("Format")
 	h.clickLabeled("Next cell")
 	h.await("second header", func() bool { return h.shows("Column 2") && h.controlNamed("Edit paragraph") })
 	capture("table")

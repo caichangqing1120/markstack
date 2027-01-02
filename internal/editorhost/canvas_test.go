@@ -22,7 +22,7 @@ func TestCanvasEdits(t *testing.T) {
 		{"one\n\ntwo\n", Change{Index: 1, Action: "up"}, "two\n\none\n"},
 		{"one\n\ntwo\n\nthree\n", Change{Index: 1, Action: "delete"}, "one\n\nthree\n"},
 		{"| A | B |\n|---|---|\n| a | b |\n", Change{Action: "cell", Row: 1, Column: 1, Text: "中|文"}, "| A | B |\n|---|---|\n| a | 中\\|文 |\n"},
-		{"前 ![图](img.png) 后\n", Change{Text: "改 ![图](img.png) 后"}, "改 ![图](img.png) 后\n"},
+		{"前 ![图](img.png) 后\n", Change{Text: "改 图 后"}, "改 ![图](img.png) 后\n"},
 	} {
 		t.Run(tt.c.Action+tt.src, func(t *testing.T) {
 			b := Buffer{Source: tt.src}

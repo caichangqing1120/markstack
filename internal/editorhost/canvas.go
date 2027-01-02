@@ -34,6 +34,7 @@ func (b Buffer) Canvas(readOnly bool) ([]protocol.Block, error) {
 				row.Editable = !readOnly
 			}
 			if block.Kind == markdownedit.Table {
+				row.TableSlots = len(block.Cells)
 				for _, c := range block.Cells {
 					if c.Editable && len(c.Visible) <= MaxInput {
 						row.Cells = append(row.Cells, protocol.Cell{Row: c.Row, Column: c.Column, Text: c.Visible})
@@ -41,12 +42,13 @@ func (b Buffer) Canvas(readOnly bool) ([]protocol.Block, error) {
 				}
 				row.Editable = !readOnly && len(row.Cells) > 0
 			}
-			if imageParagraph(src, block) {
-				row.Text = string(src[block.Start:block.End])
-				row.Editable = !readOnly && len(row.Text) <= MaxInput
-				row.Image = true
-			} else if block.Visible == row.Text {
-				first := sort.Search(len(spans), func(k int) bool { return spans[k].Span.Start >= block.Start })
+			first := sort.Search(len(spans), func(k int) bool { return spans[k].Span.Start >= block.Start })
+			if targets := imageTargets(src, block, spans[first:]); len(targets) != 0 {
+				row.Text = imageText(src, block)
+				row.Editable = !readOnly && !block.HasRawInlineHTML && imageEnd(src, block)-block.Start <= MaxInput && len(row.Text) <= MaxInput
+				row.Image, row.ImageTargets = true, targets
+			}
+			if block.Visible == row.Text || row.Image && strings.HasPrefix(row.Text, block.Visible) {
 				for _, in := range spans[first:] {
 					if in.Span.Start >= block.End {
 						break
@@ -71,21 +73,12 @@ func imageParagraph(src []byte, block markdownedit.Block) bool {
 	if !strings.Contains(string(raw), "![") {
 		return false
 	}
-	for _, in := range markdownedit.ParseInlines(raw) {
-		if in.Kind == "image" {
+	for _, in := range markdownedit.ParseInlines(src) {
+		if in.Kind == "image" && in.Span.Start >= block.Start && in.Span.End <= block.End {
 			return true
 		}
 	}
 	return false
-}
-
-func (b Buffer) imageEdit(block markdownedit.Block, text string) (Edit, error) {
-	if block.End-block.Start > MaxInput {
-		return Edit{}, ErrTooLarge
-	}
-	// The image paragraph exposes its Markdown. Keep unchanged line endings
-	// outside the typed span, including in mixed-newline documents.
-	return b.replaceRange(block.Start, block.End, text)
 }
 
 func (b Buffer) replaceRange(start, end int, text string) (Edit, error) {
@@ -249,7 +242,14 @@ func contentEnd(src string, end int) int {
 // For a single self-contained body, edit its inline projection and keep the
 // container prefix outside the replacement. Never loosen desktop editability.
 func containerBody(src []byte, block markdownedit.Block) (markdownedit.Block, bool) {
-	if block.Editable || block.Task || block.Kind != markdownedit.ListItem && block.Kind != markdownedit.Quote || block.Start < 0 || block.End > len(src) || block.Start >= block.End || block.End-block.Start > MaxInput {
+	if block.Editable {
+		return markdownedit.Block{}, false
+	}
+	return inlineContainerBody(src, block)
+}
+
+func inlineContainerBody(src []byte, block markdownedit.Block) (markdownedit.Block, bool) {
+	if block.Task || block.Kind != markdownedit.ListItem && block.Kind != markdownedit.Quote || block.Start < 0 || block.End > len(src) || block.Start >= block.End || block.End-block.Start > MaxInput {
 		return markdownedit.Block{}, false
 	}
 	raw := src[block.Start:block.End]
@@ -257,15 +257,40 @@ func containerBody(src []byte, block markdownedit.Block) (markdownedit.Block, bo
 		return markdownedit.Block{}, false
 	}
 	bodies := markdownedit.Parse(raw)
-	if len(bodies) != 1 || bodies[0].Kind != markdownedit.Paragraph || !bodies[0].Editable || bodies[0].Visible == string(raw) {
+	if len(bodies) != 1 || bodies[0].Kind != markdownedit.Paragraph || !bodies[0].Editable || bodies[0].Visible == string(raw) ||
+		block.Editable && block.Visible != bodies[0].Visible {
 		return markdownedit.Block{}, false
 	}
 	return bodies[0], true
 }
 
+// A caret at the end of the rendered line sits after any closing markers.
+// Replacing visible text normally inherits the style of the preceding run.
+func replaceVisible(src []byte, block markdownedit.Block, c Change) ([]byte, error) {
+	text := c.Text
+	if block.Styled() && c.Start == c.End && c.End == len(text) &&
+		len(text) > len(block.Visible) && strings.HasPrefix(text, block.Visible) &&
+		block.CaretSourceOffset(len(block.Visible)) < block.End && !strings.ContainsAny(text, "\r\n") {
+		suffix := text[len(block.Visible):]
+		next := make([]byte, 0, len(src)+len(suffix))
+		next = append(next, src[:block.End]...)
+		next = append(next, suffix...)
+		next = append(next, src[block.End:]...)
+		// Appending a letter directly after __ can turn the delimiters
+		// into literal text. Keep native replacement semantics in that case.
+		for _, v := range markdownedit.Parse(next) {
+			if v.Start == block.Start && v.End == block.End+len(suffix) && v.Kind == block.Kind &&
+				v.Editable && v.Styled() && v.Visible == text && v.Task == block.Task && v.Checked == block.Checked {
+				return next, nil
+			}
+		}
+	}
+	return markdownedit.Replace(src, block, text)
+}
+
 func (b Buffer) replaceContainer(src []byte, blocks []markdownedit.Block, c Change, inner markdownedit.Block) (Edit, error) {
 	block := blocks[c.Index]
-	raw, err := markdownedit.Replace(src[block.Start:block.End], inner, c.Text)
+	raw, err := replaceVisible(src[block.Start:block.End], inner, c)
 	if err != nil {
 		return Edit{}, err
 	}

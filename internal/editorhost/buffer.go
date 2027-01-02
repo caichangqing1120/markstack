@@ -130,6 +130,9 @@ func (b Buffer) Change(c Change) (Edit, error) {
 		return Edit{}, ErrInvalidRange
 	}
 	src := []byte(b.Source)
+	if c.Action == "selection" {
+		return b.replaceSelection(c)
+	}
 	if c.Action == "append" {
 		if strings.TrimSpace(c.Text) == "" {
 			return Edit{}, ErrInvalidRange
@@ -168,15 +171,18 @@ func (b Buffer) Change(c Change) (Edit, error) {
 		return b.result(command.ReplaceTableCell(src, block, c.Row, c.Column, c.Text, b.Newline()))
 	}
 	if inner, ok := containerBody(src, block); ok {
+		block.Editable, block.Visible = true, inner.Visible
 		if c.Action == "" {
+			if strings.HasPrefix(c.Text, inner.Visible+"\n") {
+				return b.rewrite(block, c)
+			}
 			return b.replaceContainer(src, blocks, c, inner)
 		}
-		block.Editable, block.Visible = true, inner.Visible
 	}
 	view := displayBlock(block)
 	if imageParagraph(src, block) {
 		if c.Action == "" {
-			return b.imageEdit(block, c.Text)
+			return b.imageEdit(block, c)
 		}
 		if block.End-block.Start <= MaxInput {
 			switch c.Action {
@@ -201,7 +207,14 @@ func (b Buffer) Change(c Change) (Edit, error) {
 		if block.Kind == markdownedit.FencedCode {
 			next, err = markdownedit.ReplaceCode(src, block, c.Text)
 		} else {
-			next, err = markdownedit.Replace(src, block, c.Text)
+			next, err = replaceVisible(src, block, c)
+			// Undoing a suffix insertion may leave an entirely styled item.
+			// The general parser then locks it, even though its body is editable.
+			if errors.Is(err, markdownedit.ErrReadOnlyBlock) && block.Styled() && c.Text != "" && strings.HasPrefix(block.Visible, c.Text) {
+				if inner, ok := inlineContainerBody(src, block); ok {
+					return b.replaceContainer(src, blocks, c, inner)
+				}
+			}
 			if errors.Is(err, markdownedit.ErrReadOnlyBlock) || block.Start == block.End && block.Editable {
 				return b.rewrite(block, c)
 			}

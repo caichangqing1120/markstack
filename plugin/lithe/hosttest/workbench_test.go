@@ -27,7 +27,7 @@ func openMarkStack(t *testing.T, src, theme, locale string) (*harness, *document
 	h, d, capture := startMarkStack(t, src, theme, locale)
 	ready := "In sync"
 	if locale == "zh-Hans" {
-		ready = "与源码同步"
+		ready = "已同步"
 	}
 	h.await("central editor", func() bool {
 		return h.app.project.selectedPluginViewTab(h.app.project.docs.group) != nil && h.shows(ready)
@@ -137,7 +137,7 @@ func launchMarkStack(t *testing.T, src, theme, locale string, bound bool) (*harn
 	if bound {
 		ready := "In sync"
 		if locale == "zh-Hans" {
-			ready = "与源码同步"
+			ready = "已同步"
 		}
 		h.awaitWithin(10*time.Second, "original file tab", func() bool { return d.custom.view != nil && d.custom.view.native != nil && h.shows(ready) })
 		if h.app.project.selectedPluginViewTab(h.app.project.docs.group) != nil || h.app.project.selectedDocument(h.app.project.docs.group) != d || len(h.app.settings.CustomEditorChoices) != 0 {
@@ -303,6 +303,7 @@ func TestMarkStackRejectsOversizeDocument(t *testing.T) {
 func TestMarkStackOversizePasteKeepsDraftEditable(t *testing.T) {
 	const src = "Original\n"
 	h, d, _ := openMarkStack(t, src, "light", "en")
+	h.clickLabeled("Format")
 	h.clickLabeled("+ New paragraph")
 	h.await("add paragraph", func() bool { return h.controlNamed("Edit paragraph") })
 	h.clickLabeled("Edit paragraph")
@@ -351,6 +352,7 @@ func TestMarkStackChinese(t *testing.T) {
 	if err := h.driver.Paint(); err != nil {
 		t.Fatal(err)
 	}
+	h.clickLabeled("格式")
 	h.await("selection toolbar", func() bool { return h.controlNamed("粗体") })
 	h.clickLabeled("粗体")
 	h.await("bold applied", func() bool {
@@ -368,6 +370,7 @@ func TestMarkStackChinese(t *testing.T) {
 		t.Fatalf("format/task changed other bytes: %s", got)
 	}
 	capture("formatted-zh")
+	h.clickLabeled("格式")
 	h.clickLabeled("＋ 新段落")
 	h.await("new text field", func() bool { return h.controlNamed("编辑段落") })
 	h.clickLabeled("编辑段落")
@@ -379,6 +382,7 @@ func TestMarkStackChinese(t *testing.T) {
 		t.Fatalf("appending changed other bytes %q", got)
 	}
 	h.clickLabeled("编辑 8")
+	h.clickLabeled("格式")
 	h.await("format controls", func() bool { return h.controlNamed("H2") })
 	h.clickLabeled("H2")
 	h.await("heading applied", func() bool {

@@ -119,7 +119,7 @@ func TestCanvasFollowSplitAtFormerPageBoundary(t *testing.T) {
 	r := canvasPanel(t, e.Next).doc
 	r.Version, r.Applied, r.Focus = 2, true, e.Focus
 	p.complete(r)
-	if p.selected != 64 || p.docked || p.blocked || p.draft != "新" || p.local() {
+	if p.selected != 64 || p.blocked || p.draft != "新" || p.local() {
 		t.Fatalf("selected %d, draft %q, status %q", p.selected, p.draft, p.code)
 	}
 	p.input("新稿", false, 6, 6)
